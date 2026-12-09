@@ -1,0 +1,19 @@
+# demo/ is a separate repo (Sudipto-tales/hms_demo)
+demo/
+
+# deps & builds
+node_modules/
+dist/
+tmp/
+*.log
+
+# env / secrets
+.env
+.env.*
+!.env.example
+
+# editor / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store

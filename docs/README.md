@@ -21,6 +21,9 @@ are proposals open to change until we lock them.
 | 08 | [Platform Console](./08-platform-console.md) | Tenant categories (Clinic / Medical Shop / Hospital), plans, module catalogue, manual payments, subscription expiry, theme |
 | 09 | [Setup Flows & System Map](./09-setup-flows-and-system-map.md) | Tenant setup flows per category, module/function map, checkpoints, alerts, deployments & rollback |
 | 10 | [System Architecture & Platform Login](./10-system-architecture.md) | Domains (hms.com, api., admin., hospital subdomains), realms, CORS/cookies, platform admin login, console feature list, build order |
+| 11 | [Platform Gaps](./11-platform-gaps.md) | Contradictions and missing designs found in review (G1–G34), each with a proposal |
+| 12 | [Demo Design Review](./12-demo-design-review.md) | Every demo screen mapped to a build step; design system; demo-vs-docs differences |
+| 13 | [System Check](./13-system-check.md) | Platform health page: services, data safety, backups, providers, per-hospital checks, alerts |
 
 **Implementation plan (how, step by step):** [implementation/](./implementation/README.md)
 
@@ -40,4 +43,5 @@ are proposals open to change until we lock them.
 - [x] Payments v1 — **manual bank/UPI with proof + verification** by platform Finance; gateway later (Doc 08 §7)
 - [x] Subscription expired — Tenant Admin sees **Renew**, staff see **contact your organisation** (Doc 08 §6)
 - [x] Tenant theme — edited **only by the Platform Admin** (Doc 08 §5)
-- [ ] Decide v1 module scope (MVP) vs. later phases
+- [ ] Decide v1 module scope (MVP) vs. later phases — proposal in [implementation/README](./implementation/README.md) (Release column)
+- [ ] Resolve platform gaps G1–G34 ([Doc 11](./11-platform-gaps.md))

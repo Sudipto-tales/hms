@@ -1,0 +1,80 @@
+# 04 — Hospital login, staff accounts, roles and permissions (module F3)
+
+## Purpose
+This step lets people **inside** a hospital sign in. The Tenant Admin can then create staff and
+decide exactly what each person may do, at which branch. Every hospital module checks these
+permissions, so this must exist before any of them.
+
+Design: [Doc 05 §3–4](../05-saas-admin-and-tenant-administration.md), [Doc 06 §3](../06-auth-and-access-flows.md).
+
+**Depends on:** 03.
+**Gaps to decide first:** G7/G25 (tenant login rules: follow the demo), G20 (terms acceptance on first login), G31 (timeouts).
+**Demo reference:** `demo/index.html` (sign-in), `demo/verify.html` (phone approval), Staff & Users and Roles screens in `demo/dashboard.html`.
+
+## What we build
+
+### Migrations
+| File | Tables |
+|---|---|
+| `000006_tenant_users` | `staff` (employee: job type, department, contact; login optional), `users` (login: tenant_id, staff_id, email/phone, password_hash, status, security question hash, must_change_password), `user_invites`, `trusted_devices` (user, device hash, verified_at, expires_at = +30 days), `login_challenges` (QR/OTP/question, 2-min expiry, single use), `terms_acceptances` |
+| `000007_rbac` | `permissions` (platform catalogue: key, module, label, sensitive), `roles` (tenant_id, name, is_system), `role_permissions`, `user_branch_roles` (user, branch, role) |
+| `000008_tenant_audit` | `tenant_audit_log` (same shape as the platform audit log, RLS on) |
+
+### Permission registry
+Each Go module declares its permissions in code, e.g.
+`rbac.Register("staff", "staff:create", "staff:read", …)`.
+At startup the registry is synced to the `permissions` table. That is how "new modules add new
+permissions to the picker automatically" (Doc 05 §4.2).
+
+### Middleware
+`session(tenant)` → `tenantMatchesSession` → `branchContext` (the `X-Branch-Id` header must be one
+of the user's branches) → `require("appointment:create")`.
+
+Permissions for a user + branch are cached in Redis and cleared when roles change.
+
+### API (`/api/v1/app/…`)
+| Area | Endpoints |
+|---|---|
+| Auth | `auth/login` → `ok` or `challenge_required` (Tenant Admin on an untrusted device), `auth/challenge/{qr,question,email,whatsapp}`, `auth/challenge/verify` (+ captcha for email/WhatsApp), `auth/challenge/{id}/status` (the browser polls while the phone approves), `auth/logout`, `auth/me` (user, branches, permissions per branch), `auth/forgot` (staff OTP self-reset), `invites/accept` |
+| Phone approval | `GET verify/{token}` (shows account, device, place, time), `POST verify/{token}/otp`, `POST verify/{token}/deny` ("This wasn't me" → session blocked + Tenant Admin alerted) |
+| Staff | `staff` CRUD, `staff/{id}/branches`, `staff/{id}/roles`, deactivate, force reset |
+| Roles | `roles` CRUD, clone a system role, `permissions` (the picker list, filtered by the hospital's enabled modules) |
+| Branches | `branches`, `departments` CRUD (Tenant Admin) |
+
+### Screens (hospital app)
+- Sign-in exactly as the demo: left panel with the hospital's branding and the three rules (staff: password only · admins: scan with your phone · trusted for 30 days); credentials → (Tenant Admin, new device) "Choose how to verify" → QR / security question / email or WhatsApp OTP + captcha → Welcome.
+- Phone page `/verify/<token>` (mobile layout from `verify.html`).
+- First login: accept terms.
+- Header branch switcher.
+- Staff list and form.
+- Roles screen with the permission picker grouped by module.
+- Branches and departments.
+- Menus show only what the user's permissions allow.
+
+## How (in order)
+0. Build the trusted-device cookie (`hms_td`, signed, 30 days, bound to user + device hash) and the challenge state machine (2-min expiry, single use, 5 tries).
+1. Copy the session and MFA code from step 02 into a shared `internal/auth` with realm-specific settings, instead of writing it twice.
+2. Tables + permission registry + sync at startup.
+3. Seed the system roles (Doc 05 §4.3) when a tenant is created. Hook into the step 03 create action for now; step 06 moves it into provisioning.
+4. Write the guardrail tests:
+   - a user without `role:assign` can't grant roles,
+   - nobody can grant a permission the plan doesn't include (stubbed until step 05),
+   - a role at Branch A gives nothing at Branch B.
+5. Staff invite: email (platform mailer) with a set-password link.
+6. Frontend: a permission-aware `<Can perm="staff:create">` component and route guards.
+
+## Client demo
+1. In the console, create Sun Hospital. The Tenant Admin invite arrives in Mailpit.
+2. The Tenant Admin sets a password, logs into `sun.localhost:5173`, scans the QR with a real phone, approves with the SMS/Mailpit code, and accepts the terms. A second login from the same browser skips the check; "Forget device" brings it back.
+3. The Tenant Admin creates a "Reception Lead" role (add doctors, manage appointments) and invites Priya with it at the Main branch.
+4. Priya logs in and sees only her screens. Calling a forbidden API directly returns 403.
+5. Priya logs in on a second browser: the first session is signed out.
+
+## Done when
+- [ ] Every API route declares its permission; a test lists routes that don't.
+- [ ] The branch-scoping tests pass.
+- [ ] Tenant Admin second check works with all four methods and is skipped on a trusted device for 30 days; staff follow the tenant setting.
+- [ ] "This wasn't me" blocks the attempt and alerts the Tenant Admin.
+- [ ] Every staff and role change is written to `tenant_audit_log`.
+
+## Notes / decisions

@@ -1,0 +1,15 @@
+# Live reload for the API inside the dev container (make local-up).
+root = "."
+tmp_dir = "/tmp/air"
+
+[build]
+  cmd = "go build -o /tmp/air/api ./cmd/api"
+  entrypoint = ["/tmp/air/api"]
+  include_ext = ["go"]
+  exclude_dir = ["migrations", "tmp", "vendor"]
+  delay = 300
+  poll = true          # file events don't always cross Docker bind mounts
+  poll_interval = 800
+
+[log]
+  time = false

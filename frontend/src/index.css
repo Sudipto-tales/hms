@@ -1,0 +1,8 @@
+:root { font-family: Inter, system-ui, sans-serif; color: #0f172a; background: #f8fafc; }
+.wrap { max-width: 560px; margin: 4rem auto; padding: 0 1rem; }
+h1 { font-size: 1.5rem; }
+.muted { color: #64748b; }
+table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
+th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid #e2e8f0; }
+.good { color: #047857; font-weight: 600; }
+.bad { color: #be123c; font-weight: 600; }

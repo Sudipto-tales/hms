@@ -26,15 +26,22 @@ type Handler func(w http.ResponseWriter, r *http.Request) error
 // Guard checks a rule and returns the request with the caller attached.
 type Guard func(w http.ResponseWriter, r *http.Request, rule Rule) (*http.Request, error)
 
+// Gate lets a request into a module, or says why not. Call leave when the request is done.
+type Gate func(r *http.Request, module string) (leave func(), err error)
+
 type Route struct {
 	Method, Path string
 	Rule         Rule
+	Module       string // empty: core, can't be switched off
 }
 
 type Router struct {
 	mux    chi.Router
 	prefix string
 	guard  Guard
+	gate   Gate
+	module string
+	parent *Router
 	Routes []Route
 }
 
@@ -42,12 +49,36 @@ func NewRouter(mux chi.Router, prefix string, guard Guard) *Router {
 	return &Router{mux: mux, prefix: prefix, guard: guard}
 }
 
+// Module adds routes that open only while the hospital has the module.
+func (rt *Router) Module(key string, gate Gate) *Router {
+	return &Router{mux: rt.mux, prefix: rt.prefix, guard: rt.guard, gate: gate, module: key, parent: rt}
+}
+
+func (rt *Router) declare(r Route) {
+	if rt.parent != nil {
+		rt.parent.declare(r)
+		return
+	}
+	rt.Routes = append(rt.Routes, r)
+}
+
+func (rt *Router) serve(w http.ResponseWriter, r *http.Request, h Handler) error {
+	if rt.module != "" {
+		leave, err := rt.gate(r, rt.module)
+		if err != nil {
+			return err
+		}
+		defer leave()
+	}
+	return h(w, r)
+}
+
 func (rt *Router) Handle(method, path string, rule Rule, h Handler) {
-	rt.Routes = append(rt.Routes, Route{method, rt.prefix + path, rule})
+	rt.declare(Route{method, rt.prefix + path, rule, rt.module})
 	rt.mux.MethodFunc(method, path, func(w http.ResponseWriter, r *http.Request) {
 		r, err := rt.guard(w, r, rule)
 		if err == nil {
-			err = h(w, r)
+			err = rt.serve(w, r, h)
 		}
 		if err != nil {
 			httpx.Fail(w, r, err)

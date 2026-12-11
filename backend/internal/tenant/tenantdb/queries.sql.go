@@ -66,6 +66,30 @@ func (q *Queries) BySlug(ctx context.Context, slug string) (Tenant, error) {
 	return i, err
 }
 
+const categories = `-- name: Categories :many
+SELECT code, name, active FROM categories WHERE active ORDER BY code
+`
+
+func (q *Queries) Categories(ctx context.Context) ([]Category, error) {
+	rows, err := q.db.Query(ctx, categories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Category
+	for rows.Next() {
+		var i Category
+		if err := rows.Scan(&i.Code, &i.Name, &i.Active); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const create = `-- name: Create :one
 INSERT INTO tenants (slug, name) VALUES ($1, $2) ON CONFLICT (slug) DO NOTHING RETURNING id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at
 `
@@ -77,6 +101,30 @@ type CreateParams struct {
 
 func (q *Queries) Create(ctx context.Context, arg CreateParams) (Tenant, error) {
 	row := q.db.QueryRow(ctx, create, arg.Slug, arg.Name)
+	var i Tenant
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.Category,
+		&i.Status,
+		&i.IsolationTier,
+		&i.Timezone,
+		&i.Gstin,
+		&i.State,
+		&i.LiveAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const get = `-- name: Get :one
+SELECT id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at FROM tenants WHERE id = $1 AND status <> 'deleted'
+`
+
+func (q *Queries) Get(ctx context.Context, id uuid.UUID) (Tenant, error) {
+	row := q.db.QueryRow(ctx, get, id)
 	var i Tenant
 	err := row.Scan(
 		&i.ID,

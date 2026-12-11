@@ -85,6 +85,38 @@ func (s *Service) list(ctx context.Context) (tenants []tenantdb.Tenant, last map
 	return tenants, last, err
 }
 
+// Get finds a hospital for console code. Unknown and deleted ones are a 404.
+func (s *Service) Get(ctx context.Context, id uuid.UUID) (Tenant, error) {
+	var row tenantdb.Tenant
+	err := s.tx(ctx, func(_ pgx.Tx, q *tenantdb.Queries) (err error) {
+		row, err = q.Get(ctx, id)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Tenant{}, errNoTenant
+	}
+	return fromRow(row), err
+}
+
+// All gives every hospital, by name, to console code.
+func (s *Service) All(ctx context.Context) ([]Tenant, error) {
+	rows, _, err := s.list(ctx)
+	out := make([]Tenant, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, fromRow(r))
+	}
+	return out, err
+}
+
+// Categories gives the kinds of customer HMS sells to now.
+func (s *Service) Categories(ctx context.Context) (out []tenantdb.Category, err error) {
+	err = s.tx(ctx, func(_ pgx.Tx, q *tenantdb.Queries) error {
+		out, err = q.Categories(ctx)
+		return err
+	})
+	return out, err
+}
+
 func freeSlug(ctx context.Context, q *tenantdb.Queries, slug string) error {
 	reserved, err := q.Reserved(ctx, slug)
 	if err != nil {

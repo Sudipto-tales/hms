@@ -22,7 +22,7 @@ Print a section: `tools/map sec <id> "<heading>"`. Number = KB.
 - **i02** 02 — Platform login, team accounts, platform audit (module F1) (6.1): Purpose 0.5 · What we build 1.9 · How (in order) 1.3 · Client demo 0.4 · Done when 0.4 · Notes / decisions 1.6
 - **i03** 03 — Hospitals, branches, subdomains and data isolation (module F2) (5.5): Purpose 0.5 · What we build 2.0 · How (in order) 0.8 · Client demo 0.4 · Done when 0.3 · Notes / decisions 1.3
 - **i04** 04 — Hospital login, staff accounts, roles and permissions (module F3) (5.7): Purpose 0.6 · What we build 2.8 · How (in order) 0.9 · Client demo 0.6 · Done when 0.7 · Notes / decisions 0.1
-- **i05** 05 — Plans, module catalogue and feature switches (module F4) (3.7): Purpose 0.5 · What we build 1.9 · How (in order) 0.6 · Client demo 0.4 · Done when 0.2 · Notes / decisions 0.1
+- **i05** 05 — Plans, module catalogue and feature switches (module F4) (4.7): Purpose 0.5 · What we build 1.9 · How (in order) 0.6 · Client demo 0.4 · Done when 0.2 · Notes / decisions 1.1
 - **i06** 06 — New-hospital wizard, provisioning engine, theme (module P1) (3.6): Purpose 0.6 · What we build 1.9 · How (in order) 0.5 · Client demo 0.3 · Done when 0.2 · Notes / decisions 0.1
 - **i07** 07 — Communication channels: per-hospital email / SMS / WhatsApp (module P2) (3.0): Purpose 0.5 · What we build 1.4 · How (in order) 0.5 · Client demo 0.3 · Done when 0.2 · Notes / decisions 0.1
 - **i08** 08 — Subscriptions, platform invoices, manual payments (module P3) (4.3): Purpose 0.6 · What we build 2.4 · How (in order) 0.5 · Client demo 0.5 · Done when 0.3 · Notes / decisions 0.1

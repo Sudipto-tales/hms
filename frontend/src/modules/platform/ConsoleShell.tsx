@@ -1,4 +1,4 @@
-import { Building2, ChevronDown, Globe, LayoutDashboard, LogOut, ShieldHalf, type LucideIcon } from 'lucide-react'
+import { Building2, ChevronDown, Globe, Layers, LayoutDashboard, LogOut, ShieldHalf, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { AppShell, type NavGroup } from '../../ui/AppShell.tsx'
@@ -32,6 +32,7 @@ function Shell() {
   const all: { group: string; items: Entry[] }[] = [
     { group: t('shell.overview'), items: [{ to: '/', label: t('shell.dashboard'), icon: LayoutDashboard }] },
     { group: t('shell.tenants'), items: [{ to: '/tenants', label: t('shell.allTenants'), icon: Building2, needs: 'console:view' }] },
+    { group: t('shell.billing'), items: [{ to: '/plans', label: t('plans.title'), icon: Layers, needs: 'module:view' }] },
   ]
   const nav: NavGroup[] = all
     .map((g) => ({ ...g, items: g.items.filter((i) => !i.needs || me.permissions.includes(i.needs)) }))

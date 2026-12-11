@@ -23,6 +23,7 @@ func Open(ctx context.Context, appURL string, admin *pgxpool.Pool) (*DB, error) 
 	}
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "5000"
 	cfg.AfterConnect = refuseBypass
+	cfg.MaxConns = max(cfg.MaxConns, 20) // twice what one module may use (modules.atOnce)
 	app, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("app database: %w", err)

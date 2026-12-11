@@ -24,6 +24,7 @@ import (
 	"hms/internal/crypto"
 	"hms/internal/httpapi"
 	"hms/internal/mailer"
+	"hms/internal/modules"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
 	"hms/internal/tenant"
@@ -88,7 +89,7 @@ func newServer(t *testing.T) *server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.mux, s.routes = httpapi.NewRouter(cfg, deps, s.auth, tenants)
+	s.mux, s.routes = httpapi.NewRouter(cfg, deps, s.auth, tenants, modules.Open(deps, tenants))
 	return s
 }
 

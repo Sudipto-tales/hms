@@ -9,6 +9,7 @@ import (
 
 	"hms/internal/config"
 	"hms/internal/httpapi"
+	"hms/internal/modules"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
 	"hms/internal/tenant"
@@ -32,7 +33,7 @@ func router(t *testing.T, cfg config.Config, deps *platform.Deps) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := httpapi.NewRouter(cfg, deps, auth, tenants)
+	r, _ := httpapi.NewRouter(cfg, deps, auth, tenants, modules.Open(deps, tenants))
 	return r
 }
 

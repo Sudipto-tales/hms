@@ -59,8 +59,18 @@ At startup the registry is synced to the `modules` table. The same registry late
 4. Change the Pro price: the change asks for password + code again, and the existing Pro tenants keep the old price version.
 
 ## Done when
-- [ ] Every registered module has an on/off integration test.
-- [ ] Plan versions are immutable once published.
-- [ ] Overrides show "Extra" on the tenant and are marked `billed` for invoicing (used in step 08).
+- [x] Every registered module has an on/off integration test.
+- [x] Plan versions are immutable once published.
+- [x] Overrides show "Extra" on the tenant and are marked `billed` for invoicing (used in step 08).
 
 ## Notes / decisions
+
+- 2026-12-11: built. Tests: `internal/modules/*_test.go`, `plans.test.tsx`. Migrations are 000006 and 000007.
+- **A module's routes (later steps):** `in := hospital.Module("lab", mods.Gate)`, then `in.Handle(…)`. Off → `403 module_disabled`,
+  paused → `503 module_paused`, 10 requests already running → `503 module_busy`. Also set `Built` on its line in `catalogue.go`.
+- **04a:** `auth/me` sends `mods.State(ctx, t).Modules` (`on` / `paused`; missing = off); the menu hides what is missing.
+- **Before adding a branch or a login:** `mods.RoomFor(ctx, tx, t, modules.Branches, count)` inside the same transaction → `402 limit_reached`.
+  `modules` imports `tenant`, so code in `tenant` must get it through an interface.
+- The catalogue is code, not a table; a hospital's modules are worked out when asked and cached for a minute, not stored.
+- A plan's price is in paise before GST; null = custom. A limit of null = unlimited.
+- Moved to their first user: `addons` (08), `module_settings` (12), the hospital's Usage card (08a), permissions per module (04b).

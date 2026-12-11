@@ -28,3 +28,9 @@ UPDATE tenants SET status = $2, updated_at = now() WHERE id = $1 RETURNING *;
 -- name: AddEvent :exec
 INSERT INTO tenant_status_events (tenant_id, from_status, to_status, reason, note, by_user, by_name, at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+
+-- name: Get :one
+SELECT * FROM tenants WHERE id = $1 AND status <> 'deleted';
+
+-- name: Categories :many
+SELECT * FROM categories WHERE active ORDER BY code;

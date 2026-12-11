@@ -1,6 +1,7 @@
-import { ArrowUpRight, Ban, Building2, CircleCheck, Globe, Hospital, LayoutGrid, List, LoaderCircle, Pencil, Plus, Search, Wrench, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, Ban, Blocks, Building2, CircleCheck, Globe, Hospital, LayoutGrid, List, LoaderCircle, Pencil, Plus, Search, Wrench, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { fmtDate } from '../../../lib/date.ts'
 import { Button, IconButton } from '../../../ui/Button.tsx'
 import { Badge, Table } from '../../../ui/display.tsx'
@@ -107,6 +108,7 @@ function Actions({ tenant, manage, open }: Row) {
   return (
     <>
       {manage && <IconButton icon={Pencil} label={`${t('tenants.edit')}: ${tenant.name}`} onClick={() => open({ what: 'edit', tenant })} />}
+      <Link to={`/tenants/${tenant.id}/modules`} className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200" aria-label={`${t('tenants.modules')}: ${tenant.name}`} title={t('tenants.modules')}><Blocks className="h-4 w-4" /></Link>
       <a href={`//${hostOf(tenant.slug)}`} target="_blank" rel="noopener noreferrer" className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200" aria-label={`${t('tenants.openSite')}: ${tenant.name}`} title={t('tenants.openSite')}><ArrowUpRight className="h-4 w-4" /></a>
     </>
   )

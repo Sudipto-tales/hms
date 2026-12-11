@@ -25,16 +25,18 @@ const (
 	PermTeam         = "team:manage"
 	PermSystem       = "system:view"
 	PermDeploy       = "deployment:view"
+	PermModuleView   = "module:view"
+	PermModulePause  = "module:pause"
 )
 
 // Doc 08 §3.1, plus Developer (gap G5).
 var rolePerms = map[string][]string{
 	RoleOwner: {PermView, PermTenant, PermPlan, PermPayment, PermSubscription, PermAccountView, PermAccount,
-		PermReset, PermPersona, PermTeam, PermSystem, PermDeploy},
-	RoleFinance:   {PermView, PermPayment, PermSubscription, PermAccountView},
-	RoleSupport:   {PermView, PermReset, PermPersona},
-	RoleViewer:    {PermView},
-	RoleDeveloper: {PermSystem, PermDeploy},
+		PermReset, PermPersona, PermTeam, PermSystem, PermDeploy, PermModuleView, PermModulePause},
+	RoleFinance:   {PermView, PermPayment, PermSubscription, PermAccountView, PermModuleView},
+	RoleSupport:   {PermView, PermReset, PermPersona, PermModuleView},
+	RoleViewer:    {PermView, PermModuleView},
+	RoleDeveloper: {PermSystem, PermDeploy, PermModuleView, PermModulePause},
 }
 
 func Can(role, perm string) bool { return slices.Contains(rolePerms[role], perm) }

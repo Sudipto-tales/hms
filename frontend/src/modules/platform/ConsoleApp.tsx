@@ -9,6 +9,8 @@ import { NotFound } from './NotFound.tsx'
 import { SessionProvider } from './SessionProvider.tsx'
 
 const DashboardPage = lazy(() => import('./DashboardPage.tsx'))
+const PlansPage = lazy(() => import('./plans/PlansPage.tsx'))
+const TenantModulesPage = lazy(() => import('./tenants/TenantModulesPage.tsx'))
 const TenantsPage = lazy(() => import('./tenants/TenantsPage.tsx'))
 // Left out of the live build.
 const KitPage = import.meta.env.DEV ? lazy(() => import('./KitPage.tsx')) : null
@@ -25,6 +27,8 @@ export default function ConsoleApp() {
             <Route element={<RequireSession />}>
               <Route path="/" element={<DashboardPage />} />
               <Route path="/tenants" element={<TenantsPage />} />
+              <Route path="/tenants/:id/modules" element={<TenantModulesPage />} />
+              <Route path="/plans" element={<PlansPage />} />
               {KitPage && <Route path="/kit" element={<KitPage />} />}
               <Route path="*" element={<NotFound />} />
             </Route>

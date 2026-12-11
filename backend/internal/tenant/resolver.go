@@ -26,10 +26,15 @@ const (
 
 // Tenant is the hospital a request belongs to.
 type Tenant struct {
-	ID     uuid.UUID `json:"id"`
-	Slug   string    `json:"slug"`
-	Name   string    `json:"name"`
-	Status string    `json:"status"`
+	ID       uuid.UUID `json:"id"`
+	Slug     string    `json:"slug"`
+	Name     string    `json:"name"`
+	Status   string    `json:"status"`
+	Category string    `json:"category"`
+}
+
+func fromRow(r tenantdb.Tenant) Tenant {
+	return Tenant{r.ID, r.Slug, r.Name, r.Status, r.Category}
 }
 
 type tenantKey struct{}
@@ -139,7 +144,7 @@ func (s *Service) bySlug(ctx context.Context, slug string) (Tenant, error) {
 	if err != nil {
 		return Tenant{}, fmt.Errorf("find tenant: %w", err)
 	}
-	t = Tenant{row.ID, row.Slug, row.Name, row.Status}
+	t = fromRow(row)
 	return t, s.remember(ctx, t, version)
 }
 

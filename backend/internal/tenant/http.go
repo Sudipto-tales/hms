@@ -111,7 +111,8 @@ func (s *Service) handleCreate(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func tenantID(r *http.Request) (uuid.UUID, error) {
+// IDOf reads the hospital's ID from the address.
+func IDOf(r *http.Request) (uuid.UUID, error) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		return id, errNoTenant
@@ -120,7 +121,7 @@ func tenantID(r *http.Request) (uuid.UUID, error) {
 }
 
 func (s *Service) handleUpdate(w http.ResponseWriter, r *http.Request) error {
-	id, err := tenantID(r)
+	id, err := IDOf(r)
 	if err != nil {
 		return err
 	}
@@ -171,7 +172,7 @@ func (b *statusBody) Validate(f validate.Fields) {
 }
 
 func (s *Service) handleStatus(w http.ResponseWriter, r *http.Request) error {
-	id, err := tenantID(r)
+	id, err := IDOf(r)
 	if err != nil {
 		return err
 	}

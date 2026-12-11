@@ -10,6 +10,12 @@ import (
 	"github.com/google/uuid"
 )
 
+type Category struct {
+	Code   string
+	Name   string
+	Active bool
+}
+
 type Tenant struct {
 	ID            uuid.UUID
 	Slug          string

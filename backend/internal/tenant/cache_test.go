@@ -18,7 +18,7 @@ func TestOldReadCantUndoAChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := Tenant{uuid.New(), "t" + uuid.NewString()[:8], "Old", "setup"}
+	h := Tenant{uuid.New(), "t" + uuid.NewString()[:8], "Old", "setup", "hospital"}
 	key, changes := cacheKeys(h.Slug)
 	cached := func() bool {
 		n, err := deps.Redis.Exists(ctx, key).Result()

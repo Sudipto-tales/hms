@@ -13,13 +13,14 @@ import (
 
 	"hms/internal/access"
 	"hms/internal/config"
+	"hms/internal/modules"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
 	"hms/internal/tenant"
 )
 
 // NewRouter also returns every declared route, so a test can spot undeclared ones.
-func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Service, tenants *tenant.Service) (chi.Router, []access.Route) {
+func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Service, tenants *tenant.Service, mods *modules.Service) (chi.Router, []access.Route) {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
@@ -31,6 +32,7 @@ func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Servic
 		console = access.NewRouter(r, platformauth.Prefix, auth.Guard)
 		auth.Routes(console)
 		tenants.ConsoleRoutes(console)
+		mods.ConsoleRoutes(console)
 	})
 	r.Route(tenant.Prefix, func(r chi.Router) {
 		r.Use(tenants.Realm)

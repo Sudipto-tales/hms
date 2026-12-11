@@ -14,6 +14,7 @@ import (
 
 	"hms/internal/access"
 	"hms/internal/httpapi"
+	"hms/internal/modules"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
 	"hms/internal/tenant"
@@ -43,7 +44,7 @@ func New(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mux, routes := httpapi.NewRouter(cfg, deps, auth, tenants)
+	mux, routes := httpapi.NewRouter(cfg, deps, auth, tenants, modules.Open(deps, tenants))
 	return &Server{t, deps, auth, routes, mux}
 }
 

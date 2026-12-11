@@ -77,9 +77,9 @@ export function Details({ items }: { items: [string, ReactNode][] }) {
 }
 
 export type Column<T> = { head: string; cell: (row: T) => ReactNode; right?: boolean; className?: string }
-type TableProps<T> = { columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; empty?: ReactNode; minWidth?: string }
+type TableProps<T> = { columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; empty?: ReactNode; minWidth?: string; rowClass?: (row: T) => string }
 
-export function Table<T>({ columns, rows, rowKey, empty, minWidth = '720px' }: TableProps<T>) {
+export function Table<T>({ columns, rows, rowKey, empty, minWidth = '720px', rowClass }: TableProps<T>) {
   const { t } = useTranslation()
   const cls = (i: number, c: Column<T>) => `${i === 0 ? 'pl-5 pr-3' : 'px-3'} py-3 ${c.right ? 'text-right' : ''}`
   return (
@@ -92,7 +92,7 @@ export function Table<T>({ columns, rows, rowKey, empty, minWidth = '720px' }: T
         </thead>
         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
           {rows.map((r) => (
-            <tr key={rowKey(r)}>
+            <tr key={rowKey(r)} className={rowClass?.(r)}>
               {columns.map((c, i) => <td key={c.head} className={`${cls(i, c)} align-middle ${c.className ?? ''}`}>{c.cell(r)}</td>)}
             </tr>
           ))}

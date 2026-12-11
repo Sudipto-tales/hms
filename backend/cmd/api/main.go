@@ -13,6 +13,7 @@ import (
 
 	"hms/internal/config"
 	"hms/internal/httpapi"
+	"hms/internal/modules"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
 	"hms/internal/tenant"
@@ -40,7 +41,7 @@ func main() {
 		slog.Error("startup", "err", err)
 		os.Exit(1)
 	}
-	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants)
+	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, modules.Open(deps, tenants))
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		slog.Info("api listening", "addr", cfg.HTTPAddr, "env", cfg.Env)

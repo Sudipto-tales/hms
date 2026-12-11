@@ -1,6 +1,6 @@
 # Status
 
-**Current step:** 03 built, not user-tested. Next: 05. **Mode:** building. **Auto mode:** ON since 2026-12-11.
+**Current step:** 05 built, not user-tested. Next: 04a. **Mode:** building. **Auto mode:** ON since 2026-12-11.
 **Before anything:** read [DEFERRED](./DEFERRED.md). Frontend notes: end of i02.
 **Demo copied from:** commit `08b07fc`. If the demo changes, say which screens to update.
 
@@ -45,7 +45,8 @@ Start with what is listed; `CLAUDE.md` says when to read more. **Docs:** `i02` i
 ## Done
 | Step | Date | Auto checks | User tested | Notes |
 |---|---|---|---|---|
-| 03 | 2026-12-11 | 8 of 8 | not yet | Read the end of i03 before writing any hospital table or route |
+| 05 | 2026-12-11 | 8 of 8 (89 frontend tests) | not yet | Read the end of i05 before adding hospital routes, branches or logins |
+| 03 | 2026-12-11 | 8 of 8 | yes, 2026-12-11 | Read the end of i03 before writing any hospital table or route |
 | 02b | 2026-12-11 | 8 of 8 (49 frontend tests) | yes, 2026-12-11 | Kit in `frontend/src/ui`; all parts at `/kit`, local only |
 | 02a | 2026-12-11 | 8 of 8 | yes, 2026-12-11 | Test standard for forms, CRUD, input: Doc 14 §2.1 |
 | 01 | 2026-12-11 | passed when built | not yet | Manual test is in DEFERRED |

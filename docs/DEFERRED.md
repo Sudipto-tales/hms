@@ -23,17 +23,26 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 03 | An unknown hospital's page may read the API's "not found" answer (Doc 10 §2.3: no CORS at all) | Otherwise the browser hides the reason and the page says "can't reach the server" | Low |
 | 03 | Two database sign-ins: `hms_app` (hospitals, isolation always on) and `hms_admin` (console) | Step 03 file; a flaw in a hospital page can't reach console tables | Low |
 | 03 | The hospital list leaves out what doesn't exist yet: plan, users, renewal, persona, CSV, details page. "Notify Tenant Admin" waits until a Tenant Admin exists | No dead buttons | Low |
+| 05 | Pro includes POS, purchase and the H1 register; Enterprise includes everything offered | Doc 08 §2.1, where the demo differs. Editable in the console | Low |
+| 05 | Doc 08's three inventory modules (items & stock, purchase, department use) replace the demo's medicine master and stock | Doc 08 is newer | Low |
+| 05 | A new hospital has no plan, so only the core works until an Owner chooses one; the wizard (06) will ask | Nothing is given away by accident | Low |
+| 05 | Changing a hospital's plan applies at once and needs password + code. Paying the difference comes in 08 | No invoices yet | Low |
+| 05 | The Owner and Developer have the kill switch. A Developer sees modules and hospital names, not prices | Doc 14 §2 | Low |
+| 05 | G12: branches and logins are refused at the limit. Storage is measured in 10a | Doc 11 proposal | Low |
+| 05 | A module serves at most 10 requests at a time; others wait 2 seconds | Doc 14 rule 7 | Low |
 | 04b | Nobody can assign a role holding permissions they lack. So in practice only the Admin assigns most roles | Approved fix against self-promotion | Low |
 
 ## Your manual tests, not done yet
 | Step | Test |
 |---|---|
 | 01 | `make local-up`, open http://localhost:5173 (all `ok`); edit a `.tsx` file and see it reload |
-| 03 | 1. `make local-up` first: the database has new sign-ins |
-| 03 | 2. http://admin.localhost:5173/tenants → add Sun (`sun`) and Moon (`moon`) |
-| 03 | 3. http://sun.localhost:5173 shows Sun, moon shows Moon, xyz shows "Hospital not found" |
-| 03 | 4. Switch Moon off (it may ask for password + code) → moon page says "Access suspended" within 10 seconds. Switch it on again |
-| 03 | 5. Look: `make demo` → http://localhost:8090/platform.html, All Tenants; grid and list, phone width, dark |
+| 05 | 1. http://admin.localhost:5173/plans: three plans, module table below. Compare: `make demo` → http://localhost:8090/platform.html, Plans & Modules |
+| 05 | 2. Hospital Pro → Edit (new version) → change the price → Save draft → Publish v2. It asks for password + code; the card shows v2 |
+| 05 | 3. All Tenants → Sun's blocks icon → Choose plan → Hospital Standard. Radiology is off |
+| 05 | 4. Turn Radiology on, reason "beta": it shows Extra and Billed. Turn Patients off: refused, says why |
+| 05 | 5. Plans & Modules → Laboratory → Pause → One hospital, Sun. Sun's modules page shows Lab "Paused"; resume it |
+| 05 | 6. Look: both pages at phone width and in dark mode |
+| 05 | 7. Menus and the 403 on a real hospital page: only after 04a, which adds hospital sign-in |
 
 ## Gaps to fix later
 | Found in | Gap | Proposed fix | Fix by |
@@ -41,3 +50,4 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 02a | Behind a proxy everyone shares one IP address, so they share the limit of 10 sign-ins per 15 minutes | Read the real address from Caddy only | 18 |
 | 03 | Live, `hms_app` and `hms_admin` need secret passwords (locally: `tools/local-roles.sql`), and the migration needs a database superuser to create them | Set both in the deploy steps | 18 |
 | 03 | "Notify Tenant Admin" on switching a hospital off isn't built | Add the checkbox once admins and channels exist | 07 |
+| 05 | A hospital's menu hiding what is off can't be shown yet: there is no hospital sign-in or menu | `auth/me` sends the modules | 04a |

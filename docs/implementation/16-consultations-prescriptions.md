@@ -8,7 +8,7 @@ This is the doctor's screen:
 
 **Demo reference:** Consultations (EMR), Prescriptions, paper Rx upload (`pages-rxscan.js`), Doctor dashboard (My Day), Clinical Overview.
 **Design:** Doc 02 §C.
-**Depends on:** 15 (the encounter starts from the queue); 13.
+**Depends on:** 15 (the encounter starts from the queue); 13; 15a (item list).
 
 ## What we build
 - **Tables:**
@@ -22,7 +22,7 @@ This is the doctor's screen:
   - `rx_uploads` (file, pages, captured_by),
   - `rx_routing` (target pharmacy, status).
 - **Rules:** a signed encounter is read-only; changes are addenda. All versions are kept.
-- **API:** encounter open/get/sign; vitals; notes; diagnoses with ICD-10 search; prescriptions (drug search uses the medicine master when step 20 exists, otherwise free text); Rx upload (camera, file, PDF); print; send to pharmacy.
+- **API:** encounter open/get/sign; vitals; notes; diagnoses with ICD-10 search; prescriptions (drug search uses the item list from step 15a; free text only if a medicine isn't listed or Inventory is off); Rx upload (camera, file, PDF); print; send to pharmacy.
 - **Screens:** consultation workspace (patient header, vitals, notes tabs, diagnosis search, Rx pad, history panel, version history), paper-Rx capture (camera on phone/tablet), printable Rx with the hospital letterhead, Doctor "My Day", Clinical Overview.
 
 ## How (in order)

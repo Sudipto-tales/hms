@@ -1,0 +1,155 @@
+name: hms
+
+x-migrate: &migrate
+  image: migrate/migrate:v4.20.1
+  profiles: [tools]
+  volumes: ["./backend/migrations:/migrations:ro"]
+
+x-go: &go
+  build: { context: ./backend, target: dev }
+  volumes:
+    - ./backend:/src
+    - gomod:/go/pkg/mod
+    - gobuild:/root/.cache/go-build
+  environment:
+    APP_ENV: local
+    # local only, like the key below: tools/local-roles.sql sets these passwords
+    DATABASE_URL: postgres://hms_app:hms_app@postgres:5432/${POSTGRES_DB}?sslmode=disable
+    ADMIN_DATABASE_URL: postgres://hms_admin:hms_admin@postgres:5432/${POSTGRES_DB}?sslmode=disable
+    REDIS_ADDR: redis:6379
+    BASE_DOMAIN: localhost
+    SMTP_ADDR: mailpit:1025
+    # local only: every other environment sets its own secret key
+    MASTER_KEYS: local:aG1zLWxvY2FsLWRldmVsb3BtZW50LWtleS1vbmx5ISE=
+    CONSOLE_URL: http://admin.localhost:${WEB_PORT}
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports: ["127.0.0.1:${POSTGRES_PORT}:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      # -h: the temporary server that runs during first start listens on the socket only
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["127.0.0.1:${REDIS_PORT}:6379"]
+    volumes: ["redisdata:/data"]
+    healthcheck: &redis-health
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT}:8025"
+      - "127.0.0.1:${SMTP_PORT}:1025"
+
+  api:
+    <<: *go
+    ports: ["127.0.0.1:${API_PORT}:8080"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/api/healthz"]
+      interval: 5s
+      timeout: 4s
+      start_period: 180s
+      start_interval: 2s
+
+  worker:
+    <<: *go
+    command: ["air", "-c", ".air.worker.toml"]
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "^/tmp/air/worker"]
+      interval: 5s
+      timeout: 4s
+      start_period: 180s
+      start_interval: 2s
+
+  web:
+    build: ./frontend
+    environment:
+      API_PROXY_TARGET: http://api:8080
+    ports: ["127.0.0.1:${WEB_PORT}:5173"]
+    volumes:
+      - ./frontend:/app
+      # the host's node_modules holds glibc binaries; this container is musl
+      - web_modules:/app/node_modules
+      - pnpm_store:/pnpm-store
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:5173/"]
+      interval: 5s
+      timeout: 4s
+      start_period: 180s
+      start_interval: 2s
+
+  pgweb:
+    image: sosedoff/pgweb:0.17.0
+    profiles: [extra]
+    environment:
+      PGWEB_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+    ports: ["127.0.0.1:${PGWEB_PORT}:8081"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  asynqmon:
+    image: hibiken/asynqmon:0.7.2
+    profiles: [extra]
+    command: ["--redis-addr=redis:6379"]
+    ports: ["127.0.0.1:${ASYNQMON_PORT}:8080"]
+    depends_on:
+      redis: { condition: service_healthy }
+
+  postgres-test:
+    image: postgres:17-alpine
+    profiles: [test]
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    environment: { POSTGRES_USER: hms, POSTGRES_PASSWORD: hms, POSTGRES_DB: hms_test }
+    ports: ["127.0.0.1:${TEST_POSTGRES_PORT}:5432"]
+    tmpfs: ["/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U hms -d hms_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis-test:
+    image: redis:8-alpine
+    profiles: [test]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:${TEST_REDIS_PORT}:6379"]
+    tmpfs: ["/data"]
+    healthcheck: *redis-health
+
+  migrate:
+    <<: *migrate
+    entrypoint: ["migrate", "-path=/migrations", "-database=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  migrate-test:
+    <<: *migrate
+    entrypoint: ["migrate", "-path=/migrations", "-database=postgres://hms:hms@postgres-test:5432/hms_test?sslmode=disable"]
+
+volumes:
+  pgdata:
+  redisdata:
+  gomod:
+  gobuild:
+  web_modules:
+  pnpm_store:

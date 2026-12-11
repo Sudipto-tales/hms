@@ -246,6 +246,7 @@ On suspension, should open tabs drop at once (SSE) or on their next request?
 | G32 | AI assistant, media storage, languages | Later (step 24); i18n-ready strings now | 24 |
 | G33 | One login per pharmacy vs one session per account | Counter account, one session still applies | 20 |
 | G34 | Deployments screen shows an AWS region | Show the real host | 26 |
+| G35 | The demo prints "Tax Invoice" for GST-exempt treatment and has a fixed 12% medicine rate | Tax per item from settings, never in code; document title follows the lines (tax invoice, bill of supply or both). **The hospital's accountant confirms** titles, rates, inpatient medicines and room rent | 17 |
 
 ## C. Deferred on purpose (not gaps)
 Custom domains · dedicated-DB enterprise tier · payment gateway auto-verify · announcements ·
@@ -254,8 +255,8 @@ Medical Shop categories.
 
 ## Checklist
 
-- [ ] G1 · [ ] G2 · [ ] G3 · [ ] G4 · [ ] G5 · [ ] G6 · [ ] G7 · [ ] G8
+- [ ] G1 · [x] G2 · [ ] G3 · [x] G4 · [ ] G5 · [x] G6 · [ ] G7 · [ ] G8
 - [ ] G9 · [ ] G10 · [ ] G11 · [ ] G12 · [ ] G13 · [ ] G14 · [ ] G15 · [ ] G16
-- [ ] G17 · [ ] G18 · [ ] G19 · [ ] G20 · [ ] G21 · [ ] G22 · [ ] G23 · [ ] G24
+- [ ] G17 · [x] G18 · [ ] G19 · [ ] G20 · [ ] G21 · [ ] G22 · [ ] G23 · [ ] G24
 - [ ] G25 · [ ] G26 · [ ] G27 · [ ] G28 · [ ] G29 · [ ] G30 · [ ] G31 · [ ] G32
-- [ ] G33 · [ ] G34
+- [ ] G33 · [ ] G34 · [ ] G35

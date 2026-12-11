@@ -35,7 +35,8 @@ entities it owns.
 ### Operational
 | Module | What it does | Key entities |
 |--------|--------------|--------------|
-| **Pharmacy & Inventory** | Stock, batches/expiry, dispensing, purchase | Product, StockItem, StockMovement |
+| **Inventory** | Items, stock, batches/expiry, purchase, department use | Product, StockItem, StockMovement |
+| **Pharmacy** | Dispensing and counter sales, on top of Inventory | PharmacySale, Dispense |
 | **Insurance & Claims** | Policies, pre-auth, claim submission | Payer, Claim |
 | **Notifications** | SMS/email/WhatsApp reminders & alerts | Template, NotificationLog |
 | **Reports & Analytics** | Dashboards, financial/clinical reports | (derived) |

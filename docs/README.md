@@ -7,6 +7,19 @@
 **Status:** Planning / pre-build. These are living documents — decisions here
 are proposals open to change until we lock them.
 
+## Where things live
+
+| You want | Go to |
+|---|---|
+| Rules for working on this project | [`../CLAUDE.md`](../CLAUDE.md), plus `backend/CLAUDE.md` and `frontend/CLAUDE.md` |
+| **Where we are now, what's next** | [STATUS.md](./STATUS.md) |
+| **Find a section without opening files** | [INDEX.md](./INDEX.md) (docs), [INDEX-demo.md](./INDEX-demo.md) (design) |
+| What we build and why | Docs 01–14 below |
+| How to build one step | [implementation/](./implementation/README.md) |
+| How it should look | `demo/`, mapped in [Doc 12](./12-demo-design-review.md) |
+
+Each fact lives in one place; other files link to it.
+
 ## Documents
 
 | # | Doc | What it covers |
@@ -21,9 +34,10 @@ are proposals open to change until we lock them.
 | 08 | [Platform Console](./08-platform-console.md) | Tenant categories (Clinic / Medical Shop / Hospital), plans, module catalogue, manual payments, subscription expiry, theme |
 | 09 | [Setup Flows & System Map](./09-setup-flows-and-system-map.md) | Tenant setup flows per category, module/function map, checkpoints, alerts, deployments & rollback |
 | 10 | [System Architecture & Platform Login](./10-system-architecture.md) | Domains (hms.com, api., admin., hospital subdomains), realms, CORS/cookies, platform admin login, console feature list, build order |
-| 11 | [Platform Gaps](./11-platform-gaps.md) | Contradictions and missing designs found in review (G1–G34), each with a proposal |
+| 11 | [Platform Gaps](./11-platform-gaps.md) | Contradictions and missing designs found in review (G1–G35), each with a proposal |
 | 12 | [Demo Design Review](./12-demo-design-review.md) | Every demo screen mapped to a build step; design system; demo-vs-docs differences |
 | 13 | [System Check](./13-system-check.md) | Platform health page: services, data safety, backups, providers, per-hospital checks, alerts |
+| 14 | [Module Architecture & Build Order](./14-module-architecture.md) | Module rules, what stops when something breaks, dependency map, platform-first order, usage metering |
 
 **Implementation plan (how, step by step):** [implementation/](./implementation/README.md)
 
@@ -44,4 +58,4 @@ are proposals open to change until we lock them.
 - [x] Subscription expired — Tenant Admin sees **Renew**, staff see **contact your organisation** (Doc 08 §6)
 - [x] Tenant theme — edited **only by the Platform Admin** (Doc 08 §5)
 - [ ] Decide v1 module scope (MVP) vs. later phases — proposal in [implementation/README](./implementation/README.md) (Release column)
-- [ ] Resolve platform gaps G1–G34 ([Doc 11](./11-platform-gaps.md))
+- [ ] Resolve platform gaps G1–G35 ([Doc 11](./11-platform-gaps.md))

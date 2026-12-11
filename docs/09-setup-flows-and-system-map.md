@@ -208,7 +208,7 @@ names or clinical content.
 
 ## 3. Deployments
 
-- **Environments:** Production (`ap-south-1`, India, for DPDP) and Staging.
+- **Environments:** Production (India region VPS, for DPDP) and Staging.
 - **Release:** version, commit, who/what deployed, time, release notes,
   migrations included.
 - **Pipeline gates** (each is a checkpoint):

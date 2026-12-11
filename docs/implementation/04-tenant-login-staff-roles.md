@@ -59,7 +59,8 @@ Permissions for a user + branch are cached in Redis and cleared when roles chang
 4. Write the guardrail tests:
    - a user without `role:assign` can't grant roles,
    - nobody can grant a permission the plan doesn't include (stubbed until step 05),
-   - a role at Branch A gives nothing at Branch B.
+   - a role at Branch A gives nothing at Branch B,
+   - the no-self-promotion rules of Doc 05 §4.4, one test each.
 5. Staff invite: email (platform mailer) with a set-password link.
 6. Frontend: a permission-aware `<Can perm="staff:create">` component and route guards.
 
@@ -73,6 +74,9 @@ Permissions for a user + branch are cached in Redis and cleared when roles chang
 ## Done when
 - [ ] Every API route declares its permission; a test lists routes that don't.
 - [ ] The branch-scoping tests pass.
+- [ ] Nobody can raise their own access or take over an Admin (Doc 05 §4.4).
+- [ ] Every role × every route is tested: allowed roles succeed, all others get 403.
+- [ ] The form and CRUD standard (Doc 14 §2.1) passes for staff, roles, branches and departments.
 - [ ] Tenant Admin second check works with all four methods and is skipped on a trusted device for 30 days; staff follow the tenant setting.
 - [ ] "This wasn't me" blocks the attempt and alerts the Tenant Admin.
 - [ ] Every staff and role change is written to `tenant_audit_log`.

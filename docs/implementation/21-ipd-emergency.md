@@ -17,7 +17,7 @@ This step adds:
   - `er_visits` (triage level, bay, arrival mode, outcome).
 - **Rules:**
   - a bed can't be double-occupied (unique index),
-  - bed charges accrue daily into the invoice,
+  - bed days post daily as charges (step 17), shown on the interim bill,
   - an emergency patient can be registered with only a name or "Unknown", and merged with the full record later.
 - **Screens:** ward/bed board (colour by status), admit drawer, transfer, discharge (summary + final bill), emergency board (triage colours), quick registration.
 - **Jobs:** daily bed-charge posting; on-call alert via `notify`.

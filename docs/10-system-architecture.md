@@ -49,10 +49,10 @@ All four are served by one Caddy container on the VPS: wildcard certificate for 
 
 | Realm | Comes from | Users table | Routes |
 |-------|------------|-------------|--------|
-| **platform** | `Origin: https://admin.hms.com` | `platform_users` | `/v1/platform/*` |
-| **tenant** | `Origin: https://<slug>.hms.com` | `users` (with `tenant_id`) | `/v1/app/*` |
+| **platform** | `Origin: https://admin.hms.com` | `platform_users` | `/api/v1/platform/*` |
+| **tenant** | `Origin: https://<slug>.hms.com` | `users` (with `tenant_id`) | `/api/v1/app/*` |
 
-- A platform session can never call `/v1/app/*` and a tenant session can never call `/v1/platform/*`.
+- A platform session can never call `/api/v1/app/*` and a tenant session can never call `/api/v1/platform/*`.
   The only bridge is **persona access** (Doc 06 §1), which mints a separate, audited, time-limited tenant session.
 - Separate cookies per realm (§3.4), so being logged into both in one browser never mixes them.
 
@@ -100,13 +100,13 @@ Account active → goes to Dashboard
 ```
 admin.hms.com/login
   ┌───────────────────────────────┐
-  │ 1. Email + password           │  POST /v1/platform/auth/login
+  │ 1. Email + password           │  POST /api/v1/platform/auth/login
   └──────────────┬────────────────┘
         wrong ───┤ generic "Email or password is incorrect" (never says which)
                  │ counts toward rate limit (§3.3)
         right ───▼ server returns a short-lived "MFA pending" ticket (5 min, Redis)
   ┌───────────────────────────────┐
-  │ 2. 6-digit authenticator code │  POST /v1/platform/auth/mfa
+  │ 2. 6-digit authenticator code │  POST /api/v1/platform/auth/mfa
   │    (or a recovery code)       │
   └──────────────┬────────────────┘
         wrong ───┤ 5 wrong codes → ticket burned, back to step 1
@@ -144,12 +144,12 @@ server CLI `hms platform:reset-mfa`.
   one-session-per-user, instant logout, idle timeout and instant suspension all need a central
   session store anyway, and an opaque id is simpler and revocable.
 - Cookie: `hms_ps` (platform session), set by `api.hms.com`, host-only,
-  `Secure; HttpOnly; SameSite=Strict; Path=/v1/platform`. Tenant sessions use a different cookie
-  (`hms_ts`, `Path=/v1/app`).
+  `Secure; HttpOnly; SameSite=Strict; Path=/api/v1/platform`. Tenant sessions use a different cookie
+  (`hms_ts`, `Path=/api/v1/app`).
 - Each request: cookie → Redis lookup → check not idle > 15 min, not past 12 h, still the user's
   active session, user still active → slide the idle timer.
 - Logout: delete the Redis key, clear the cookie, audit `platform.logout`.
-- The console calls `GET /v1/platform/auth/me` on load to know who is signed in and their role.
+- The console calls `GET /api/v1/platform/auth/me` on load to know who is signed in and their role.
 
 ### 3.5 Audit events
 
@@ -161,13 +161,13 @@ server CLI `hms platform:reset-mfa`.
 
 | Method + path | Purpose |
 |---------------|---------|
-| `POST /v1/platform/auth/login` | email + password → MFA ticket |
-| `POST /v1/platform/auth/mfa` | ticket + code → session cookie |
-| `POST /v1/platform/auth/logout` | end session |
-| `GET /v1/platform/auth/me` | current user, role, permissions |
-| `POST /v1/platform/auth/reauth` | password + code → marks session "re-authed" for 5 min |
-| `POST /v1/platform/invites/accept` | invite token + password → MFA setup |
-| `POST /v1/platform/mfa/setup` / `confirm` | QR secret, confirm first code, return recovery codes |
+| `POST /api/v1/platform/auth/login` | email + password → MFA ticket |
+| `POST /api/v1/platform/auth/mfa` | ticket + code → session cookie |
+| `POST /api/v1/platform/auth/logout` | end session |
+| `GET /api/v1/platform/auth/me` | current user, role, permissions |
+| `POST /api/v1/platform/auth/reauth` | password + code → marks session "re-authed" for 5 min |
+| `POST /api/v1/platform/invites/accept` | invite token + password → MFA setup |
+| `POST /api/v1/platform/mfa/setup` / `confirm` | QR secret, confirm first code, return recovery codes |
 
 ### 3.7 Tables
 

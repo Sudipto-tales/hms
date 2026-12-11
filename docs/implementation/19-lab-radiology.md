@@ -28,7 +28,7 @@ pattern with imaging orders and reports.
   - verify screen,
   - report PDF on the letterhead, sent by email/WhatsApp,
   - radiology worklist + report editor.
-- **Billing:** order items add invoice lines (step 17 interface).
+- **Billing:** order items post charges (step 17), which the biller selects in the bill builder.
 
 ## How (in order)
 Catalogue (CSV import) → orders → samples → results + flags → verification → PDF + delivery → radiology.

@@ -11,7 +11,7 @@ Reviewed 2026-12-10: `index.html`, `verify.html`, `dashboard.html`, `platform.ht
 
 | Element | Demo | Real app |
 |---|---|---|
-| Styling | Tailwind (CDN), Inter font, teal primary, slate neutrals, rounded-xl cards, soft shadows | Tailwind v4 in Vite; same tokens. Primary/accent come from the tenant theme (CSS variables) |
+| Styling | Tailwind (CDN), Inter font, teal primary, slate neutrals, rounded-xl cards, soft shadows | Tailwind **3.4.16**, the demo's version, so copied classes look identical (changed from v4, 2026-12-11). Primary/accent come from the tenant theme (CSS variables) |
 | Icons | Lucide | `lucide-react` |
 | Charts | Chart.js | Recharts or Chart.js (decide in step 13) |
 | Dark mode | Class-based, remembered per browser | Same |

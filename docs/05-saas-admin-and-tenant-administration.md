@@ -51,7 +51,7 @@ Your root domain is `hms.com`. Each tenant gets a subdomain that routes to the
 2. **Wildcard TLS certificate**: one cert for `*.hms.com` (via Let's Encrypt
    DNS challenge) so every subdomain is HTTPS automatically — no per-tenant
    cert work.
-3. **Tenant resolver (in the Go API)**: on each request, read the `Host`
+3. **Tenant resolver (in the Go API)**: on each request, read the `Origin`
    header → extract the subdomain (`sun`) → look up `Tenant WHERE slug='sun'`
    → set the request's `tenant_id`. Everything downstream (queries, RLS) is now
    scoped to Sun Hospital.
@@ -209,6 +209,17 @@ modules add new permissions to the picker automatically.
 Tenant Superadmin, Branch Manager, Doctor, Nurse, Receptionist, Pharmacist,
 Lab Technician, Accountant/Cashier, HR Officer. Tenants clone & customize them.
 
+The starting permissions are the demo's (`demo/assets/data.js`, `PERMISSIONS` and `TENANT_ROLES`)
+plus these, which the demo lacks (decided 2026-12-11):
+
+| Added | For |
+|---|---|
+| `doctor:create`, `doctor:update` | Adding and editing doctors |
+| `schedule:manage` | Doctor schedules and leave |
+| `patient:update` | Editing patient details |
+| `lab:result` | Entering lab results. The Lab Technician gets this instead of `lab:order` |
+| Role **Branch Manager** | Not in the demo; everything at one branch except role and Admin changes |
+
 ### 4.4 Guardrails
 - Only the **Superadmin** (and anyone they grant `role:assign` +
   `staff:create`) can create staff or hand out permissions — so delegation
@@ -217,6 +228,12 @@ Lab Technician, Accountant/Cashier, HR Officer. Tenants clone & customize them.
   the Pharmacy module has no pharmacy permissions to give).
 - Sensitive actions (refunds, deleting records, exporting patient data) are
   separate permissions and audited.
+- **No self-promotion** (decided 2026-12-11). Checked in the API, not only hidden in the UI:
+  - nobody can grant a permission, or assign a role holding one, that they don't have themselves
+    at that branch;
+  - nobody can change their own roles;
+  - only an Admin can edit, deactivate, reset the password of, or issue a login for an Admin;
+  - the last active Admin can't be deactivated or lose the role.
 
 ---
 

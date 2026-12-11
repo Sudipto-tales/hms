@@ -99,10 +99,14 @@ demo today · **Planned** = still to design/build.
 | P2 | Pharmacies (multi-counter) | One login per counter, pause, compare sales | — | ● | ● | Built |
 | P3 | Medicine Master | Bulk CSV/Excel upload, generic/brand, HSN, GST %, schedule (H/H1/X) | — | ● | ● | Planned |
 | P4 | POS Counter Billing | Barcode scan, walk-in sale without Rx, discounts, GST bill, returns | — | ● | ○ | Built |
-| P5 | Purchase & Suppliers | Supplier list, purchase orders, GRN, purchase returns, supplier dues | — | ● | ● | Planned |
+| P5 | Purchase & Suppliers | Supplier list, purchase orders, GRN, purchase returns, supplier dues | — | ● | ○ | Planned |
 | P6 | Stock & Expiry | Batch/expiry ledger, near-expiry & low-stock alerts, reorder level, stock audit | — | ● | ● | Built |
 | P7 | Customer Credit (Khata) | Credit sales, dues, reminders | — | ○ | — | Planned |
 | P8 | Schedule H/H1 Register | Statutory drug register, doctor & patient details per sale | — | ● | ● | Built |
+| **Inventory** (base for Pharmacy; P3, P5 and P6 are parts of it) |
+| V1 | Items & stock | P3 + P6, central store, transfers | — | ● | ● | Planned |
+| V2 | Purchase & suppliers | P5 | — | ● | ○ | Planned |
+| V3 | Department use | Requests, issue, use on patient | — | — | ○ | Planned |
 | **HR & Admin** |
 | A1 | Attendance | Check-in/out, corrections | ○ | ○ | ● | Built |
 | A2 | Leave | Types, quotas, approvals | ○ | ○ | ● | Built |
@@ -122,7 +126,10 @@ demo today · **Planned** = still to design/build.
 | H1–H2 IPD, Emergency | — | — | — | — | ● | ● |
 | H3–H4 Nursing, OT | — | — | — | — | ○ | ● |
 | P1 Dispensing | ○ | ○ | ● | ● | ● | ● |
-| P3–P6, P8 Shop stock & POS | — | — | ● (P4 basic) | ● | ○ | ● |
+| V1 Items & stock (P3, P6) | — | — | ● | ● | ● (dispensing needs it) | ● |
+| V2 Purchase (P5) | — | — | ● | ● | ○ | ● |
+| V3 Department use | — | — | — | — | ○ | ● |
+| P4, P8 POS, H1 register | — | — | ● (P4 basic) | ● | ○ | ● |
 | A1–A4 HR & Payroll | — | ○ | — | ○ | ● | ● |
 | A6 Reports | — | ● | ● | ● | ● | ● |
 

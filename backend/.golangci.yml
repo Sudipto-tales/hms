@@ -1,0 +1,10 @@
+version: "2"
+linters:
+  enable: [bodyclose, errorlint, gosec, rowserrcheck, sqlclosecheck, unconvert]
+  exclusions:
+    rules:
+      - path: _test\.go|internal/apitest/
+        linters: [gosec]
+        text: "G101|G115|G122|G124|G202|G304" # made-up passwords, cookies, SQL and paths in tests
+formatters:
+  enable: [gofmt]

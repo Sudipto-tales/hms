@@ -102,8 +102,7 @@ state, and the engine makes it so. That way new plans don't need new code.
   right-to-erasure support if GDPR/DPDP applies.
 - **Backups**: automated, encrypted, per-tier (shared pool vs. dedicated DB),
   with tested restores.
-- **Compliance target** drives specifics — confirm HIPAA (US) / GDPR (EU) /
-  DPDP (India) early, because it affects data residency and audit depth.
+- **Compliance target:** DPDP (India).
 
 ## 7. Architecture shape (proposal)
 

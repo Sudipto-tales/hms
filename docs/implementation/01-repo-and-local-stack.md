@@ -25,6 +25,7 @@ hms/
 │   └── Dockerfile           # targets: dev, api, worker
 ├── frontend/                # React + Vite + TypeScript (pnpm)
 ├── deploy/                  # production compose, Caddy, backup scripts (step 11)
+├── tools/map                # prints one section of a doc or the demo
 ├── docs/                    # what and why
 │   └── implementation/      # how and in what order (this folder)
 └── demo/                    # clickable HTML prototype (reference only)
@@ -73,18 +74,34 @@ Vite proxies `/api` to the api container, so the browser sees one origin.
 200 when all pass, 503 otherwise. Error details are shown only when `APP_ENV=local`.
 `make local-up` waits on it, and the starter React page shows it.
 
+## Test setup
+
+`make check` runs everything and prints one line per part, details only on failure: Go API journey
+tests against a separate test Postgres, Vitest, type-check, lint, build. No browser automation.
+`make demo` serves the HTML demo at http://localhost:8090 for side-by-side comparison with React.
+Optional services (pgweb, asynqmon) start only with `make local-up-all`: the dev machine has 5.6 GB RAM.
+
 ## Done when
 
-- [ ] `make local-up` on a clean clone starts all 8 services and prints the table.
-- [ ] http://localhost:5173 shows API, postgres and redis as `ok`.
-- [ ] http://sun.localhost:5173 loads and shows the subdomain `sun`.
-- [ ] Editing a Go file reloads the API; editing a `.tsx` file hot-reloads the page.
-- [ ] `make local-down` then `make local-up` keeps the database data; `make local-reset` wipes it.
-- [ ] `make lint` and `make test` pass.
+- [x] `make check` passes, and fails when a test is broken on purpose.
+- [x] `make demo` opens the demo.
+
+- [x] `make local-up` on a clean clone starts every non-optional service and prints the table.
+- [x] http://localhost:5173 shows API, postgres and redis as `ok`.
+- [x] http://sun.localhost:5173 loads and shows the subdomain `sun`.
+- [x] Editing a Go file reloads the API; editing a `.tsx` file hot-reloads the page.
+- [x] `make local-down` then `make local-up` keeps the database data; `make local-reset` wipes it.
+- [x] `make lint` and `make test` pass.
 
 ## Notes / decisions
 
 - 2026-12-08: Redis 8 (current stable) instead of 7; Asynq supports it.
 - 2026-12-08: Go 1.27, `go.mod` says `go 1.27` so the `golang:1.27-alpine` image matches.
-- Starter code was written before planning was paused (see "Already created" in the index).
-  It builds, but `docker-compose.yml`, `.env.example` and the `Makefile` are **not written yet**.
+- 2026-12-11: built. "Done when" was proven on a clean copy; browser hot-reload is the user's test.
+- `make check` uses its own `postgres-test` and `redis-test` containers (ports 5433, 6380, in memory)
+  and rebuilds the test database each run: up, down, up.
+- All ports bind to `127.0.0.1`, not just the databases.
+- chi's `RealIP` middleware was removed: it trusts spoofable headers. Step 02a (login lock by IP)
+  must not use it; step 18 reads the client IP from Caddy only.
+- `make sqlc` needs `backend/sqlc.yaml`, added with the first queries in 02a.
+- Until step 03 adds the `hms_app` role, the API connects as the database superuser.

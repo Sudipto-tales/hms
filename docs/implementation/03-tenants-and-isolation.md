@@ -64,9 +64,22 @@ CREATE POLICY tenant_isolation ON branches
 4. Deactivate Moon with the reason "Non-payment": its page switches to "Access suspended" straight away.
 
 ## Done when
-- [ ] The isolation test suite passes for every tenant table, and a CI check fails if a new tenant table lacks a policy.
-- [ ] The app connects as `hms_app`, which can't bypass RLS (checked by a test).
-- [ ] Reserved slugs and invalid slugs are rejected.
-- [ ] A status change takes effect within 1 second (sessions purged, cache cleared).
+- [x] The isolation test suite passes for every tenant table, and a CI check fails if a new tenant table lacks a policy.
+- [x] The app connects as `hms_app`, which can't bypass RLS (checked by a test).
+- [x] Reserved slugs and invalid slugs are rejected.
+- [x] A status change takes effect within 1 second (sessions purged, cache cleared).
 
 ## Notes / decisions
+
+- 2026-12-11: built. Tests: `internal/db/*_test.go` (isolation), `internal/tenant/*_test.go`, `tenants.test.tsx`, `hospital.test.tsx`.
+- **New hospital table:** `tenant_id uuid NOT NULL REFERENCES tenants`, `UNIQUE (tenant_id, id)`, the three RLS lines
+  from `000005_rls`, and `GRANT … TO hms_app`. A foreign key to another hospital table includes `tenant_id`, because
+  foreign keys ignore RLS. A test fails if any of these is missing.
+- **New console table:** add it to `global` in `isolation_test.go`. `hms_admin` gets its rights by itself.
+- **Hospital data:** `deps.Data.InTenant(ctx, tenant.From(ctx).ID, func(tx) …)`. Only `internal/tenant` may use `AsPlatform`.
+- **Hospital routes:** `access.Router` under `tenant.Prefix`; `tenant.Realm` has already refused unknown and switched-off
+  hospitals. **04a** replaces `tenant.Guard` and must use `tenant.SessionRealm(id)` as its session realm: that is how
+  switching a hospital off ends its sessions. It also replaces `Door` in `HospitalApp.tsx`, which polls every 10 s.
+- After changing a tenant's row: `s.forget(ctx, slug)`, once committed.
+- **API tests:** `apitest.New(t)`, then `.As("owner")` (console) or `.Hospital("sun")` (its page).
+- Branch and department Go queries come in step 12, their first user; the tables exist. The wizard (06) replaces the quick-create form.

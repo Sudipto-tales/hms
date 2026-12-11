@@ -4,9 +4,17 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- invite links carry a secret after the # -->
+    <meta name="referrer" content="no-referrer" />
     <title>HMS</title>
+    <script>
+      try {
+        const t = localStorage.getItem('hms-theme')
+        if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark')
+      } catch (e) {}
+    </script>
   </head>
-  <body>
+  <body class="bg-slate-50 text-slate-800 antialiased dark:bg-slate-950 dark:text-slate-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

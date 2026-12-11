@@ -9,10 +9,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"hms/internal/config"
 	"hms/internal/httpapi"
 	"hms/internal/platform"
+	"hms/internal/platformauth"
+	"hms/internal/tenant"
 )
 
 func main() {
@@ -27,7 +30,18 @@ func main() {
 	}
 	defer deps.Close()
 
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.NewRouter(cfg, deps)}
+	auth, err := platformauth.Open(cfg, deps)
+	if err != nil {
+		slog.Error("startup", "err", err)
+		os.Exit(1)
+	}
+	tenants, err := tenant.Open(cfg, deps)
+	if err != nil {
+		slog.Error("startup", "err", err)
+		os.Exit(1)
+	}
+	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants)
+	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		slog.Info("api listening", "addr", cfg.HTTPAddr, "env", cfg.Env)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

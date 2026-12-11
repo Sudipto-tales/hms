@@ -104,7 +104,7 @@ Rules to get right:
 | Docker Engine + Compose plugin | latest stable | everything else runs in containers |
 | Caddy (container) | 2.x | HTTPS for `*.hms.com` (wildcard cert needs DNS challenge) |
 | PostgreSQL (container) | 17 | |
-| Redis (container) | 7 | |
+| Redis (container) | 8 | |
 | UFW firewall | — | only 22, 80, 443 open |
 | fail2ban, unattended-upgrades | — | basic hardening |
 | Swap file | 2 GB | safety net, not for normal use |
@@ -113,7 +113,7 @@ Domain: wildcard DNS `*.hms.com` → VPS IP (needed for tenant subdomains).
 
 ## 5. Developer machine
 
-Checked on 2026-12-08 (Ubuntu 24.04, 8 cores, 5.6 GB RAM). Re-checked later the same day: still only Git, Make, Node; **Docker not installed**.
+Checked on 2026-12-08 (Ubuntu 24.04, 8 cores, 5.6 GB RAM). Docker installed 2026-12-11.
 
 | Tool | Needed | Installed? |
 |------|--------|------------|
@@ -122,7 +122,7 @@ Checked on 2026-12-08 (Ubuntu 24.04, 8 cores, 5.6 GB RAM). Re-checked later the 
 | Node.js | 22 LTS | ✅ v22.23.5 |
 | pnpm | latest | ✅ 12.26.0 via corepack |
 | Go | 1.27+ | ✅ go1.27.4 in `~/.local/go` (checksum verified, no sudo) |
-| Docker Engine + Compose | latest | ❌ needs sudo, user must run the install |
+| Docker Engine + Compose | latest | ✅ 29.10.2, Compose v5.8.1 |
 | golang-migrate (`migrate`) | 4.x | Docker image (not installed) |
 | sqlc | 1.x | Docker image (not installed) |
 | air | latest | ✅ v1.67.5 (`go install`) |
@@ -135,10 +135,10 @@ Checked on 2026-12-08 (Ubuntu 24.04, 8 cores, 5.6 GB RAM). Re-checked later the 
 |------|---------------|
 | Docker Engine + Compose | **install on the machine** (everything else depends on it) |
 | Git, Make | already installed |
-| Go 1.27 | **install** (editor support via gopls, fast `go test`; could run in `golang:1.25`, but editing is painful) |
+| Go 1.27 | **install** (editor support via gopls, fast `go test`; could run in `golang:1.27`, but editing is painful) |
 | Node 22 + pnpm | Node already installed; pnpm via `corepack enable` (no download) |
 | PostgreSQL 17 | Docker image `postgres:17` (Compose service) |
-| Redis 7 | Docker image `redis:7-alpine` (Compose service) |
+| Redis 8 | Docker image `redis:8-alpine` (Compose service) |
 | golang-migrate | Docker image `migrate/migrate` |
 | sqlc | Docker image `sqlc/sqlc` |
 | golangci-lint | Docker image `golangci/golangci-lint` |
@@ -153,8 +153,8 @@ Install commands (need `sudo`):
 
 ```bash
 # Go
-curl -LO https://go.dev/dl/go1.25.5.linux-amd64.tar.gz   # use latest 1.25.x
-sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.25.*.linux-amd64.tar.gz
+curl -LO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz   # use latest 1.27.x
+sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.27.*.linux-amd64.tar.gz
 echo 'export PATH=$PATH:/usr/local/go/bin:$HOME/go/bin' >> ~/.bashrc
 
 # Docker (official script) + run without sudo

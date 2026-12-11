@@ -148,7 +148,7 @@ Same shape as lab, for imaging. `modality`, `body_part`, report + image refs.
 ### Pharmacy / Inventory
 - **Product `[T]`** — drug/consumable master. `name`, `form`, `generic`,
   `manufacturer`, `tax_class`. (Shared catalog across branches.)
-- **StockItem `[B]`** — per-branch stock. `product_id`, `batch_no`,
+- **StockItem `[B]`** — stock per place (store, pharmacy, ward, lab) in a branch. `product_id`, `batch_no`,
   `expiry_date`, `quantity`, `cost`, `mrp`.
 - **StockMovement `[B]`** — receipts, issues, returns, adjustments
   (append-only ledger).
@@ -156,6 +156,8 @@ Same shape as lab, for imaging. `modality`, `body_part`, report + image refs.
   stock movements + an invoice.
 
 ### Billing
+- **Charge `[B]`** — one billable event (consultation, test, item, bed day). `patient_id`, source,
+  amount, `status` (unbilled | drafted | billed | cancelled). The biller selects charges into an invoice.
 - **Invoice `[B]`** — `patient_id`, `encounter_id?`, `status` (draft | issued |
   paid | partially-paid | void), totals, tax.
   - **InvoiceLine `[B]`** — `invoice_id`, `item_type` (consultation | lab |

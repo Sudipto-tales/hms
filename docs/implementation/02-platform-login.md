@@ -71,10 +71,27 @@ with "Signed in as …" and Sign out.
 5. Open pgweb: `platform_audit_log` holds every one of those events.
 
 ## Done when
-- [ ] Every row in the API table works and has an integration test.
-- [ ] The idle timeout (15 min) and absolute timeout (12 h) are proven by tests with a fake clock.
-- [ ] No secret (password, TOTP secret, recovery code) is stored in plain text.
-- [ ] The audit hash chain check passes. Changing a row by hand makes it fail.
-- [ ] `make test` and `make lint` pass.
+- [x] Every row in the API table works and has an integration test.
+- [x] The idle timeout (15 min) and absolute timeout (12 h) are proven by tests with a fake clock.
+- [x] No secret (password, TOTP secret, recovery code) is stored in plain text.
+- [x] The audit hash chain check passes. Changing a row by hand makes it fail.
+- [x] `make test` and `make lint` pass.
 
 ## Notes / decisions
+
+- 2026-12-11: 02a (backend) built. Tests: `internal/platformauth/api_test.go`.
+- Add routes only with `access.Router.Handle(method, path, rule, handler)`. Read bodies only with `httpx.Decode`.
+- **For 02b:** errors are `{"error":{code, message, fields}}`. `401` codes: `not_signed_in`,
+  `idle_timeout`, `session_expired`, `signed_in_elsewhere`, `bad_credentials`, `ticket_expired`, `bad_code`.
+  `403 reauth_required` → ask for password and code, `POST auth/reauth`, then retry.
+- Sign-in: `auth/login` → `{ticket}` → `auth/mfa` → `{user, permissions, recoveryCodesLeft?}`.
+- Invite page is `/invite#<token>`: `invites/accept` → `{ticket}` → `mfa/setup` → `{secret, url, qr}`
+  (`qr` is a ready image) → `mfa/confirm` → signed in, with `recoveryCodes` shown once.
+- Don't poll the API on a timer: every call restarts the 15-minute idle clock.
+- The console works only at `admin.localhost:5173`; other origins get `403 wrong_origin`.
+- The worker checks the audit chain and adds partitions at 2 am India time.
+- 2026-12-11: 02b (screens) built. Tests: `frontend/src/**/*.test.ts(x)`; `src/test/server.ts` stands in for the API.
+- **Frontend, for later steps:** calls go through `platform.get/post/…` (`modules/platform/api.ts`), which handles
+  an ended session and `reauth_required` by itself. Forms use `useSubmit` + `Field`/`Modal` from `src/ui`. A new console page = a lazy
+  `<Route>` in `ConsoleApp.tsx` + a menu entry in `ConsoleShell.tsx` (`needs` = permission). Text goes in `i18n/en.ts`.
+- New npm package → `docker compose restart web`.

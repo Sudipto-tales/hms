@@ -1,0 +1,60 @@
+# Status
+
+**Current step:** 03 built, not user-tested. Next: 05. **Mode:** building. **Auto mode:** ON since 2026-12-11.
+**Before anything:** read [DEFERRED](./DEFERRED.md). Frontend notes: end of i02.
+**Demo copied from:** commit `08b07fc`. If the demo changes, say which screens to update.
+
+## Steps, in order
+Start with what is listed; `CLAUDE.md` says when to read more. **Docs:** `i02` is an implementation file, `10` a design doc, `§` a section →
+`tools/map sec 10 "3. Platform"`. **Demo:** `tools/map demo platform tenants`. This order wins over other files.
+
+| Step | What | Docs | Demo blocks | Must be proven |
+|---|---|---|---|---|
+| **A. Platform** | | | | |
+| 00 | Docker | i00 §5 | — | `hello-world` runs |
+| 01 | Local stack, test setup | i01 | — | All services healthy |
+| 02a | Platform sign-in, backend | i02 · 10 §3 | — | Sign-in, lock, sign-out, audit |
+| 02b | Component kit, sign-in screens | i02 · 12 §1 | platform: `UI kit`, `renderNav`, `loginView`; `demo/platform.html` | Owner signs in with a code |
+| 03 | Hospitals, isolation | i03 | platform: `tenants`, `reasonModal` | Hospital A can't read hospital B |
+| 05 | Plans, modules, kill switch | i05 · 14 §2 | platform: `plans`, `moduleEditor` | Module off → menu gone, API 403 |
+| 04a | Hospital sign-in, Tenant Admin only | i04 · 12 §2 | `demo/index.html`, `demo/verify.html`; auth: `otpBoxes` | Admin verifies a new device |
+| 06 | Wizard, theme, details | i06 | platform: `new`, `themeEditor`, `drawPreview`, `tenant` | New hospital has its own logo |
+| 07 | Channels | i07 · 07 | pages-ops: `renderChannels` | Test message sent |
+| 08a | Subscriptions, invoices | i08 · 08 §6 | platform: `subs`; pages-admin: `renderSubscription`, `openRenew` | Expired → Renew screen only |
+| 08b | Payments, receiving accounts | i08 · 08 §7 | platform: `payments`, `verifyPayment`, `accounts` | Proof → verify → extended |
+| 09 | Password reset, persona | i09 | platform: `requests`, `personaDialog` | Reset in 5 min; persona read-only |
+| 10a | Usage | 14 §5 | platform: `tenant` (meters) | Upload raises storage used |
+| 10 | Dashboard, team, audit | i10 | platform: `dashboard`, `team`, `audit` | Each role sees its own menu |
+| 11 | System Check | i11 · 13 | platform: `system` (style only) | Worker stopped → red |
+| 26a | Deployments page | 14 §4 (A13) | platform: `deploys` | Live version shown |
+| **B. Records** | | | | |
+| 12 | Settings, departments | i12 | pages-ops: `renderSettings`; pages-care: `renderDepartments`; pages-admin: `renderAccount` | Department added |
+| 04b | Staff, roles | i04 | admin: `renderEmployees`, `wizBody`, `renderRoles`, `renderRoleEditor` | Role limits what staff can do |
+| 14 | Doctors | i14 | app: `renderDoctors`; pages-care: `renderSchedules` | Leave removes slots |
+| 21a | Wards and beds | i21 | pages-ops: `renderBeds` | Bed added, blocked |
+| 13 | Patients | i13 | pages-care: `renderPatients`, `renderRegister`, `openPatient` | Register and find |
+| **C. Daily work** | | | | |
+| 15 | Appointments | i15 | pages-care: `renderCalendar`, `renderQueue` | Book → check in |
+| 15a | Item list | i20a | pages-shop: `tabItems` | Upload and search |
+| 16 | Consultations, prescriptions | i16 | pages-care: `renderConsult`, `encounterHTML`, `renderRx`; pages-rxscan: `openUpload` | Signed record can't change |
+| 17a | Charges, bill builder | i17 | pages-ops: `renderBilling`; pages-invoice: `classic`, `minimal`, `modern` | Unticked charge stays unbilled |
+| 17b | Payments, gateways, day close | i17 | pages-admin: `renderGateways`, `renderSheet`, `renderLinks` | Book → see doctor → pay |
+| 18 | Launch | i18 | — | Full check on staging; restore tested |
+| 19 … 26 | Growth: 19, 20a, 20, 21, 21b, 22, 23, 24, 25, 26 | the step's file | look up in INDEX-demo.md | its "Client demo" |
+
+## Done
+| Step | Date | Auto checks | User tested | Notes |
+|---|---|---|---|---|
+| 03 | 2026-12-11 | 8 of 8 | not yet | Read the end of i03 before writing any hospital table or route |
+| 02b | 2026-12-11 | 8 of 8 (49 frontend tests) | yes, 2026-12-11 | Kit in `frontend/src/ui`; all parts at `/kit`, local only |
+| 02a | 2026-12-11 | 8 of 8 | yes, 2026-12-11 | Test standard for forms, CRUD, input: Doc 14 §2.1 |
+| 01 | 2026-12-11 | passed when built | not yet | Manual test is in DEFERRED |
+| 00 | 2026-12-11 | — | — | Docker 29.10.2. Old terminals need a re-login for the `docker` group |
+
+## Waiting for the user
+| Before | Needed |
+|---|---|
+| 06 | File storage provider |
+| 17a | Accountant confirms GST (G35) |
+| 18 | Real domain, VPS access |
+| 04b, 13 | `make seed-demo` (G22): can't exist before hospitals, staff and patients do |

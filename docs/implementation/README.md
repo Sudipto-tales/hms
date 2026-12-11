@@ -8,7 +8,7 @@
 - a **client demo** script,
 - a **Done when** checklist.
 
-Tick a step here only when its checklist passes.
+Progress and step order: [STATUS.md](../STATUS.md).
 
 - Architecture: [Doc 10](../10-system-architecture.md).
 - Open gaps: [Doc 11](../11-platform-gaps.md).
@@ -23,27 +23,20 @@ Redis · Asynq · Docker Compose · Hostinger KVM 2 VPS.
 
 **Reference design:** the demo in `demo/`. Every screen in it is mapped to a step below (Doc 12 §3–4).
 
-## Approach (decided 2026-12-10): module by module, after a thin foundation
+## Approach: module by module, platform first (changed 2026-12-10)
 
-We don't design every migration up front. Each module brings **its own migrations, API, screens,
-tests and a demo**, so the client sees working progress after every step, and each table is
-designed when its screen proves what it needs. Everything stands on the **foundation** (00–05).
-After that, the platform track and the hospital track can run in parallel.
+Each module brings **its own migrations, API, screens, tests and a demo**. Module rules, failure
+isolation and the full order: [Doc 14](../14-module-architecture.md). This replaces the earlier
+"platform and hospital tracks in parallel" plan.
 
 ```
-FOUNDATION   00 tools ─▶ 01 local stack ─▶ 02 platform login ─▶ 03 hospitals + isolation ─▶ 04 hospital login & roles ─▶ 05 plans & modules
-                                                                                                     │
-          ┌──────────────────────────────────────────────────────────────────────────────────────────┴───────────┐
-          ▼                                                                                                       ▼
-PLATFORM  06 wizard ─▶ 07 channels ─▶ 08 subscriptions & payments ─▶ 09 access requests ─▶ 10 dashboard/team/audit ─▶ 11 System Check
-HOSPITAL  12 settings ─▶ 13 patients ─▶ 14 doctors ─▶ 15 appointments/OPD ─▶ 16 EMR + Rx ─▶ 17 billing & payments   (= MVP)
-          └─────────────────────────────────────────┬────────────────────────────────────────────────────────────┘
-                                                    ▼
-LAUNCH                                  18 hardening, backups, deploy, load test, first hospital
-                                                    ▼
-GROWTH    19 lab & radiology · 20 pharmacy/POS/stock · 21 IPD & emergency · 22 HR & payroll · 23 patient portal
-          24 role dashboards, analytics, assistant · 25 setup-flow designer · 26 system map & deployments
+A PLATFORM   00 ─▶ 01 ─▶ 02 ─▶ 03 ─▶ 05 ─▶ 04a ─▶ 06 ─▶ 07 ─▶ 08 ─▶ 09 ─▶ 10a ─▶ 10 ─▶ 11 ─▶ 26a
+B RECORDS    12 departments ─▶ 04b staff & roles ─▶ 14 doctors ─▶ 21a beds ─▶ 13 patients
+C DAILY WORK 15 ─▶ 15a items ─▶ 16 ─▶ 17 ─▶ 18 launch ─▶ 19 ─▶ 20a stock ─▶ 20 ─▶ 21 ─▶ 21b ─▶ 22 … 26
 ```
+
+04a = hospital sign-in (Tenant Admin) · 04b = staff and roles · 10a = usage (new) · 21a = ward and
+bed records · 26a = simple Deployments page · 15a / 20a / 21b = [Inventory](./20a-inventory.md). Where a step file's "Depends on" differs, Doc 14 wins.
 
 ## All steps
 
@@ -67,12 +60,15 @@ GROWTH    19 lab & radiology · 20 pharmacy/POS/stock · 21 IPD & emergency · 2
 | 13 | [Patients, profile, health card](./13-patients.md) | One patient record per hospital | 04, 12 | Patients, profile, `card.html` | v1 | |
 | 14 | [Doctors and schedules](./14-doctors-schedules.md) | Slots to book against | 04, 12 | Doctors, Schedules | v1 | |
 | 15 | [Appointments and OPD queue](./15-appointments-opd.md) | Front-desk flow, live queue, reminders | 13, 14 | Calendar, OPD Queue, display | v1 | |
-| 16 | [Consultations and prescriptions](./16-consultations-prescriptions.md) | Doctor's workspace, signed records, paper Rx | 15 | Consultations, Prescriptions | v1 | |
-| 17 | [Billing, patient payments, gateways](./17-billing-patient-payments.md) | Collect money; **MVP complete** | 13, 12 | Billing, Payments (4 tabs) | v1 | |
+| 15a | [Inventory: item list](./20a-inventory.md) | Medicines and items to pick from | 12 | (Pharmacy › Stock) | v1 | |
+| 16 | [Consultations and prescriptions](./16-consultations-prescriptions.md) | Doctor's workspace, signed records, paper Rx | 15, 15a | Consultations, Prescriptions | v1 | |
+| 17 | [Billing, bill builder, patient payments, gateways](./17-billing-patient-payments.md) | Choose charges and printed details; collect money; **MVP complete** | 13, 12 | Billing, Payments (4 tabs) | v1 | |
 | 18 | [Hardening and first launch](./18-hardening-and-first-launch.md) | Safe for a real hospital | 11, 17 | — | v1 | |
 | 19 | [Lab and radiology](./19-lab-radiology.md) | Orders → verified reports | 16, 17 | Laboratory, Radiology | v1.1 | |
-| 20 | [Pharmacy, POS, stock](./20-pharmacy-pos-stock.md) | Dispense, sell, batch ledger | 16, 17 | Pharmacy (4 tabs), Pharmacies | v1.1 | |
+| 20a | [Inventory: stock and purchase](./20a-inventory.md) | One stock system, central store | 15a | Pharmacy › Stock | v1.1 | |
+| 20 | [Pharmacy, POS](./20-pharmacy-pos-stock.md) | Dispense, sell | 16, 17, 20a | Pharmacy (4 tabs), Pharmacies | v1.1 | |
 | 21 | [IPD and emergency](./21-ipd-emergency.md) | Beds, admissions, triage | 13, 16, 17 | Bed Management, Emergency | v1.2 | |
+| 21b | [Inventory: department use](./20a-inventory.md) | Wards and lab request and use items | 20a, 17, 21 | — | v1.2 | |
 | 22 | [HR, attendance, payroll](./22-hr-attendance-payroll.md) | People operations + self-service | 04 | HR & Payroll, My Work | v1.2 | |
 | 23 | [Patient portal](./23-patient-portal-health-card.md) | Patients see their own records | 13–17 | Patient view | v1.2 | |
 | 24 | [Role dashboards, analytics, assistant](./24-dashboards-analytics-assistant.md) | Per-role homes, reports, finishing layer | 13–22 | Role dashboards, Analytics, assistant | later | |
@@ -90,9 +86,8 @@ GROWTH    19 lab & radiology · 20 pharmacy/POS/stock · 21 IPD & emergency · 2
 | M6 | 18 | First hospital live on the VPS, with backups and a load-test report |
 | M7+ | 19–26 | One new module per demo |
 
-The platform track (06–11) and the hospital track (12–17) are independent after step 05, so with
-two developers they can run at the same time; with one, alternate them so every client meeting has
-something new from each side.
+Milestones are reached in the Doc 14 order, so M2–M4 complete in phase A (staff permissions for M2
+arrive in phase B).
 
 ## Before step 02 can start
 1. Docker installed (step 00).
@@ -100,9 +95,7 @@ something new from each side.
 
 ## Mode
 
-**Planning only (2026-12-08).** No implementation until the plan is agreed and the Release column
-is decided. Already created before the pause (kept, not run in Docker): `backend/` (Go API + worker
-skeleton, health check, first migration, Dockerfile) and `frontend/` (Vite React status page). Both build.
+**Building since 2026-12-11.** Progress is in [STATUS](../STATUS.md).
 
 ## Conventions
 

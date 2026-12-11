@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# tools/check [part...]   runs the parts (default: all); one line each, output only on failure
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+[ -f .env ] || cp .env.example .env
+. ./.env
+
+test_db() { echo "postgres://$1:$1@localhost:$TEST_POSTGRES_PORT/hms_test?sslmode=disable"; }
+export TEST_DATABASE_URL="$(test_db hms_app)" TEST_ADMIN_DATABASE_URL="$(test_db hms_admin)" TEST_OWNER_DATABASE_URL="$(test_db hms)"
+export TEST_REDIS_ADDR="localhost:$TEST_REDIS_PORT"
+
+# From an empty database every time; down must work too.
+migrations() {
+  docker compose up -d --wait postgres-test redis-test &&
+    docker compose exec -T postgres-test psql -q -U hms -d postgres -v ON_ERROR_STOP=1 \
+      -c 'DROP DATABASE IF EXISTS hms_test WITH (FORCE)' -c 'CREATE DATABASE hms_test' &&
+    docker compose run --rm migrate-test up &&
+    docker compose run --rm migrate-test down -all &&
+    docker compose run --rm migrate-test up &&
+    docker compose exec -T postgres-test psql -q -U hms -d hms_test -v ON_ERROR_STOP=1 <tools/local-roles.sql
+}
+# -p 1: packages share one test database
+go-tests() { (cd backend && go test -count=1 -p 1 ./...); }
+go-lint() {
+  local cache="$HOME/.cache/hms-golangci"
+  mkdir -p "$cache" && docker run --rm -u "$(id -u):$(id -g)" -e HOME=/cache -e GOCACHE=/cache/go-build \
+    -e GOLANGCI_LINT_CACHE=/cache/golangci -e GOFLAGS=-buildvcs=false -v "$cache:/cache" \
+    -v "$(go env GOMODCACHE):/go/pkg/mod" -v "$PWD/backend:/src" -w /src \
+    golangci/golangci-lint:v2.16.0-alpine golangci-lint run
+}
+go-build() { (cd backend && go build -o /dev/null ./cmd/api && go build -o /dev/null ./cmd/worker && go build -o /dev/null ./cmd/hms); }
+web-tests() { (cd frontend && pnpm -s test); }
+web-types() { (cd frontend && pnpm -s exec tsc -b); }
+web-lint() { (cd frontend && pnpm -s exec oxlint --deny-warnings); }
+web-build() { (cd frontend && pnpm -s exec vite build); }
+
+parts=("$@")
+[ $# -gt 0 ] || parts=(migrations go-tests go-lint go-build web-tests web-types web-lint web-build)
+
+if [ ! -f frontend/node_modules/.modules.yaml ]; then
+  (cd frontend && CI=true pnpm -s install --frozen-lockfile) || exit 1
+fi
+
+failed=0
+for p in "${parts[@]}"; do
+  if out=$("$p" 2>&1); then
+    echo "ok    $p"
+  else
+    failed=$((failed + 1))
+    printf 'FAIL  %s\n%s\n' "$p" "$(tail -n 60 <<<"$out")"
+  fi
+done
+echo
+echo "$((${#parts[@]} - failed)) passed, $failed failed"
+[ "$failed" -eq 0 ]

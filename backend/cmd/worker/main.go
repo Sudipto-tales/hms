@@ -18,6 +18,7 @@ import (
 	"hms/internal/platform"
 	"hms/internal/platformauth"
 	"hms/internal/provision"
+	"hms/internal/subscription"
 	"hms/internal/tenant"
 )
 
@@ -46,6 +47,8 @@ func main() {
 	mods := modules.Open(deps, tenants)
 	people := &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: auth.Mail, Tenants: tenants, Modules: mods, Secure: !cfg.Local(), Now: time.Now}
 	makes := &provision.Service{DB: deps.Data, Redis: deps.Redis, Tenants: tenants, Modules: mods, People: people}
+	subs := &subscription.Service{DB: deps.Data, Redis: deps.Redis, Files: store, Mail: auth.Mail, Plans: mods, Tenants: tenants, People: people, Now: time.Now}
+	people.Subscriptions, mods.AfterPlan = subs, subs.Start
 
 	redis := asynq.RedisClientOpt{Addr: cfg.RedisAddr}
 	srv := asynq.NewServer(
@@ -62,6 +65,7 @@ func main() {
 	}
 	mux.HandleFunc(notify.Task, channels.Handle)
 	mux.HandleFunc(notify.TaskMaintain, channels.Maintain)
+	mux.HandleFunc(subscription.TaskDaily, func(ctx context.Context, _ *asynq.Task) error { return subs.Run(ctx) })
 
 	// 20:30 UTC is 2 am in India.
 	nightly := asynq.NewScheduler(redis, nil)
@@ -70,6 +74,11 @@ func main() {
 		os.Exit(1)
 	}
 	if _, err := nightly.Register("40 20 * * *", asynq.NewTask(notify.TaskMaintain, nil)); err != nil {
+		slog.Error("schedule", "err", err)
+		os.Exit(1)
+	}
+	// 03:30 UTC is 09:00 in India (G23): reminders arrive in working hours.
+	if _, err := nightly.Register("30 3 * * *", asynq.NewTask(subscription.TaskDaily, nil), asynq.MaxRetry(2)); err != nil {
 		slog.Error("schedule", "err", err)
 		os.Exit(1)
 	}

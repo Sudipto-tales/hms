@@ -59,6 +59,8 @@ type Service struct {
 	Modules *modules.Service
 	Secure  bool // cookies over HTTPS only
 	Now     func() time.Time
+	// Set, a hospital whose subscription has ended is closed to all but its admins' Renew screen.
+	Subscriptions Subscriptions
 }
 
 func (s *Service) sessions(t tenant.Tenant) *session.Store {

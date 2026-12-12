@@ -91,3 +91,6 @@ SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(what)::text, 0));
 UPDATE tenant_plans SET cycle = sqlc.arg(cycle)::text,
     trial_ends_at = CASE WHEN sqlc.arg(trial_days)::int > 0 THEN coalesce(trial_ends_at, now() + make_interval(days => sqlc.arg(trial_days)::int)) END
 WHERE tenant_id = $1;
+
+-- name: TenantsWithPlan :many
+SELECT tenant_id FROM tenant_plans ORDER BY tenant_id;

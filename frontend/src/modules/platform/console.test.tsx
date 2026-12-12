@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { fail, server } from '../../test/server.ts'
@@ -90,8 +90,11 @@ test('signed in elsewhere: the old tab says why', async () => {
   const s = open('/', { 'GET /auth/me': { body: me } })
   await signedInPage()
   s.set('GET /auth/me', elsewhere)
-  act(() => { window.dispatchEvent(new Event('focus')) })
-  await screen.findByText('Signed out because this account signed in elsewhere.')
+  // The focus listener is attached in an effect just after the page paints: focus again until it has heard one.
+  await waitFor(() => {
+    act(() => { window.dispatchEvent(new Event('focus')) })
+    screen.getByText('Signed out because this account signed in elsewhere.')
+  })
 })
 
 test('sign out returns to a plain sign-in page', async () => {

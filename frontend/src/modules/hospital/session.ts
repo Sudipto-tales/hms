@@ -9,7 +9,14 @@ export type Me = {
   /** The version still to accept; empty: none. */
   terms: string
   trustedUntil: string | null
+  /** null: no plan yet. */
+  subscription: Subscription | null
+  /** Staff only, once the subscription has ended: whom to call. */
+  contact: { name: string; phone: string } | null
 }
+
+export type Subscription = { status: 'trial' | 'active' | 'due' | 'grace' | 'expired' | 'archived'; renewsAt: string; graceEndsAt: string; daysLeft: number }
+export const hasEnded = (s: Subscription | null) => s?.status === 'expired' || s?.status === 'archived'
 
 export const useSession = () => useSessionOf<Me>()
 export const useMe = () => useMeOf<Me>()

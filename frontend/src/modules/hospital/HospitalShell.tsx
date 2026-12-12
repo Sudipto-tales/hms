@@ -1,4 +1,5 @@
 import { ChevronDown, CircleX, HeartPulse, Hospital, LaptopMinimalCheck, LogOut } from 'lucide-react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { ApiError, isSessionOver } from '../../lib/api.ts'
@@ -10,8 +11,9 @@ import { initials, TONES } from '../../ui/styles.ts'
 import { toast } from '../../ui/toast.ts'
 import { hospital } from './api.ts'
 import { TermsPage } from './auth/TermsPage.tsx'
-import { MENU, visible } from './menu.ts'
-import { useHospital, useMe, useSession } from './session.ts'
+import { MENU, OPEN_WHEN_ENDED, visible } from './menu.ts'
+import { hasEnded, useHospital, useMe, useSession, type Me } from './session.ts'
+import { Banner, Ended } from './subscription/Ended.tsx'
 
 export function RequireSession() {
   const { state, retry } = useSession()
@@ -28,8 +30,16 @@ function Shell() {
   const me = useMe()
   const { name, theme } = useHospital()
   const { signIn, signOut } = useSession()
+  const { pathname } = useLocation()
   const role = t(me.user.admin ? 'hshell.admin' : 'hshell.staff')
   const badge = `grid place-items-center rounded-lg font-bold ${TONES.amber}`
+
+  // A page asking after the subscription ended gets 402: ask who we are again, and show the right screen.
+  useEffect(() => {
+    hospital.hooks.onEnded = () => { void hospital.get<Me>('/auth/me').then(signIn, () => {}) }
+    return () => { hospital.hooks.onEnded = () => {} }
+  }, [signIn])
+  const closed = hasEnded(me.subscription) && !(me.user.admin && OPEN_WHEN_ENDED.includes(pathname))
 
   async function forget() {
     try {
@@ -89,7 +99,7 @@ function Shell() {
       account={account}
       tools={<button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800" aria-label={t('shell.signOut')} title={t('shell.signOut')} onClick={() => void signOut()}><LogOut className="h-5 w-5" /></button>}
     >
-      <Outlet />
+      {closed ? <Ended /> : <><Banner /><Outlet /></>}
     </AppShell>
   )
 }

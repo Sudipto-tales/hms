@@ -45,6 +45,11 @@ var signInAgain = map[session.State]*httpx.Error{
 	session.Evicted: {Status: http.StatusUnauthorized, Code: "signed_in_elsewhere", Message: "Signed out because this account signed in elsewhere."},
 }
 
+var (
+	errRenewOnly = &httpx.Error{Status: http.StatusPaymentRequired, Code: "renew_only", Message: "Your hospital's subscription has ended. Renew it to continue."}
+	errEnded     = &httpx.Error{Status: http.StatusPaymentRequired, Code: "subscription_ended", Message: "Your organisation's HMS subscription has ended. Please contact your administrator to renew."}
+)
+
 func (s *Service) Guard(_ http.ResponseWriter, r *http.Request, rule access.Rule) (*http.Request, error) {
 	if rule.Public {
 		return r, nil
@@ -60,6 +65,18 @@ func (s *Service) Guard(_ http.ResponseWriter, r *http.Request, rule access.Rule
 		return r, &httpx.Error{Status: http.StatusForbidden, Code: "forbidden", Message: "Your role doesn't allow this."}
 	case rule.Reauth && s.Now().Sub(p.Reauth) > reauthFor:
 		return r, &httpx.Error{Status: http.StatusForbidden, Code: "reauth_required", Message: "Please confirm your password."}
+	}
+	if !rule.OpenWhenEnded && s.Subscriptions != nil {
+		ended, err := s.Subscriptions.Ended(r.Context(), tenant.From(r.Context()))
+		if err != nil {
+			return r, err
+		}
+		if ended && p.Admin {
+			return r, errRenewOnly
+		}
+		if ended {
+			return r, errEnded
+		}
 	}
 	return r.WithContext(context.WithValue(r.Context(), principalKey{}, p)), nil
 }
@@ -133,7 +150,7 @@ func (s *Service) Routes(r *access.Router) {
 	r.Handle(post, "/invites/open", access.Public(), s.handleInviteOpen)
 	r.Handle(post, "/invites/accept", access.Public(), s.handleInviteAccept)
 
-	early := access.SignedIn().Early()
+	early := access.SignedIn().Early().WhenEnded()
 	r.Handle(get, "/auth/me", early, s.handleMe)
 	r.Handle(post, "/auth/logout", early, s.handleLogout)
 	r.Handle(post, "/auth/terms", early, s.handleTerms)
@@ -150,6 +167,9 @@ type me struct {
 	Modules      map[string]modules.Status `json:"modules"`
 	Terms        string                    `json:"terms"` // the version still to accept; empty: none
 	TrustedUntil *time.Time                `json:"trustedUntil"`
+	Subscription any                       `json:"subscription"`
+	// Who staff should call when the subscription has ended.
+	Contact *Contact `json:"contact"`
 }
 
 func (s *Service) me(ctx context.Context, t tenant.Tenant, p Principal, device string) (out me, err error) {
@@ -163,7 +183,24 @@ func (s *Service) me(ctx context.Context, t tenant.Tenant, p Principal, device s
 		}
 	}
 	st, err := s.Modules.State(ctx, t)
+	if err != nil {
+		return out, err
+	}
 	out.Modules = st.Modules
+	if s.Subscriptions == nil {
+		return out, nil
+	}
+	if out.Subscription, err = s.Subscriptions.Summary(ctx, t); err != nil {
+		return out, err
+	}
+	ended, err := s.Subscriptions.Ended(ctx, t)
+	if err != nil || !ended || p.Admin {
+		return out, err
+	}
+	admins, err := s.Admins(ctx, t.ID)
+	if len(admins) > 0 {
+		out.Contact = &admins[0]
+	}
 	return out, err
 }
 

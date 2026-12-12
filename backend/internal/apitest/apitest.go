@@ -25,6 +25,7 @@ import (
 	"hms/internal/platformauth"
 	"hms/internal/provision"
 	"hms/internal/session"
+	"hms/internal/subscription"
 	"hms/internal/tenant"
 	"hms/internal/testenv"
 )
@@ -47,6 +48,7 @@ type Server struct {
 	Queued []uuid.UUID // hospitals waiting for the worker
 	Notify *notify.Service
 	Sends  []notify.Job // messages waiting for the worker
+	Subs   *subscription.Service
 	// Set, it can't be handed anything.
 	QueueDown bool
 	Routes    []access.Route
@@ -60,7 +62,8 @@ func New(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tenants, err := tenant.Open(cfg, deps, testenv.Files(t, cfg, deps))
+	store := testenv.Files(t, cfg, deps)
+	tenants, err := tenant.Open(cfg, deps, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +90,10 @@ func New(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify)
+	s.Subs = &subscription.Service{DB: deps.Data, Redis: deps.Redis, Files: store, Mail: s.Mail, Plans: mods, Tenants: tenants, People: s.People,
+		Now: s.People.Now}
+	s.People.Subscriptions, mods.AfterPlan = s.Subs, s.Subs.Start
+	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs)
 	return s
 }
 
@@ -191,7 +197,12 @@ func (b *Browser) Stale() *Browser {
 }
 
 // Admin signs in a new admin of a hospital who has accepted the terms. Signing in itself is tested in hospitalauth.
-func (s *Server) Admin(slug string) *Browser {
+func (s *Server) Admin(slug string) *Browser { s.T.Helper(); return s.person(slug, true) }
+
+// Staff signs in a new member of a hospital's staff who isn't an admin.
+func (s *Server) Staff(slug string) *Browser { s.T.Helper(); return s.person(slug, false) }
+
+func (s *Server) person(slug string, admin bool) *Browser {
 	s.T.Helper()
 	ctx := context.Background()
 	b := s.Hospital(slug)
@@ -200,12 +211,16 @@ func (s *Server) Admin(slug string) *Browser {
 	if err := s.Deps.DB.QueryRow(ctx, "SELECT id FROM tenants WHERE slug = $1", slug).Scan(&id); err != nil {
 		s.T.Fatal(err)
 	}
-	for _, sql := range []string{
-		"INSERT INTO users (tenant_id, id, name, email, status, password_hash) VALUES ($1, $2::uuid, 'Test Admin', $2::uuid::text || '@sun.com', 'active', 'none')",
+	steps := []string{
+		"INSERT INTO users (tenant_id, id, name, email, status, password_hash, phone) VALUES ($1, $2::uuid, 'Test Admin', $2::uuid::text || '@sun.com', 'active', 'none', '+919830012345')",
 		"INSERT INTO roles (tenant_id, name, system_key) SELECT $1, 'Hospital Admin', 'admin' WHERE $2::uuid IS NOT NULL ON CONFLICT DO NOTHING",
 		"INSERT INTO user_roles (tenant_id, user_id, role_id) SELECT $1, $2, id FROM roles WHERE tenant_id = $1 AND system_key = 'admin'",
 		"INSERT INTO terms_acceptances (tenant_id, user_id, version, ip, at) VALUES ($1, $2, '" + hospitalauth.TermsVersion + "', '', now())",
-	} {
+	}
+	if !admin {
+		steps = []string{"INSERT INTO users (tenant_id, id, name, email, status, password_hash) VALUES ($1, $2::uuid, 'Test Staff', $2::uuid::text || '@sun.com', 'active', 'none')"}
+	}
+	for _, sql := range steps {
 		if _, err := s.Deps.DB.Exec(ctx, sql, id, b.UserID); err != nil {
 			s.T.Fatal(err)
 		}

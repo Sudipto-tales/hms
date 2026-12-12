@@ -30,10 +30,12 @@ type Service struct {
 	redis   *redis.Client
 	tenants *tenant.Service
 	turns   map[string]chan struct{}
+	// AfterPlan runs once a hospital is put on a plan.
+	AfterPlan func(ctx context.Context, tenant uuid.UUID) error
 }
 
 func Open(deps *platform.Deps, tenants *tenant.Service) *Service {
-	s := &Service{deps.Data, deps.Redis, tenants, map[string]chan struct{}{}}
+	s := &Service{db: deps.Data, redis: deps.Redis, tenants: tenants, turns: map[string]chan struct{}{}}
 	for _, m := range Catalogue {
 		s.turns[m.Key] = make(chan struct{}, atOnce)
 	}
@@ -251,7 +253,7 @@ func (s *Service) updatePlan(ctx context.Context, a actor, id uuid.UUID, name st
 // One hospital's plan and modules
 
 func (s *Service) move(ctx context.Context, a actor, t tenant.Tenant, plan uuid.UUID) error {
-	return s.change(ctx, func(tx pgx.Tx, q *modulesdb.Queries) error {
+	err := s.change(ctx, func(tx pgx.Tx, q *modulesdb.Queries) error {
 		p, err := q.LockPlan(ctx, plan)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -290,6 +292,10 @@ func (s *Service) move(ctx context.Context, a actor, t tenant.Tenant, plan uuid.
 		return record(ctx, tx, a, "tenant.plan_changed", "tenant", t.ID.String(),
 			map[string]string{"slug": t.Slug, "plan": p.Name, "version": strconv.Itoa(int(v.Version))})
 	})
+	if err != nil {
+		return err
+	}
+	return s.planChosen(ctx, t.ID)
 }
 
 func (s *Service) override(ctx context.Context, a actor, t tenant.Tenant, key string, b *overrideBody) error {

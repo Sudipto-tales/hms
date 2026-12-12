@@ -16,13 +16,16 @@ type Rule struct {
 	Reauth bool   // password and code again in the last 5 minutes
 	// Hospital routes: works before the admin has accepted the terms.
 	BeforeTerms bool
+	// Hospital routes: works after the subscription has ended (sign-in, the Renew screen).
+	OpenWhenEnded bool
 }
 
-func Public() Rule         { return Rule{Public: true} }
-func SignedIn() Rule       { return Rule{} }
-func Can(perm string) Rule { return Rule{Perm: perm} }
-func (r Rule) Again() Rule { r.Reauth = true; return r }
-func (r Rule) Early() Rule { r.BeforeTerms = true; return r }
+func Public() Rule             { return Rule{Public: true} }
+func SignedIn() Rule           { return Rule{} }
+func Can(perm string) Rule     { return Rule{Perm: perm} }
+func (r Rule) Again() Rule     { r.Reauth = true; return r }
+func (r Rule) Early() Rule     { r.BeforeTerms = true; return r }
+func (r Rule) WhenEnded() Rule { r.OpenWhenEnded = true; return r }
 
 type Handler func(w http.ResponseWriter, r *http.Request) error
 

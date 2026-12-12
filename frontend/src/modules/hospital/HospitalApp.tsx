@@ -18,6 +18,7 @@ import { RequireSession } from './HospitalShell.tsx'
 import { HospitalContext, type Hospital } from './session.ts'
 
 const HomePage = lazy(() => import('./HomePage.tsx'))
+const SubscriptionPage = lazy(() => import('./subscription/SubscriptionPage.tsx'))
 
 export default function HospitalApp() {
   const [queries] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
@@ -35,6 +36,7 @@ export default function HospitalApp() {
                 <Route path="/verify" element={<VerifyPage />} />
                 <Route element={<RequireSession />}>
                   <Route path="/" element={<HomePage />} />
+                  <Route path="/subscription" element={<SubscriptionPage />} />
                   <Route path="*" element={<NotFound />} />
                 </Route>
               </Routes>

@@ -22,6 +22,7 @@ import (
 	"hms/internal/platform"
 	"hms/internal/platformauth"
 	"hms/internal/provision"
+	"hms/internal/subscription"
 	"hms/internal/tenant"
 )
 
@@ -66,7 +67,9 @@ func main() {
 		slog.Error("startup", "err", err)
 		os.Exit(1)
 	}
-	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels)
+	subs := &subscription.Service{DB: deps.Data, Redis: deps.Redis, Files: store, Mail: auth.Mail, Plans: mods, Tenants: tenants, People: people, Now: time.Now}
+	people.Subscriptions, mods.AfterPlan = subs, subs.Start
+	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels, subs)
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		slog.Info("api listening", "addr", cfg.HTTPAddr, "env", cfg.Env)

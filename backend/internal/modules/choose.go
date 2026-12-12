@@ -63,7 +63,7 @@ func (s *Service) Check(ctx context.Context, c Choice) (category string, err err
 // Start puts a new hospital on its plan. Doing it again changes nothing.
 func (s *Service) Start(ctx context.Context, t tenant.Tenant, c Choice) error {
 	by := actor{platformauth.From(ctx), httpx.Client{}}
-	return s.change(ctx, func(tx pgx.Tx, q *modulesdb.Queries) error {
+	err := s.change(ctx, func(tx pgx.Tx, q *modulesdb.Queries) error {
 		p, err := q.LockPlan(ctx, c.Plan)
 		if err != nil {
 			return err
@@ -91,4 +91,8 @@ func (s *Service) Start(ctx context.Context, t tenant.Tenant, c Choice) error {
 		return record(ctx, tx, by, "tenant.plan_changed", "tenant", t.ID.String(), map[string]string{"slug": t.Slug, "plan": p.Name,
 			"version": strconv.Itoa(int(v.Version)), "cycle": c.Cycle, "trialDays": strconv.Itoa(int(c.Trial))})
 	})
+	if err != nil {
+		return err
+	}
+	return s.planChosen(ctx, t.ID)
 }

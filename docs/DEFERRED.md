@@ -61,6 +61,20 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 07 | Marketing needs `Consent: true`; nobody has it until patients (13). Marketing can't share the OTP sender | Doc 07 §1, §6 | Low |
 | 04b | Moved here from 04a: staff, the permission tables, roles, branch switcher, staff password reset | 04a is the Tenant Admin only | Low |
 | 04b | Nobody can assign a role holding permissions they lack. So in practice only the Admin assigns most roles | Approved fix against self-promotion | Low |
+| 08a | Seller details (legal name, GSTIN, state, address, prefix) are entered in console Settings → Invoicing by an Owner, with password + code. No invoice is issued before | User's choice, 2026-12-12 | Low |
+| 08a | GST 18%: CGST + SGST 9% each when the hospital's state code equals the seller GSTIN's, else IGST. The hospital's GSTIN decides its state when it has one. Tax on the total, to the paisa; the total rounds to the rupee with a "Round off" line | G11 defaults; the accountant still checks (G35) | Low |
+| 08a | Invoice numbers `PREFIX/26-27/00042`, one series per prefix and financial year (April), no gaps | G11 proposal | Low |
+| 08a | SAC 998314 on every line, as in Doc 08 §7 | Doc 08; ask the accountant if SaaS should be 998315 or 997331 | Low |
+| 08a | States: trial/active → due when the invoice goes out (15 days ahead) → grace at the renewal date → expired 7 days later. Archive: Owner, 90 days after the end | Doc 08 §6; "due" here means "invoice out" | Low |
+| 08a | No trial: invoiced at once and in grace straight away, so 7 days to pay | Nothing is given free by accident | Low |
+| 08a | A plan chosen in the console (not the wizard) bills yearly | No cycle is asked there | Low |
+| 08a | Custom-price plans (Enterprise) get no automatic invoice; the Billing tab says why | Nothing to price them by yet | Low |
+| 08a | The invoice has the plan line only; billed extra modules have no price yet, so add-on lines wait for the add-ons price list | G11 "add-on lines": no prices exist | Low |
+| 08a | Switch on without payment: Owner only (`subscription:extend`) until maker–checker (G14) comes in 08b | Doc 08 says it needs a second approval | Low |
+| 08a | Reminders 15/7/3/1 days, grace, ended, 90-day final: from HMS's own mailer to the hospital's admins, once each. A day the run missed isn't sent late. Daily run 09:00 IST | G23, G8 | Low |
+| 08a | PDF: A4, core font (Rs. not ₹), made on first download and kept; an issued invoice and its PDF never change (database trigger) | No Chrome on the server | Low |
+| 08a | Staff can't open the Subscription page; when it has ended they see the first admin's name and phone | Doc 08 §6 | Low |
+| 08a | Usage card shows logins and branches; patients, storage and messages wait for 13, 10a, credits | No numbers for them yet | Low |
 
 ## Your manual tests, not done yet
 | Step | Test |
@@ -92,6 +106,15 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 07 | 5. Try to remove the routed WhatsApp sender: refused, with the reason. Look at phone width and dark mode |
 | 07 | 6. When you have them: real MSG91 (DLT sender and flow ID) and Meta test-number details; Send test on each |
 | 04a | 7. Look: sign-in at phone width and in dark mode. Compare: `make demo` → http://localhost:8090/index.html |
+| 08a | 0. `make migrate-up`, then `docker compose restart api worker` |
+| 08a | 1. http://admin.localhost:5173/settings: fill in a legal name, GSTIN `19AAACH1234M1Z5`, West Bengal, an address. Try GSTIN `29…` with West Bengal: refused. Save asks password + code |
+| 08a | 2. Subscriptions (menu): each hospital with a plan is listed with its state and days left |
+| 08a | 3. A hospital → Subscription & payments → Issue invoice now. Download it: GST invoice PDF, CGST + SGST for a West Bengal hospital, total rounded, amount in words |
+| 08a | 4. Give a hospital in another state (or a GSTIN starting `29`) an invoice: IGST 18% instead |
+| 08a | 5. Send reminder: the email is in http://localhost:8025; a second one within the hour is refused |
+| 08a | 6. As that hospital's admin (http://sun.localhost:5173 → Subscription): plan, renewal, usage, the invoice and its PDF; the amber "renews on" banner |
+| 08a | 7. Console: switch the subscription off (reason). The admin's open page goes to "Renew your subscription" on its next click; only Subscription is in the menu. Switch it on with a date: everything is back |
+| 08a | 8. Look: Subscriptions, Settings, the Billing tab and the hospital's Subscription page at phone width and dark mode. Compare: `make demo` → platform.html Subscriptions, a tenant's Subscription & payments; index.html Subscription |
 
 ## Gaps to fix later
 | Found in | Gap | Proposed fix | Fix by |
@@ -107,5 +130,7 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 06 | Patient count isn't on the hospital page | Comes with patients | 13 |
 | 07 | MSG91 and Meta are tested against fakes only | Send test with real accounts (manual test 6) | 18 |
 | 07 | Hospital codes and invites still go by the platform's email | Route them through the hospital's OTP channel once SMS is live, if wanted | 12 |
-| 07 | Flaky, about 1 run in 6: `console.test.tsx` › "signed in elsewhere: the old tab says why" (from 02b/04a; the focus listener in `lib/SessionProvider.tsx`). Not changed by 06/07 | Find the race (the focus event may come before the listener is attached) and fix the code or test; never by dropping the check | 08a |
 | 04a | No module has a hospital page yet, so a menu entry disappearing is only proven by a test | Seen for real with the first module's page | 12 |
+| 08a | No staff accounts exist yet (04b), so the staff "contact your organisation" screen is proven by tests only | Seen for real once staff exist | 04b |
+| 08a | Clock-driven changes (reminders, grace, expiry) can't be seen live without waiting days | Tests use a fake clock; locally, switch off/on in the console instead. Add a local-only "run the daily job now" command if wanted | 08b |
+| 08a | The hospital's sign-in page and the patient portal don't say the subscription has ended | Portal stays open by design (13/23); sign-in shows the ended screen after it | 23 |

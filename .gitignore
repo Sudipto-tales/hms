@@ -17,3 +17,7 @@ tmp/
 .vscode/*
 !.vscode/extensions.json
 .DS_Store
+
+# stray go build outputs
+/backend/worker
+/backend/api

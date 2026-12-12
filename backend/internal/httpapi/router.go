@@ -19,11 +19,12 @@ import (
 	"hms/internal/platform"
 	"hms/internal/platformauth"
 	"hms/internal/provision"
+	"hms/internal/subscription"
 	"hms/internal/tenant"
 )
 
 // NewRouter also returns every declared route, so a test can spot undeclared ones.
-func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Service, tenants *tenant.Service, mods *modules.Service, people *hospitalauth.Service, makes *provision.Service, channels *notify.Service) (chi.Router, []access.Route) {
+func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Service, tenants *tenant.Service, mods *modules.Service, people *hospitalauth.Service, makes *provision.Service, channels *notify.Service, subs *subscription.Service) (chi.Router, []access.Route) {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
@@ -39,6 +40,7 @@ func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Servic
 		people.ConsoleRoutes(console)
 		makes.ConsoleRoutes(console)
 		channels.ConsoleRoutes(console)
+		subs.ConsoleRoutes(console)
 	})
 	r.Route(tenant.Prefix, func(r chi.Router) {
 		r.Use(tenants.Realm)
@@ -46,6 +48,7 @@ func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Servic
 		tenants.HospitalRoutes(hospital)
 		people.Routes(hospital)
 		channels.HospitalRoutes(hospital)
+		subs.HospitalRoutes(hospital)
 	})
 	return r, append(console.Routes, hospital.Routes...)
 }

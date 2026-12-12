@@ -30,6 +30,7 @@ import (
 	"hms/internal/platform"
 	"hms/internal/platformauth"
 	"hms/internal/provision"
+	"hms/internal/subscription"
 	"hms/internal/tenant"
 	"hms/internal/testenv"
 )
@@ -94,7 +95,7 @@ func newServer(t *testing.T) *server {
 	}
 	mods := modules.Open(deps, tenants)
 	people := &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: s.mail, Tenants: tenants, Modules: mods, Now: time.Now}
-	s.mux, s.routes = httpapi.NewRouter(cfg, deps, s.auth, tenants, mods, people, &provision.Service{}, &notify.Service{})
+	s.mux, s.routes = httpapi.NewRouter(cfg, deps, s.auth, tenants, mods, people, &provision.Service{}, &notify.Service{}, &subscription.Service{})
 	return s
 }
 

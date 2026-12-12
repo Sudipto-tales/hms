@@ -11,6 +11,8 @@ import { RequireSession } from './ConsoleShell.tsx'
 
 const DashboardPage = lazy(() => import('./DashboardPage.tsx'))
 const PlansPage = lazy(() => import('./plans/PlansPage.tsx'))
+const SettingsPage = lazy(() => import('./billing/SettingsPage.tsx'))
+const SubscriptionsPage = lazy(() => import('./billing/SubscriptionsPage.tsx'))
 const NewTenantPage = lazy(() => import('./tenants/NewTenantPage.tsx'))
 const TenantPage = lazy(() => import('./tenants/TenantPage.tsx'))
 const TenantsPage = lazy(() => import('./tenants/TenantsPage.tsx'))
@@ -32,6 +34,8 @@ export default function ConsoleApp() {
               <Route path="/tenants/new" element={<NewTenantPage />} />
               <Route path="/tenants/:id/:tab?" element={<TenantPage />} />
               <Route path="/plans" element={<PlansPage />} />
+              <Route path="/subscriptions" element={<SubscriptionsPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
               {KitPage && <Route path="/kit" element={<KitPage />} />}
               <Route path="*" element={<NotFound />} />
             </Route>

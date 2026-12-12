@@ -552,6 +552,30 @@ func (q *Queries) TenantPlan(ctx context.Context, tenantID uuid.UUID) (TenantPla
 	return i, err
 }
 
+const tenantsWithPlan = `-- name: TenantsWithPlan :many
+SELECT tenant_id FROM tenant_plans ORDER BY tenant_id
+`
+
+func (q *Queries) TenantsWithPlan(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, tenantsWithPlan)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var tenant_id uuid.UUID
+		if err := rows.Scan(&tenant_id); err != nil {
+			return nil, err
+		}
+		items = append(items, tenant_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updatePlan = `-- name: UpdatePlan :exec
 UPDATE plans SET name = $2, popular = $3, retired = $4 WHERE id = $1
 `

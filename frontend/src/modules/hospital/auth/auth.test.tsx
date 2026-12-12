@@ -6,7 +6,7 @@ import HospitalApp from '../HospitalApp.tsx'
 import { visible } from '../menu.ts'
 import type { Me } from '../session.ts'
 
-const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, modules: {}, terms: '', trustedUntil: '2027-01-10T10:00:00Z', ...over })
+const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, modules: {}, terms: '', trustedUntil: '2027-01-10T10:00:00Z', subscription: null, contact: null, ...over })
 const check = { ticket: 'T1', name: 'Asha Rao', email: 'a•••@sun.example', question: 'birth_city' }
 const out = fail(401, 'not_signed_in')
 const ok: Reply = { status: 204 }
@@ -310,5 +310,5 @@ test('30 minutes idle signs out and says why', async () => {
 
 test('the menu hides a module that is off and keeps one that is paused', () => {
   const entries = [{ to: '/' }, { to: '/lab', module: 'lab' }, { to: '/pos', module: 'pos' }, { to: '/beds', module: 'beds' }]
-  expect(visible(entries, { modules: { lab: 'on', pos: 'paused' } }).map((e) => e.to)).toEqual(['/', '/lab', '/pos'])
+  expect(visible(entries, { modules: { lab: 'on', pos: 'paused' }, user: { id: 'u', name: 'A', email: 'a@b.c', admin: false }, subscription: null }).map((e) => e.to)).toEqual(['/', '/lab', '/pos'])
 })

@@ -1,6 +1,6 @@
 # Status
 
-**Current step:** 06 and 07 built, not user-tested. Next: 08a Subscriptions, invoices — stopped: waiting for the user's answers on invoice rules (below). **Mode:** building. **Auto mode:** ON since 2026-12-11.
+**Current step:** 06, 07 and 08a built, not user-tested. Next: 08b Payments, receiving accounts. **Mode:** building. **Auto mode:** ON since 2026-12-11.
 **Before anything:** read [DEFERRED](./DEFERRED.md). Frontend notes: end of i02.
 **Demo copied from:** commit `08b07fc`. If the demo changes, say which screens to update.
 
@@ -45,6 +45,7 @@ Start with what is listed; `CLAUDE.md` says when to read more. **Docs:** `i02` i
 ## Done
 | Step | Date | Auto checks | User tested | Notes |
 |---|---|---|---|---|
+| 08a | 2026-12-12 | 8 of 8 (164 frontend tests) | not yet | Seller details: console Settings → Invoicing (user, 2026-12-12). Read the end of i08 before 08b |
 | 07 | 2026-12-12 | 8 of 8 (147 frontend tests; one older test flaky, see DEFERRED) | not yet | Read the end of i07 before sending any message |
 | 06 | 2026-12-12 | 8 of 8 (140 frontend tests) | not yet | Files: Amazon S3 Mumbai (RustFS locally). Read the end of i06 before storing any file |
 | 04a | 2026-12-11 | 8 of 8 (117 frontend tests) | not yet | Read the end of i04 before adding hospital routes or pages |
@@ -58,7 +59,6 @@ Start with what is listed; `CLAUDE.md` says when to read more. **Docs:** `i02` i
 ## Waiting for the user
 | Before | Needed |
 |---|---|
-| 08a | Invoice rules (G11): who the seller on the invoice is (legal name, GSTIN, state, address), rounding, invoice layout |
 | 17a | Accountant confirms GST (G35) |
 | 18 | Real domain, VPS access; the S3 bucket in Mumbai (see DEFERRED) |
 | 04b, 13 | `make seed-demo` (G22): can't exist before hospitals, staff and patients do |

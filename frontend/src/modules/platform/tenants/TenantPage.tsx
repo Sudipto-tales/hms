@@ -21,12 +21,13 @@ import { CategoryBadge, Logo, StateBadge } from './parts.tsx'
 import { StatusDialog } from './StatusDialog.tsx'
 import { TenantForm } from './TenantForm.tsx'
 import { Channels } from './Channels.tsx'
+import { TenantBilling } from '../billing/TenantBilling.tsx'
 import { TenantModules } from './TenantModules.tsx'
 import { hostOf, useReloadTenants, useTenant, type TenantDetails } from './tenants.ts'
 import { readable, type Look, type PictureKind } from './theme.ts'
 import { ThemeEditor } from './ThemeEditor.tsx'
 
-const TABS = [['overview', LayoutDashboard], ['users', Users], ['modules', Blocks], ['theme', Palette], ['channels', Send], ['security', ShieldCheck], ['activity', History], ['notes', NotebookPen]] as const satisfies [string, LucideIcon][]
+const TABS = [['overview', LayoutDashboard], ['users', Users], ['modules', Blocks], ['theme', Palette], ['billing', Gem], ['channels', Send], ['security', ShieldCheck], ['activity', History], ['notes', NotebookPen]] as const satisfies [string, LucideIcon][]
 type Tab = (typeof TABS)[number][0]
 type Props = { tenant: TenantDetails; manage: boolean }
 
@@ -72,6 +73,7 @@ function Loaded({ id, tab }: { id: string; tab: Tab }) {
           {tab === 'users' && <UsersTab tenant={data} manage={manage} />}
           {tab === 'modules' && <TenantModules id={id} />}
           {tab === 'theme' && <ThemeTab tenant={data} manage={manage} />}
+          {tab === 'billing' && <TenantBilling tenant={data} />}
           {tab === 'channels' && <Channels id={id} />}
           {tab === 'security' && <Security tenant={data} manage={manage} />}
           {tab === 'activity' && <Activity id={id} />}

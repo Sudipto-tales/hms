@@ -27,7 +27,7 @@ var ctx = context.Background()
 // Tables that hold no hospital data. Every other table must be isolated: think twice before adding one.
 var global = []string{"platform_users", "platform_recovery_codes", "platform_invites", "platform_audit_log",
 	"platform_audit_head", "categories", "reserved_slugs", "schema_migrations",
-	"plans", "plan_versions", "module_pauses", "seed_templates", "channel_providers"}
+	"plans", "plan_versions", "module_pauses", "seed_templates", "channel_providers", "platform_settings", "invoice_sequences"}
 
 // Of those, what hospital requests may read.
 var readable = []string{"categories"}
@@ -340,7 +340,7 @@ func TestOnlyPlatformCodeSkipsIsolation(t *testing.T) {
 	allowed := map[string][]string{
 		`jackc/pgx/v5/pgxpool"`:   {"db", "platform", "platformauth", "audit", "testenv"},
 		`"hms/internal/platform"`: {"platform", "platformauth", "tenant", "modules", "httpapi", "testenv", "apitest"},
-		".AsPlatform(":            {"tenant", "modules", "hospitalauth", "provision", "notify"},
+		".AsPlatform(":            {"tenant", "modules", "hospitalauth", "provision", "notify", "subscription"},
 	}
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

@@ -26,6 +26,8 @@ export function createApi(prefix: string) {
     reauth: async () => false,
     /** The server accepted a call, which restarts its idle clock. */
     onCall: () => {},
+    /** Hospital pages: the subscription has ended since the page last asked. */
+    onEnded: (() => {}) as (e: ApiError) => void,
   }
   let asking: Promise<boolean> | null = null
 
@@ -50,6 +52,7 @@ export function createApi(prefix: string) {
     const e = await res.json().then((b) => b?.error, () => null)
     const err = new ApiError(res.status, e?.code ?? 'server_error', e?.message ?? i18n.t('common.serverError'), e?.fields)
     if (isSessionOver(err)) hooks.onSessionOver(err)
+    if (res.status === 402 && (err.code === 'renew_only' || err.code === 'subscription_ended')) hooks.onEnded(err)
     throw err
   }
 

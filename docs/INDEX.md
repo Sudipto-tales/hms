@@ -25,7 +25,7 @@ Print a section: `tools/map sec <id> "<heading>"`. Number = KB.
 - **i05** 05 — Plans, module catalogue and feature switches (module F4) (4.7): Purpose 0.5 · What we build 1.9 · How (in order) 0.6 · Client demo 0.4 · Done when 0.2 · Notes / decisions 1.1
 - **i06** 06 — New-hospital wizard, provisioning engine, theme (module P1) (4.4): Purpose 0.6 · What we build 1.9 · How (in order) 0.5 · Client demo 0.3 · Done when 0.2 · Notes / decisions 0.8
 - **i07** 07 — Communication channels: per-hospital email / SMS / WhatsApp (module P2) (5.8): Purpose 0.5 · What we build 1.4 · How (in order) 0.5 · Client demo 0.3 · Done when 0.2 · Notes / decisions 2.8
-- **i08** 08 — Subscriptions, platform invoices, manual payments (module P3) (4.3): Purpose 0.6 · What we build 2.4 · How (in order) 0.5 · Client demo 0.5 · Done when 0.3 · Notes / decisions 0.1
+- **i08** 08 — Subscriptions, platform invoices, manual payments (module P3) (8.4): Purpose 0.6 · What we build 2.4 · How (in order) 0.5 · Client demo 0.5 · Done when 0.4 · Notes / decisions 4.0
 - **i09** 09 — Access requests: approval-gated admin reset, persona (support) access (module P4) (3.6): Purpose 0.6 · What we build 1.9 · How (in order) 0.3 · Client demo 0.5 · Done when 0.2 · Notes / decisions 0.1
 - **i10** 10 — Console dashboard, platform team & roles, audit viewers (module P5) (2.3): Purpose 0.4 · What we build 1.0 · How (in order) 0.3 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
 - **i11** 11 — System Check page (module P6) (3.0): Purpose 0.5 · What we build 1.4 · How (in order) 0.4 · Client demo 0.4 · Done when 0.2 · Notes / decisions 0.1

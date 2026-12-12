@@ -80,3 +80,6 @@ WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires
 -- name: AcceptInvite :execrows
 UPDATE platform_invites SET accepted_at = sqlc.arg(at)::timestamptz
 WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(at)::timestamptz;
+
+-- name: Names :many
+SELECT id, name FROM platform_users WHERE id = ANY(sqlc.arg(ids)::uuid[]);

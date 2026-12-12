@@ -23,7 +23,7 @@ export type TenantModule = Module & {
   offer: Offer; inPlan: boolean; on: boolean; paused: boolean
   override: { enabled: boolean; billed: boolean; reason: string; by: string; at: string } | null
 }
-export type TenantPlan = Prices & { id: string; name: string; version: number; latest: number; limits: Limits }
+export type TenantPlan = Prices & { id: string; name: string; version: number; latest: number; limits: Limits; cycle?: 'monthly' | 'yearly' | null; trialEndsAt?: string | null }
 type Plans = { categories: { code: Category; name: string }[]; plans: Plan[] }
 type TenantModules = { tenant: HospitalRef; plan: TenantPlan | null; modules: TenantModule[] }
 

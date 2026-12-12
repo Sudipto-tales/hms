@@ -10,7 +10,7 @@ export function server(prefix: string, routes: Record<string, Handler | Handler[
   const calls: { route: string; body: any }[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const route = `${init.method ?? 'GET'} ${url.replace(prefix, '')}`
-    const body = init.body ? JSON.parse(init.body as string) : undefined
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) : init.body ?? undefined
     const nth = calls.filter((c) => c.route === route).length
     calls.push({ route, body })
     const found = routes[route]

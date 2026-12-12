@@ -24,15 +24,25 @@ func (s *Service) HospitalRoutes(r *access.Router) {
 func (s *Service) ConsoleRoutes(r *access.Router) {
 	manage := access.Can(platformauth.PermTenant)
 	r.Handle(http.MethodGet, "/tenants", access.Can(platformauth.PermView), s.handleList)
-	r.Handle(http.MethodPost, "/tenants", manage, s.handleCreate)
+	r.Handle(http.MethodGet, "/tenants/{id}", access.Can(platformauth.PermView), s.handleDetails)
 	r.Handle(http.MethodPatch, "/tenants/{id}", manage, s.handleUpdate)
 	r.Handle(http.MethodPost, "/tenants/{id}/status", manage.Again(), s.handleStatus)
+	r.Handle(http.MethodPost, "/tenants/{id}/sign-out", manage.Again(), s.handleSignOut)
+	r.Handle(http.MethodPut, "/tenants/{id}/theme", manage, s.handleLook)
+	r.Handle(http.MethodPut, "/tenants/{id}/theme/{picture}", manage, s.handlePicture)
+	r.Handle(http.MethodDelete, "/tenants/{id}/theme/{picture}", manage, s.handlePicture)
+	r.Handle(http.MethodGet, "/tenants/{id}/notes", access.Can(platformauth.PermView), s.handleNotes)
+	r.Handle(http.MethodPost, "/tenants/{id}/notes", access.Can(platformauth.PermNote), s.handleAddNote)
 }
 
 // handlePublic answers anyone, so it says only what the sign-in page shows.
 func (s *Service) handlePublic(w http.ResponseWriter, r *http.Request) error {
 	t := From(r.Context())
-	httpx.Write(w, http.StatusOK, map[string]string{"name": t.Name, "slug": t.Slug, "status": t.Status})
+	theme, err := s.show(r.Context(), t.Theme)
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, http.StatusOK, map[string]any{"name": t.Name, "slug": t.Slug, "status": t.Status, "theme": theme})
 	return nil
 }
 
@@ -45,6 +55,8 @@ type item struct {
 	SlugFixed  bool      `json:"slugFixed"`
 	CreatedAt  time.Time `json:"createdAt"`
 	LastChange *change   `json:"lastChange"`
+	// Null: HMS's own look.
+	Theme *themeItem `json:"theme"`
 }
 
 type change struct {
@@ -64,51 +76,64 @@ func toItem(t tenantdb.Tenant, e *tenantdb.TenantStatusEvent) item {
 }
 
 func (s *Service) handleList(w http.ResponseWriter, r *http.Request) error {
-	tenants, last, err := s.list(r.Context())
+	tenants, last, themes, err := s.list(r.Context())
 	if err != nil {
 		return err
 	}
 	out := make([]item, 0, len(tenants))
 	for _, t := range tenants {
+		i := toItem(t, nil)
 		if e, ok := last[t.ID]; ok {
-			out = append(out, toItem(t, &e))
-		} else {
-			out = append(out, toItem(t, nil))
+			i = toItem(t, &e)
 		}
+		if i.Theme, err = s.show(r.Context(), themes[t.ID]); err != nil {
+			return err
+		}
+		out = append(out, i)
 	}
 	httpx.Write(w, http.StatusOK, map[string]any{"tenants": out})
 	return nil
 }
 
+// tenantBody changes a hospital. What isn't sent stays.
 type tenantBody struct {
-	Name string `json:"name"`
-	Slug string `json:"slug"`
+	Name    string  `json:"name"`
+	Slug    string  `json:"slug"`
+	City    *string `json:"city"`
+	State   *string `json:"state"`
+	GSTIN   *string `json:"gstin"`
+	Address *string `json:"address"`
+}
+
+func validateNames(f validate.Fields, name, slug *string) {
+	f.Text("name", name, 100)
+	f.Text("slug", slug, slugMax)
+	*slug = strings.ToLower(*slug)
+	if !slugOK(*slug) {
+		f.Add("slug", "Use 3 to 30 letters, numbers or single hyphens, starting with a letter.")
+	}
 }
 
 func (b *tenantBody) Validate(f validate.Fields) {
-	f.Text("name", &b.Name, 100)
-	f.Text("slug", &b.Slug, slugMax)
-	b.Slug = strings.ToLower(b.Slug)
-	if !slugOK(b.Slug) {
-		f.Add("slug", "Use 3 to 30 letters, numbers or single hyphens, starting with a letter.")
+	validateNames(f, &b.Name, &b.Slug)
+	if b.City != nil {
+		if *b.City = strings.TrimSpace(*b.City); *b.City != "" {
+			f.Text("city", b.City, 100)
+		}
+	}
+	if b.State != nil && *b.State != "" {
+		f.OneOf("state", b.State, validate.States...)
+	}
+	if b.GSTIN != nil {
+		f.GSTIN("gstin", b.GSTIN)
+	}
+	if b.Address != nil {
+		f.Note("address", b.Address, 300)
 	}
 }
 
 func actorOf(r *http.Request) actor {
 	return actor{platformauth.From(r.Context()), httpx.ClientOf(r)}
-}
-
-func (s *Service) handleCreate(w http.ResponseWriter, r *http.Request) error {
-	var b tenantBody
-	if err := httpx.Decode(w, r, &b); err != nil {
-		return err
-	}
-	t, err := s.create(r.Context(), actorOf(r), b.Name, b.Slug)
-	if err != nil {
-		return err
-	}
-	httpx.Write(w, http.StatusCreated, map[string]any{"tenant": toItem(t, nil)})
-	return nil
 }
 
 // IDOf reads the hospital's ID from the address.
@@ -129,7 +154,7 @@ func (s *Service) handleUpdate(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(w, r, &b); err != nil {
 		return err
 	}
-	t, err := s.update(r.Context(), actorOf(r), id, b.Name, b.Slug)
+	t, err := s.update(r.Context(), actorOf(r), id, &b)
 	if err != nil {
 		return err
 	}

@@ -8,7 +8,8 @@ const sun = { body: { name: 'Sun Hospital', slug: 'sun', status: 'setup' } }
 const suspended = fail(423, 'hospital_suspended')
 
 function open(reply: Parameters<typeof server>[1][string]) {
-  const s = server('/api/v1/app', { 'GET /tenant': reply })
+  const s = server('/api/v1/app', { 'GET /tenant': reply, 'GET /auth/me': fail(401, 'not_signed_in') })
+  window.history.replaceState(null, '', '/')
   render(<HospitalApp />)
   return s
 }
@@ -17,7 +18,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 test('shows the hospital it belongs to', async () => {
   open(sun)
   await screen.findByText('Sun Hospital')
-  expect(document.title).toBe('Sun Hospital · HMS')
+  expect(document.title).toBe('Sign in · Sun Hospital')
 })
 
 test('unknown address', async () => {
@@ -53,4 +54,20 @@ test('a passing server problem does not hide the page; at first it offers a retr
   s.set('GET /tenant', fail(500, 'server_error'))
   await act(() => vi.advanceTimersByTimeAsync(10_500))
   screen.getByText('Sun Hospital')
+})
+
+test('the hospital’s own name, logo and colours', async () => {
+  const theme = { displayName: 'Sun Care', primary: '#be123c', accent: '#f97316', logoUrl: 'https://files/logo.png', faviconUrl: '', backgroundUrl: 'https://files/bg.jpg' }
+  open({ body: { ...sun.body, theme } })
+  await screen.findAllByText('Sun Care')
+  expect(document.documentElement.style.getPropertyValue('--brand-600')).toBe('190 18 60')
+  expect(document.querySelectorAll('img[src="https://files/logo.png"]').length).toBeGreaterThan(0)
+  expect(document.querySelector('img[src="https://files/bg.jpg"]')).not.toBeNull()
+})
+
+test('no theme: the standard look', async () => {
+  document.documentElement.style.setProperty('--brand-600', '1 2 3')
+  open(sun)
+  await screen.findByText('Sun Hospital')
+  expect(document.documentElement.style.getPropertyValue('--brand-600')).toBe('')
 })

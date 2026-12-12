@@ -31,8 +31,16 @@ type made struct{ id, slug string }
 func create(t *testing.T, b *apitest.Browser) made {
 	t.Helper()
 	slug := newSlug()
-	r := b.Do("POST", list, body{"name": "Hospital " + slug, "slug": slug}).Want(t, 201, "")
-	return made{r.Body["tenant"].(map[string]any)["id"].(string), slug}
+	return made{b.AddHospital(slug, "Hospital "+slug), slug}
+}
+
+// add is the wizard's answer, with some of it changed.
+func add(s *apitest.Server, changes body) body {
+	b := s.Wizard(newSlug())
+	for k, v := range changes {
+		b[k] = v
+	}
+	return b
 }
 
 func (m made) path() string   { return list + "/" + m.id }
@@ -84,7 +92,7 @@ func TestJourney(t *testing.T) {
 	}
 	for _, h := range []made{sun, moon} {
 		r := s.Hospital(h.slug).Do("GET", pub, nil).Want(t, 200, "")
-		if len(r.Body) != 3 || r.Body["name"] != "Hospital "+h.slug || r.Body["slug"] != h.slug || r.Body["status"] != "setup" {
+		if len(r.Body) != 4 || r.Body["theme"] != nil || r.Body["name"] != "Hospital "+h.slug || r.Body["slug"] != h.slug || r.Body["status"] != "setup" {
 			t.Fatal(r.Raw)
 		}
 	}
@@ -100,7 +108,7 @@ func TestJourney(t *testing.T) {
 
 	owner.Do("POST", moon.status(), on).Want(t, 200, "")
 	s.Hospital(moon.slug).Do("GET", pub, nil).Want(t, 200, "")
-	for _, action := range []string{"created", "deactivated", "reactivated"} {
+	for _, action := range []string{"deactivated", "reactivated"} {
 		if audited(t, s, moon.id, action) != 1 {
 			t.Error("audit", action)
 		}
@@ -138,7 +146,7 @@ func TestSlugs(t *testing.T) {
 		taken.slug, strings.ToUpper(taken.slug)}
 	bad = append(bad, strings.Fields("www api admin app mail smtp status docs help support cdn static assets dev staging test demo Admin")...)
 	for _, slug := range bad {
-		if r := owner.Do("POST", list, body{"name": "X", "slug": slug}); r.Code != 422 || r.Field("slug") == "" {
+		if r := owner.Do("POST", list, add(s, body{"slug": slug})); r.Code != 422 || r.Field("slug") == "" {
 			t.Errorf("%q: %d %s", slug, r.Code, r.Raw)
 		}
 	}
@@ -146,7 +154,7 @@ func TestSlugs(t *testing.T) {
 		t.Errorf("%d created", n-before)
 	}
 	slug := newSlug()
-	r := owner.Do("POST", list, body{"name": " Sun ", "slug": " " + strings.ToUpper(slug) + " "}).Want(t, 201, "")
+	r := owner.Do("POST", list, add(s, body{"name": " Sun ", "slug": " " + strings.ToUpper(slug) + " "})).Want(t, 201, "")
 	if m := r.Body["tenant"].(map[string]any); m["slug"] != slug || m["name"] != "Sun" {
 		t.Error(r.Raw)
 	}
@@ -158,7 +166,7 @@ func TestDoubleSubmitSavesOnce(t *testing.T) {
 	slug := newSlug()
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Go(func() { owner.Do("POST", list, body{"name": "Twice", "slug": slug}) })
+		wg.Go(func() { owner.Do("POST", list, add(s, body{"slug": slug})) })
 	}
 	wg.Wait()
 	if n := count(t, s, "SELECT count(*) FROM tenants WHERE slug = $1", slug); n != 1 {
@@ -310,7 +318,12 @@ func TestBadBodies(t *testing.T) {
 	h := create(t, owner)
 	before := count(t, s, "SELECT count(*) FROM tenants")
 	for _, at := range [][2]string{{"POST", list}, {"PATCH", h.path()}} {
-		send := func(b any) apitest.Reply { return owner.Do(at[0], at[1], b) }
+		send := func(b any) apitest.Reply {
+			if m, ok := b.(body); ok && at[0] == "POST" {
+				b = add(s, m)
+			}
+			return owner.Do(at[0], at[1], b)
+		}
 		for _, name := range []any{"", "  ", strings.Repeat("a", 101), "a\nb", "a\x00b", "a\u202eb", nil, 5, []string{"x"}} {
 			if r := send(body{"name": name, "slug": newSlug()}); r.Code != 422 || r.Field("name") == "" {
 				t.Errorf("%v name %.20q: %d %s", at, fmt.Sprint(name), r.Code, r.Raw)
@@ -348,7 +361,7 @@ func TestRoles(t *testing.T) {
 		if role == "owner" {
 			continue
 		}
-		b.Do("POST", list, body{"name": "X", "slug": newSlug()}).Want(t, 403, "forbidden")
+		b.Do("POST", list, add(s, nil)).Want(t, 403, "forbidden")
 		b.Do("PATCH", h.path(), body{"name": "X", "slug": h.slug}).Want(t, 403, "forbidden")
 		b.Do("POST", h.status(), h.off()).Want(t, 403, "forbidden")
 	}
@@ -384,16 +397,6 @@ func TestRealmsStayApart(t *testing.T) {
 		}
 		if r := b.Do("OPTIONS", pub, nil); r.Code != 204 || r.Head.Get("Access-Control-Allow-Headers") != "Content-Type" {
 			t.Errorf("preflight: %d %v", r.Code, r.Head)
-		}
-	}
-}
-
-// Until step 04a there is no hospital sign-in, so nothing else may be open.
-func TestHospitalRoutesAreClosedUnlessListed(t *testing.T) {
-	s := apitest.New(t)
-	for _, r := range s.Routes {
-		if strings.HasPrefix(r.Path, tenant.Prefix) && r.Rule.Public != (r.Path == pub) {
-			t.Errorf("%s public: %v", r.Path, r.Rule.Public)
 		}
 	}
 }

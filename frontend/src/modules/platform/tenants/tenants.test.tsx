@@ -20,6 +20,7 @@ const click = async (name: string | RegExp) => userEvent.click(await screen.find
 const type = async (label: string | RegExp, text: string) => userEvent.type(await screen.findByLabelText(label), text)
 const dialog = () => screen.queryByRole('dialog')
 const flip = async (name: string) => userEvent.click(await screen.findByRole('switch', { name: `${name} is active` }))
+const details = (over: object = {}) => ({ body: { tenant: { ...tenant(), city: 'Kolkata', state: 'West Bengal', gstin: '', address: '', branches: 1, history: [], ...over } } })
 const body = (s: ReturnType<typeof server>, route: string) => s.calls.find((c) => c.route === route)?.body
 
 beforeEach(() => { vi.spyOn(window, 'scrollTo').mockImplementation(() => {}) })
@@ -60,7 +61,7 @@ test('no hospitals, and a list that fails then loads', async () => {
 test('without tenant:manage nothing can be changed; without console:view nothing is asked for', async () => {
   open({}, me('console:view'))
   await screen.findByRole('article', { name: 'Sun Hospital' })
-  expect(screen.queryByRole('button', { name: 'Add tenant' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Add tenant' })).toBeNull()
   expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull()
   for (const s of screen.getAllByRole<HTMLButtonElement>('switch')) expect(s.disabled).toBe(true)
 })
@@ -72,58 +73,14 @@ test('no permission to see the list', async () => {
   expect(screen.queryByRole('link', { name: 'All Tenants' })).toBeNull()
 })
 
-test('add: saves once, closes, reloads the list', async () => {
-  let done = () => {}
-  const s = open({ 'POST /tenants': () => new Promise((r) => { done = () => r({ status: 201 }) }) })
-  await click('Add tenant')
-  await type(/Hospital name/, '  Star Hospital ')
-  await type(/Subdomain/, 'STAR')
-  screen.getByText('Its address: star.localhost:5173')
-  await click('Save')
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true)
-  await userEvent.keyboard('{Enter}')
-  done()
-  await waitFor(() => expect(dialog()).toBeNull())
-  expect(s.count('POST /tenants')).toBe(1)
-  expect(body(s, 'POST /tenants')).toEqual({ name: 'Star Hospital', slug: 'star' })
-  await waitFor(() => expect(s.count('GET /tenants')).toBe(2))
-})
-
-test('add: empty and malformed input never reaches the server', async () => {
-  const s = open()
-  await click('Add tenant')
-  await click('Save')
-  expect(screen.getAllByText('This is required.')).toHaveLength(2)
-  await type(/Hospital name/, 'X')
-  const slug = screen.getByLabelText<HTMLInputElement>(/Subdomain/)
-  for (const bad of ['ab', '1sun', 'su--n', 'sun-', 'su n', 'sún']) {
-    await userEvent.clear(slug)
-    await userEvent.type(slug, bad)
-    await click('Save')
-    expect(slug.getAttribute('aria-invalid')).toBe('true')
-  }
-  expect(s.count('POST /tenants')).toBe(0)
-})
-
-test('add: a taken address shows under the field and what was typed stays', async () => {
-  open({ 'POST /tenants': fail(422, 'invalid_input', 'x', { slug: 'Another hospital already uses this address.' }) })
-  await click('Add tenant')
-  await type(/Hospital name/, 'Sun Two')
-  await type(/Subdomain/, 'sun')
-  await click('Save')
-  await screen.findByText('Another hospital already uses this address.')
-  expect((screen.getByLabelText(/Hospital name/) as HTMLInputElement).value).toBe('Sun Two')
-  expect(screen.getByLabelText(/Subdomain/).getAttribute('aria-invalid')).toBe('true')
-})
-
 test('edit: starts filled in; a live hospital keeps its address', async () => {
-  const s = open({ 'PATCH /tenants/a': { body: {} } }, owner, [tenant({ status: 'live', slugFixed: true })])
+  const s = open({ 'PATCH /tenants/a': { body: {} }, 'GET /tenants/a': details({ status: 'live', slugFixed: true }) }, owner, [tenant({ status: 'live', slugFixed: true })])
   await click('Edit: Sun Hospital')
   expect(screen.getByLabelText<HTMLInputElement>(/Subdomain/).disabled).toBe(true)
   await type(/Hospital name/, ' East')
   await click('Save')
   await waitFor(() => expect(dialog()).toBeNull())
-  expect(body(s, 'PATCH /tenants/a')).toEqual({ name: 'Sun Hospital East', slug: 'sun' })
+  expect(body(s, 'PATCH /tenants/a')).toEqual({ name: 'Sun Hospital East', slug: 'sun', city: 'Kolkata', state: 'West Bengal', gstin: '', address: '' })
 })
 
 test('switch off: needs a reason, a note for some reasons, and the subdomain typed', async () => {

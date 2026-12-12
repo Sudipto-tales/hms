@@ -12,6 +12,47 @@ import (
 	"github.com/google/uuid"
 )
 
+const about = `-- name: About :many
+SELECT at, user_id, action, details FROM platform_audit_log WHERE target_type = $1 AND target_id = $2 ORDER BY seq DESC LIMIT 100
+`
+
+type AboutParams struct {
+	TargetType string
+	TargetID   string
+}
+
+type AboutRow struct {
+	At      time.Time
+	UserID  *uuid.UUID
+	Action  string
+	Details []byte
+}
+
+func (q *Queries) About(ctx context.Context, arg AboutParams) ([]AboutRow, error) {
+	rows, err := q.db.Query(ctx, about, arg.TargetType, arg.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AboutRow
+	for rows.Next() {
+		var i AboutRow
+		if err := rows.Scan(
+			&i.At,
+			&i.UserID,
+			&i.Action,
+			&i.Details,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const after = `-- name: After :many
 SELECT seq, at, user_id, action, target_type, target_id, ip, user_agent, details, hash FROM platform_audit_log WHERE seq > $1 ORDER BY seq LIMIT 1000
 `
@@ -81,6 +122,42 @@ func (q *Queries) Insert(ctx context.Context, arg InsertParams) error {
 	return err
 }
 
+const insertTenant = `-- name: InsertTenant :exec
+INSERT INTO tenant_audit_log (tenant_id, seq, at, user_id, action, target_type, target_id, ip, user_agent, details, hash)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+`
+
+type InsertTenantParams struct {
+	TenantID   uuid.UUID
+	Seq        int64
+	At         time.Time
+	UserID     *uuid.UUID
+	Action     string
+	TargetType string
+	TargetID   string
+	Ip         string
+	UserAgent  string
+	Details    []byte
+	Hash       []byte
+}
+
+func (q *Queries) InsertTenant(ctx context.Context, arg InsertTenantParams) error {
+	_, err := q.db.Exec(ctx, insertTenant,
+		arg.TenantID,
+		arg.Seq,
+		arg.At,
+		arg.UserID,
+		arg.Action,
+		arg.TargetType,
+		arg.TargetID,
+		arg.Ip,
+		arg.UserAgent,
+		arg.Details,
+		arg.Hash,
+	)
+	return err
+}
+
 const lockHead = `-- name: LockHead :one
 SELECT seq, hash FROM platform_audit_head FOR UPDATE
 `
@@ -97,6 +174,22 @@ func (q *Queries) LockHead(ctx context.Context) (LockHeadRow, error) {
 	return i, err
 }
 
+const lockTenantHead = `-- name: LockTenantHead :one
+SELECT seq, hash FROM tenant_audit_head WHERE tenant_id = $1 FOR UPDATE
+`
+
+type LockTenantHeadRow struct {
+	Seq  int64
+	Hash []byte
+}
+
+func (q *Queries) LockTenantHead(ctx context.Context, tenantID uuid.UUID) (LockTenantHeadRow, error) {
+	row := q.db.QueryRow(ctx, lockTenantHead, tenantID)
+	var i LockTenantHeadRow
+	err := row.Scan(&i.Seq, &i.Hash)
+	return i, err
+}
+
 const moveHead = `-- name: MoveHead :exec
 UPDATE platform_audit_head SET seq = $1, hash = $2
 `
@@ -108,6 +201,21 @@ type MoveHeadParams struct {
 
 func (q *Queries) MoveHead(ctx context.Context, arg MoveHeadParams) error {
 	_, err := q.db.Exec(ctx, moveHead, arg.Seq, arg.Hash)
+	return err
+}
+
+const moveTenantHead = `-- name: MoveTenantHead :exec
+UPDATE tenant_audit_head SET seq = $2, hash = $3 WHERE tenant_id = $1
+`
+
+type MoveTenantHeadParams struct {
+	TenantID uuid.UUID
+	Seq      int64
+	Hash     []byte
+}
+
+func (q *Queries) MoveTenantHead(ctx context.Context, arg MoveTenantHeadParams) error {
+	_, err := q.db.Exec(ctx, moveTenantHead, arg.TenantID, arg.Seq, arg.Hash)
 	return err
 }
 
@@ -160,4 +268,94 @@ func (q *Queries) Seen(ctx context.Context, arg SeenParams) (bool, error) {
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const startTenant = `-- name: StartTenant :exec
+INSERT INTO tenant_audit_head (tenant_id, seq, hash) VALUES ($1, 0, $2) ON CONFLICT DO NOTHING
+`
+
+type StartTenantParams struct {
+	TenantID uuid.UUID
+	Hash     []byte
+}
+
+func (q *Queries) StartTenant(ctx context.Context, arg StartTenantParams) error {
+	_, err := q.db.Exec(ctx, startTenant, arg.TenantID, arg.Hash)
+	return err
+}
+
+const tenantAfter = `-- name: TenantAfter :many
+SELECT tenant_id, seq, at, user_id, action, target_type, target_id, ip, user_agent, details, hash FROM tenant_audit_log WHERE tenant_id = $1 AND seq > $2 ORDER BY seq LIMIT 1000
+`
+
+type TenantAfterParams struct {
+	TenantID uuid.UUID
+	Seq      int64
+}
+
+func (q *Queries) TenantAfter(ctx context.Context, arg TenantAfterParams) ([]TenantAuditLog, error) {
+	rows, err := q.db.Query(ctx, tenantAfter, arg.TenantID, arg.Seq)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TenantAuditLog
+	for rows.Next() {
+		var i TenantAuditLog
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.Seq,
+			&i.At,
+			&i.UserID,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Ip,
+			&i.UserAgent,
+			&i.Details,
+			&i.Hash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const tenantHeads = `-- name: TenantHeads :many
+SELECT tenant_id, seq, hash FROM tenant_audit_head ORDER BY tenant_id
+`
+
+func (q *Queries) TenantHeads(ctx context.Context) ([]TenantAuditHead, error) {
+	rows, err := q.db.Query(ctx, tenantHeads)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TenantAuditHead
+	for rows.Next() {
+		var i TenantAuditHead
+		if err := rows.Scan(&i.TenantID, &i.Seq, &i.Hash); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const tenantPartitions = `-- name: TenantPartitions :one
+SELECT tenant_audit_partitions(3)::integer
+`
+
+func (q *Queries) TenantPartitions(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, tenantPartitions)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }

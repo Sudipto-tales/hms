@@ -117,3 +117,49 @@ func TestLateRowsStillFit(t *testing.T) {
 		}
 	})
 }
+
+func TestHospitalLog(t *testing.T) {
+	_, deps := testenv.Open(t)
+	ctx := context.Background()
+	for name, damage := range map[string]string{
+		"edited":       "UPDATE tenant_audit_log SET action = 'x' WHERE tenant_id = $1 AND seq = 2",
+		"deleted":      "DELETE FROM tenant_audit_log WHERE tenant_id = $1 AND seq = 1",
+		"tail deleted": "DELETE FROM tenant_audit_log WHERE tenant_id = $1 AND seq = 3",
+		"moved":        "UPDATE tenant_audit_log SET tenant_id = gen_random_uuid() WHERE tenant_id = $1",
+	} {
+		inTx(t, func(tx pgx.Tx) {
+			id := uuid.New()
+			if _, err := tx.Exec(ctx, "INSERT INTO tenants (id, slug, name) VALUES ($1::uuid, 't' || left(replace($1::uuid::text, '-', ''), 20), 'x')", id); err != nil {
+				t.Fatal(err)
+			}
+			for range 3 {
+				if err := Tenant(ctx, tx, id, Event{At: time.Now(), Action: "test"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := Verify(ctx, tx); err != nil {
+				t.Fatal("untouched log:", err)
+			}
+			if _, err := tx.Exec(ctx, "SET LOCAL session_replication_role = replica"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, damage, id); err != nil {
+				t.Fatal(err)
+			}
+			if err := Verify(ctx, tx); !errors.Is(err, ErrBroken) {
+				t.Error(name, "not noticed:", err)
+			}
+		})
+	}
+	var e *pgconn.PgError
+	err := deps.Data.InTenant(ctx, uuid.New(), func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "DELETE FROM tenant_audit_log")
+		return err
+	})
+	if !errors.As(err, &e) || e.Code != "42501" {
+		t.Error("a hospital may delete its log:", err)
+	}
+	if _, err := deps.DB.Exec(ctx, "UPDATE tenant_audit_log SET action = 'x'"); !errors.As(err, &e) || e.Code != "42501" {
+		t.Error("the console may change it:", err)
+	}
+}

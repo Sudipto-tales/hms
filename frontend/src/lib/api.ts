@@ -31,12 +31,13 @@ export function createApi(prefix: string) {
 
   async function send<T>(method: Method, path: string, body?: unknown): Promise<T> {
     let res: Response
+    const file = body instanceof Blob ? body : null
     try {
       res = await fetch(host + prefix + path, {
         method,
         credentials: 'include',
-        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: body === undefined ? undefined : { 'Content-Type': file ? file.type : 'application/json' },
+        body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
         signal: AbortSignal.timeout(30_000),
       })
     } catch {

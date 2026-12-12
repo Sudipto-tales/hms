@@ -22,9 +22,16 @@ x-go: &go
     # local only: every other environment sets its own secret key
     MASTER_KEYS: local:aG1zLWxvY2FsLWRldmVsb3BtZW50LWtleS1vbmx5ISE=
     CONSOLE_URL: http://admin.localhost:${WEB_PORT}
+    # Live, the two endpoints stay unset: then it is Amazon S3 in Mumbai
+    S3_BUCKET: hms-files
+    AWS_ACCESS_KEY_ID: hmslocal
+    AWS_SECRET_ACCESS_KEY: hmslocalsecret
+    S3_ENDPOINT: http://files:9000
+    S3_PUBLIC_ENDPOINT: http://localhost:${S3_PORT:-9000}
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
+    files: { condition: service_healthy }
 
 services:
   postgres:
@@ -49,6 +56,21 @@ services:
     volumes: ["redisdata:/data"]
     healthcheck: &redis-health
       test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Stands in for Amazon S3
+  files:
+    image: rustfs/rustfs:1.0.7
+    environment: &files-env
+      RUSTFS_ACCESS_KEY: hmslocal
+      RUSTFS_SECRET_KEY: hmslocalsecret
+      RUSTFS_REGION: ap-south-1
+    ports: ["127.0.0.1:${S3_PORT:-9000}:9000"]
+    volumes: ["filesdata:/data"]
+    healthcheck: &files-health
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -136,6 +158,14 @@ services:
     tmpfs: ["/data"]
     healthcheck: *redis-health
 
+  files-test:
+    image: rustfs/rustfs:1.0.7
+    profiles: [test]
+    environment: *files-env
+    ports: ["127.0.0.1:${TEST_S3_PORT:-9100}:9000"]
+    tmpfs: ["/data:uid=10001,gid=10001"]
+    healthcheck: *files-health
+
   migrate:
     <<: *migrate
     entrypoint: ["migrate", "-path=/migrations", "-database=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable"]
@@ -149,6 +179,7 @@ services:
 volumes:
   pgdata:
   redisdata:
+  filesdata:
   gomod:
   gobuild:
   web_modules:

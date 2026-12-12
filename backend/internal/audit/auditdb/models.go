@@ -22,3 +22,23 @@ type PlatformAuditLog struct {
 	Details    []byte
 	Hash       []byte
 }
+
+type TenantAuditHead struct {
+	TenantID uuid.UUID
+	Seq      int64
+	Hash     []byte
+}
+
+type TenantAuditLog struct {
+	TenantID   uuid.UUID
+	Seq        int64
+	At         time.Time
+	UserID     *uuid.UUID
+	Action     string
+	TargetType string
+	TargetID   string
+	Ip         string
+	UserAgent  string
+	Details    []byte
+	Hash       []byte
+}

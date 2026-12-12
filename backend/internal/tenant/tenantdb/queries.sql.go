@@ -12,6 +12,37 @@ import (
 	"github.com/google/uuid"
 )
 
+const addBranch = `-- name: AddBranch :exec
+INSERT INTO branches (tenant_id, name) VALUES ($1, $2) ON CONFLICT (tenant_id, name) DO NOTHING
+`
+
+type AddBranchParams struct {
+	TenantID uuid.UUID
+	Name     string
+}
+
+func (q *Queries) AddBranch(ctx context.Context, arg AddBranchParams) error {
+	_, err := q.db.Exec(ctx, addBranch, arg.TenantID, arg.Name)
+	return err
+}
+
+const addDepartments = `-- name: AddDepartments :exec
+INSERT INTO departments (tenant_id, branch_id, name)
+SELECT b.tenant_id, b.id, unnest($2::text[]) FROM branches b WHERE b.tenant_id = $1 AND b.name = $3
+ON CONFLICT (tenant_id, branch_id, name) DO NOTHING
+`
+
+type AddDepartmentsParams struct {
+	TenantID uuid.UUID
+	Names    []string
+	Branch   string
+}
+
+func (q *Queries) AddDepartments(ctx context.Context, arg AddDepartmentsParams) error {
+	_, err := q.db.Exec(ctx, addDepartments, arg.TenantID, arg.Names, arg.Branch)
+	return err
+}
+
 const addEvent = `-- name: AddEvent :exec
 INSERT INTO tenant_status_events (tenant_id, from_status, to_status, reason, note, by_user, by_name, at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -42,8 +73,38 @@ func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
 	return err
 }
 
+const addNote = `-- name: AddNote :one
+INSERT INTO tenant_notes (tenant_id, text, by_user, by_name) VALUES ($1, $2, $3, $4) RETURNING id, tenant_id, text, by_user, by_name, at
+`
+
+type AddNoteParams struct {
+	TenantID uuid.UUID
+	Text     string
+	ByUser   uuid.UUID
+	ByName   string
+}
+
+func (q *Queries) AddNote(ctx context.Context, arg AddNoteParams) (TenantNote, error) {
+	row := q.db.QueryRow(ctx, addNote,
+		arg.TenantID,
+		arg.Text,
+		arg.ByUser,
+		arg.ByName,
+	)
+	var i TenantNote
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Text,
+		&i.ByUser,
+		&i.ByName,
+		&i.At,
+	)
+	return i, err
+}
+
 const bySlug = `-- name: BySlug :one
-SELECT id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at FROM tenants WHERE slug = $1
+SELECT id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at, city, address FROM tenants WHERE slug = $1
 `
 
 func (q *Queries) BySlug(ctx context.Context, slug string) (Tenant, error) {
@@ -62,6 +123,8 @@ func (q *Queries) BySlug(ctx context.Context, slug string) (Tenant, error) {
 		&i.LiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.City,
+		&i.Address,
 	)
 	return i, err
 }
@@ -90,17 +153,42 @@ func (q *Queries) Categories(ctx context.Context) ([]Category, error) {
 	return items, nil
 }
 
+const countBranches = `-- name: CountBranches :one
+SELECT count(*) FROM branches WHERE tenant_id = $1 AND status = 'active'
+`
+
+func (q *Queries) CountBranches(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countBranches, tenantID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const create = `-- name: Create :one
-INSERT INTO tenants (slug, name) VALUES ($1, $2) ON CONFLICT (slug) DO NOTHING RETURNING id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at
+INSERT INTO tenants (slug, name, category, status, city, state, gstin, address) VALUES ($1, $2, $3, 'provisioning', $4, $5, $6, $7)
+ON CONFLICT (slug) DO NOTHING RETURNING id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at, city, address
 `
 
 type CreateParams struct {
-	Slug string
-	Name string
+	Slug     string
+	Name     string
+	Category string
+	City     *string
+	State    *string
+	Gstin    *string
+	Address  *string
 }
 
 func (q *Queries) Create(ctx context.Context, arg CreateParams) (Tenant, error) {
-	row := q.db.QueryRow(ctx, create, arg.Slug, arg.Name)
+	row := q.db.QueryRow(ctx, create,
+		arg.Slug,
+		arg.Name,
+		arg.Category,
+		arg.City,
+		arg.State,
+		arg.Gstin,
+		arg.Address,
+	)
 	var i Tenant
 	err := row.Scan(
 		&i.ID,
@@ -115,12 +203,48 @@ func (q *Queries) Create(ctx context.Context, arg CreateParams) (Tenant, error) 
 		&i.LiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.City,
+		&i.Address,
 	)
 	return i, err
 }
 
+const events = `-- name: Events :many
+SELECT id, tenant_id, from_status, to_status, reason, note, by_user, by_name, at FROM tenant_status_events WHERE tenant_id = $1 ORDER BY at DESC, id
+`
+
+func (q *Queries) Events(ctx context.Context, tenantID uuid.UUID) ([]TenantStatusEvent, error) {
+	rows, err := q.db.Query(ctx, events, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TenantStatusEvent
+	for rows.Next() {
+		var i TenantStatusEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.FromStatus,
+			&i.ToStatus,
+			&i.Reason,
+			&i.Note,
+			&i.ByUser,
+			&i.ByName,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const get = `-- name: Get :one
-SELECT id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at FROM tenants WHERE id = $1 AND status <> 'deleted'
+SELECT id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at, city, address FROM tenants WHERE id = $1 AND status <> 'deleted'
 `
 
 func (q *Queries) Get(ctx context.Context, id uuid.UUID) (Tenant, error) {
@@ -139,6 +263,8 @@ func (q *Queries) Get(ctx context.Context, id uuid.UUID) (Tenant, error) {
 		&i.LiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.City,
+		&i.Address,
 	)
 	return i, err
 }
@@ -212,7 +338,7 @@ func (q *Queries) LastEvents(ctx context.Context) ([]TenantStatusEvent, error) {
 }
 
 const list = `-- name: List :many
-SELECT id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at FROM tenants WHERE status <> 'deleted' ORDER BY name, slug
+SELECT id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at, city, address FROM tenants WHERE status <> 'deleted' ORDER BY name, slug
 `
 
 func (q *Queries) List(ctx context.Context) ([]Tenant, error) {
@@ -237,6 +363,8 @@ func (q *Queries) List(ctx context.Context) ([]Tenant, error) {
 			&i.LiveAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.City,
+			&i.Address,
 		); err != nil {
 			return nil, err
 		}
@@ -249,7 +377,7 @@ func (q *Queries) List(ctx context.Context) ([]Tenant, error) {
 }
 
 const lock = `-- name: Lock :one
-SELECT id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at FROM tenants WHERE id = $1 AND status <> 'deleted' FOR UPDATE
+SELECT id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at, city, address FROM tenants WHERE id = $1 AND status <> 'deleted' FOR UPDATE
 `
 
 func (q *Queries) Lock(ctx context.Context, id uuid.UUID) (Tenant, error) {
@@ -268,8 +396,74 @@ func (q *Queries) Lock(ctx context.Context, id uuid.UUID) (Tenant, error) {
 		&i.LiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.City,
+		&i.Address,
 	)
 	return i, err
+}
+
+const lockTheme = `-- name: LockTheme :one
+SELECT tenant_id, display_name, primary_color, accent_color, logo_key, favicon_key, background_key, updated_by, updated_at FROM tenant_themes WHERE tenant_id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockTheme(ctx context.Context, tenantID uuid.UUID) (TenantTheme, error) {
+	row := q.db.QueryRow(ctx, lockTheme, tenantID)
+	var i TenantTheme
+	err := row.Scan(
+		&i.TenantID,
+		&i.DisplayName,
+		&i.PrimaryColor,
+		&i.AccentColor,
+		&i.LogoKey,
+		&i.FaviconKey,
+		&i.BackgroundKey,
+		&i.UpdatedBy,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const notes = `-- name: Notes :many
+SELECT id, tenant_id, text, by_user, by_name, at FROM tenant_notes WHERE tenant_id = $1 ORDER BY at DESC, id
+`
+
+func (q *Queries) Notes(ctx context.Context, tenantID uuid.UUID) ([]TenantNote, error) {
+	rows, err := q.db.Query(ctx, notes, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TenantNote
+	for rows.Next() {
+		var i TenantNote
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Text,
+			&i.ByUser,
+			&i.ByName,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const opened = `-- name: Opened :execrows
+UPDATE tenants SET status = 'setup', updated_at = now() WHERE id = $1 AND status = 'provisioning'
+`
+
+func (q *Queries) Opened(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, opened, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const reserved = `-- name: Reserved :one
@@ -283,8 +477,56 @@ func (q *Queries) Reserved(ctx context.Context, slug string) (bool, error) {
 	return exists, err
 }
 
+const saveTheme = `-- name: SaveTheme :exec
+INSERT INTO tenant_themes (tenant_id, display_name, primary_color, accent_color, updated_by) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (tenant_id) DO UPDATE SET display_name = excluded.display_name, primary_color = excluded.primary_color,
+    accent_color = excluded.accent_color, updated_by = excluded.updated_by, updated_at = now()
+`
+
+type SaveThemeParams struct {
+	TenantID     uuid.UUID
+	DisplayName  string
+	PrimaryColor string
+	AccentColor  string
+	UpdatedBy    uuid.UUID
+}
+
+func (q *Queries) SaveTheme(ctx context.Context, arg SaveThemeParams) error {
+	_, err := q.db.Exec(ctx, saveTheme,
+		arg.TenantID,
+		arg.DisplayName,
+		arg.PrimaryColor,
+		arg.AccentColor,
+		arg.UpdatedBy,
+	)
+	return err
+}
+
+const setImages = `-- name: SetImages :exec
+UPDATE tenant_themes SET logo_key = $2, favicon_key = $3, background_key = $4, updated_by = $5, updated_at = now() WHERE tenant_id = $1
+`
+
+type SetImagesParams struct {
+	TenantID      uuid.UUID
+	LogoKey       *string
+	FaviconKey    *string
+	BackgroundKey *string
+	UpdatedBy     uuid.UUID
+}
+
+func (q *Queries) SetImages(ctx context.Context, arg SetImagesParams) error {
+	_, err := q.db.Exec(ctx, setImages,
+		arg.TenantID,
+		arg.LogoKey,
+		arg.FaviconKey,
+		arg.BackgroundKey,
+		arg.UpdatedBy,
+	)
+	return err
+}
+
 const setStatus = `-- name: SetStatus :one
-UPDATE tenants SET status = $2, updated_at = now() WHERE id = $1 RETURNING id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at
+UPDATE tenants SET status = $2, updated_at = now() WHERE id = $1 RETURNING id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at, city, address
 `
 
 type SetStatusParams struct {
@@ -308,22 +550,115 @@ func (q *Queries) SetStatus(ctx context.Context, arg SetStatusParams) (Tenant, e
 		&i.LiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.City,
+		&i.Address,
 	)
 	return i, err
 }
 
+const startTheme = `-- name: StartTheme :exec
+INSERT INTO tenant_themes (tenant_id, display_name, primary_color, accent_color, updated_by) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (tenant_id) DO NOTHING
+`
+
+type StartThemeParams struct {
+	TenantID     uuid.UUID
+	DisplayName  string
+	PrimaryColor string
+	AccentColor  string
+	UpdatedBy    uuid.UUID
+}
+
+func (q *Queries) StartTheme(ctx context.Context, arg StartThemeParams) error {
+	_, err := q.db.Exec(ctx, startTheme,
+		arg.TenantID,
+		arg.DisplayName,
+		arg.PrimaryColor,
+		arg.AccentColor,
+		arg.UpdatedBy,
+	)
+	return err
+}
+
+const theme = `-- name: Theme :one
+SELECT tenant_id, display_name, primary_color, accent_color, logo_key, favicon_key, background_key, updated_by, updated_at FROM tenant_themes WHERE tenant_id = $1
+`
+
+func (q *Queries) Theme(ctx context.Context, tenantID uuid.UUID) (TenantTheme, error) {
+	row := q.db.QueryRow(ctx, theme, tenantID)
+	var i TenantTheme
+	err := row.Scan(
+		&i.TenantID,
+		&i.DisplayName,
+		&i.PrimaryColor,
+		&i.AccentColor,
+		&i.LogoKey,
+		&i.FaviconKey,
+		&i.BackgroundKey,
+		&i.UpdatedBy,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const themes = `-- name: Themes :many
+SELECT tenant_id, display_name, primary_color, accent_color, logo_key, favicon_key, background_key, updated_by, updated_at FROM tenant_themes
+`
+
+func (q *Queries) Themes(ctx context.Context) ([]TenantTheme, error) {
+	rows, err := q.db.Query(ctx, themes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TenantTheme
+	for rows.Next() {
+		var i TenantTheme
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.DisplayName,
+			&i.PrimaryColor,
+			&i.AccentColor,
+			&i.LogoKey,
+			&i.FaviconKey,
+			&i.BackgroundKey,
+			&i.UpdatedBy,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const update = `-- name: Update :one
-UPDATE tenants SET slug = $2, name = $3, updated_at = now() WHERE id = $1 RETURNING id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at
+UPDATE tenants SET slug = $2, name = $3, city = $4, state = $5, gstin = $6, address = $7, updated_at = now() WHERE id = $1 RETURNING id, slug, name, category, status, isolation_tier, timezone, gstin, state, live_at, created_at, updated_at, city, address
 `
 
 type UpdateParams struct {
-	ID   uuid.UUID
-	Slug string
-	Name string
+	ID      uuid.UUID
+	Slug    string
+	Name    string
+	City    *string
+	State   *string
+	Gstin   *string
+	Address *string
 }
 
 func (q *Queries) Update(ctx context.Context, arg UpdateParams) (Tenant, error) {
-	row := q.db.QueryRow(ctx, update, arg.ID, arg.Slug, arg.Name)
+	row := q.db.QueryRow(ctx, update,
+		arg.ID,
+		arg.Slug,
+		arg.Name,
+		arg.City,
+		arg.State,
+		arg.Gstin,
+		arg.Address,
+	)
 	var i Tenant
 	err := row.Scan(
 		&i.ID,
@@ -338,6 +673,8 @@ func (q *Queries) Update(ctx context.Context, arg UpdateParams) (Tenant, error) 
 		&i.LiveAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.City,
+		&i.Address,
 	)
 	return i, err
 }

@@ -27,7 +27,7 @@ var ctx = context.Background()
 // Tables that hold no hospital data. Every other table must be isolated: think twice before adding one.
 var global = []string{"platform_users", "platform_recovery_codes", "platform_invites", "platform_audit_log",
 	"platform_audit_head", "categories", "reserved_slugs", "schema_migrations",
-	"plans", "plan_versions", "module_pauses"}
+	"plans", "plan_versions", "module_pauses", "seed_templates", "channel_providers"}
 
 // Of those, what hospital requests may read.
 var readable = []string{"categories"}
@@ -146,6 +146,15 @@ func newHospital(t *testing.T, deps *platform.Deps) hospital {
 			"INSERT INTO tenants (id, slug, name) VALUES ($1, 't' || left(replace($2::text, '-', ''), 20), 'Test')",
 			"INSERT INTO branches (tenant_id, id, name) VALUES ($1, $2, 'Main')",
 			"INSERT INTO departments (tenant_id, branch_id, name) VALUES ($1, $2, 'OPD')",
+			"INSERT INTO users (tenant_id, id, name, email) VALUES ($1, $2, 'Test', 'a@b.com')",
+			"INSERT INTO roles (tenant_id, id, name) VALUES ($1, $2, 'Test')",
+			"INSERT INTO user_roles (tenant_id, user_id, role_id) VALUES ($1, $2, $2)",
+			"INSERT INTO user_invites (tenant_id, user_id, token_hash, expires_at) VALUES ($1, $2, uuid_send($2), now())",
+			"INSERT INTO trusted_devices (tenant_id, user_id, token_hash, user_agent, ip, expires_at) VALUES ($1, $2, '', '', '', now())",
+			"INSERT INTO terms_acceptances (tenant_id, user_id, version, ip, at) VALUES ($1, $2, '1', '', now())",
+			`INSERT INTO files (tenant_id, key, type, size, sha256, uploaded_by)
+				VALUES ($1, 'tenant/' || $1::uuid::text || '/x', 'image/png', 1, '', $2)`,
+			"INSERT INTO tenant_audit_head (tenant_id, seq, hash) VALUES ($1, 0, CASE WHEN $2::uuid IS NOT NULL THEN uuid_send($1::uuid) END)",
 			`INSERT INTO tenant_status_events (tenant_id, from_status, to_status, reason, note, by_user, by_name, at)
 				VALUES ($1, 'setup', 'setup', 'other', '', $2, 'x', now())`,
 		} {
@@ -177,7 +186,8 @@ const (
 func TestHospitalSeesOnlyItsOwnRows(t *testing.T) {
 	_, deps := testenv.Open(t)
 	a, b := newHospital(t, deps), newHospital(t, deps)
-	for table, total := range map[string]int{"tenants": 1, "branches": 1, "departments": 1} {
+	for table, total := range map[string]int{"tenants": 1, "branches": 1, "departments": 1, "users": 1, "roles": 1,
+		"user_roles": 1, "user_invites": 1, "trusted_devices": 1, "terms_acceptances": 1, "tenant_audit_head": 1, "files": 1} {
 		err := deps.Data.InTenant(ctx, a.id, func(tx pgx.Tx) error {
 			var all, others int
 			q := fmt.Sprintf("SELECT count(*), count(*) FILTER (WHERE %[1]s = $1) FROM %[2]s", column(table), table)
@@ -210,6 +220,9 @@ func TestHospitalCantChangeAnothersRows(t *testing.T) {
 		"SELECT password_hash FROM platform_users WHERE id = $1":                                                 denied,
 		"SELECT * FROM platform_audit_log WHERE user_id = $1":                                                    denied,
 		"SELECT set_config('role', 'hms_admin', true) WHERE $1::uuid IS NOT NULL":                                denied,
+		"SELECT * FROM tenant_notes WHERE tenant_id = $1":                                                        denied,
+		"SELECT * FROM provisioning_runs WHERE tenant_id = $1":                                                   denied,
+		"UPDATE tenant_themes SET accent_color = '#000000' WHERE tenant_id = $1":                                 denied,
 		"INSERT INTO departments (tenant_id, branch_id, name) VALUES (current_tenant_id(), $2, 'x' || $1::text)": badForeign,
 	} {
 		args := []any{b.id}
@@ -327,7 +340,7 @@ func TestOnlyPlatformCodeSkipsIsolation(t *testing.T) {
 	allowed := map[string][]string{
 		`jackc/pgx/v5/pgxpool"`:   {"db", "platform", "platformauth", "audit", "testenv"},
 		`"hms/internal/platform"`: {"platform", "platformauth", "tenant", "modules", "httpapi", "testenv", "apitest"},
-		".AsPlatform(":            {"tenant", "modules"},
+		".AsPlatform(":            {"tenant", "modules", "hospitalauth", "provision", "notify"},
 	}
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

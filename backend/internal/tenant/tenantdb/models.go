@@ -29,6 +29,17 @@ type Tenant struct {
 	LiveAt        *time.Time
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	City          *string
+	Address       *string
+}
+
+type TenantNote struct {
+	ID       uuid.UUID
+	TenantID uuid.UUID
+	Text     string
+	ByUser   uuid.UUID
+	ByName   string
+	At       time.Time
 }
 
 type TenantStatusEvent struct {
@@ -41,4 +52,16 @@ type TenantStatusEvent struct {
 	ByUser     uuid.UUID
 	ByName     string
 	At         time.Time
+}
+
+type TenantTheme struct {
+	TenantID      uuid.UUID
+	DisplayName   string
+	PrimaryColor  string
+	AccentColor   string
+	LogoKey       *string
+	FaviconKey    *string
+	BackgroundKey *string
+	UpdatedBy     uuid.UUID
+	UpdatedAt     time.Time
 }

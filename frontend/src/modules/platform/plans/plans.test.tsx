@@ -44,6 +44,7 @@ function open(path: string, routes: Parameters<typeof server>[1] = {}, who: unkn
     'GET /modules': { body: { modules: catalogue } },
     'GET /modules/hospitals': { body: { hospitals: [sun] } },
     'GET /tenants/t1/modules': tenantView(),
+    'GET /tenants/t1': { body: { tenant: { ...sun, status: 'setup', slugFixed: false, createdAt: '2026-12-11T10:00:00Z', lastChange: null, city: '', state: '', gstin: '', address: '', branches: 1, history: [] } } },
     ...routes,
   })
   render(<ConsoleApp />)
@@ -272,7 +273,7 @@ test('resume', async () => {
 test('a hospital: plan, limits, and only what its category offers', async () => {
   open('/tenants/t1/modules', { 'GET /tenants/t1/modules': tenantView({ plan: { ...tenantPlan, latest: 2 } }) })
   await screen.findByRole('heading', { name: 'Sun Hospital' })
-  screen.getByText('₹6,999/mo')
+  await screen.findByText('₹6,999/mo')
   screen.getByText(/v2 of this plan is out/)
   expect(screen.queryByText('Khata')).toBeNull()
   const s = (name: string) => screen.getByRole<HTMLButtonElement>('switch', { name })
@@ -328,7 +329,7 @@ test('a hospital: no plan yet; and someone who may only look', async () => {
   open('/tenants/t1/modules', { 'GET /tenants/t1/modules': tenantView({ plan: null }) }, me('console:view'))
   await screen.findByText('No plan yet')
   expect(screen.queryByRole('button', { name: 'Choose plan' })).toBeNull()
-  expect(screen.queryByRole('switch')).toBeNull()
+  expect(screen.queryByRole('switch', { name: 'Laboratory' })).toBeNull()
 })
 
 test('a hospital that does not exist', async () => {

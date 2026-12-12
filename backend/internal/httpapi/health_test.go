@@ -6,12 +6,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"hms/internal/config"
+	"hms/internal/hospitalauth"
 	"hms/internal/httpapi"
 	"hms/internal/modules"
+	"hms/internal/notify"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
+	"hms/internal/provision"
 	"hms/internal/tenant"
 	"hms/internal/testenv"
 )
@@ -29,11 +33,13 @@ func router(t *testing.T, cfg config.Config, deps *platform.Deps) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tenants, err := tenant.Open(cfg, deps)
+	tenants, err := tenant.Open(cfg, deps, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := httpapi.NewRouter(cfg, deps, auth, tenants, modules.Open(deps, tenants))
+	mods := modules.Open(deps, tenants)
+	people := &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: auth.Mail, Tenants: tenants, Modules: mods, Now: time.Now}
+	r, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, &provision.Service{}, &notify.Service{})
 	return r
 }
 

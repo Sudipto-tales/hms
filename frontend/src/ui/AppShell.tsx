@@ -7,11 +7,11 @@ import { ErrorBoundary } from './ErrorBoundary.tsx'
 import { Loading } from './states.tsx'
 
 export type NavGroup = { group: string; items: { to: string; label: string; icon: LucideIcon; count?: number }[] }
-type Props = { brand: { icon: LucideIcon; name: string; sub: string }; place?: ReactNode; nav: NavGroup[]; account: ReactNode; tools?: ReactNode; children: ReactNode }
+type Props = { brand: { icon: LucideIcon; name: string; sub: string; logo?: string }; place?: ReactNode; nav: NavGroup[]; account: ReactNode; tools?: ReactNode; children: ReactNode }
 
 const tool = 'rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white'
 
-function ThemeButton() {
+export function ThemeButton({ className = tool }: { className?: string }) {
   const { t } = useTranslation()
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
   const Icon = dark ? Sun : Moon
@@ -20,7 +20,7 @@ function ThemeButton() {
     store.set('hms-theme', dark ? 'light' : 'dark')
     setDark(!dark)
   }
-  return <button type="button" className={tool} aria-label={t('shell.theme')} title={t('shell.theme')} onClick={toggle}><Icon className="h-5 w-5" /></button>
+  return <button type="button" className={className} aria-label={t('shell.theme')} title={t('shell.theme')} onClick={toggle}><Icon className="h-5 w-5" /></button>
 }
 
 export function AppShell({ brand, place, nav, account, tools, children }: Props) {
@@ -48,9 +48,11 @@ export function AppShell({ brand, place, nav, account, tools, children }: Props)
     <div className={`${collapsed ? 'sb-collapsed' : ''} ${mobileOpen ? 'sb-mobile-open' : ''}`}>
       <aside id="sidebar" className="fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 px-5 dark:border-slate-800">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-slate-700 to-teal-700 text-white shadow-sm"><brand.icon className="h-5 w-5" /></div>
-          <div className="sb-label leading-tight">
-            <p className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">{brand.name}</p>
+          {brand.logo
+            ? <img src={brand.logo} alt="" className="h-9 w-9 shrink-0 rounded-xl bg-white object-contain" />
+            : <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-slate-700 to-teal-700 text-white shadow-sm"><brand.icon className="h-5 w-5" /></div>}
+          <div className="sb-label min-w-0 leading-tight">
+            <p className="truncate text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">{brand.name}</p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">{brand.sub}</p>
           </div>
           <button type="button" className="ml-auto rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800" aria-label={t('shell.closeMenu')} onClick={close}><X className="h-5 w-5" /></button>

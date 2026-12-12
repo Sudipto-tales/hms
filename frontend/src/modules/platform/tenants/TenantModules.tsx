@@ -1,13 +1,11 @@
 import { ArrowUp, Blocks, Check, CircleX, Hammer, Layers, Minus, Pause, Plus, Repeat } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams } from 'react-router'
 import { Button } from '../../../ui/Button.tsx'
 import { Badge, Note } from '../../../ui/display.tsx'
 import { Field, Switch } from '../../../ui/form.tsx'
 import { Modal } from '../../../ui/Modal.tsx'
-import { Page } from '../../../ui/Page.tsx'
-import { Empty, Failed, Loading, NoAccess } from '../../../ui/states.tsx'
+import { Empty, Failed, Loading } from '../../../ui/states.tsx'
 import { CARD, type Tone } from '../../../ui/styles.ts'
 import { toast } from '../../../ui/toast.ts'
 import { useSubmit } from '../../../ui/useSubmit.ts'
@@ -15,36 +13,25 @@ import { platform } from '../api.ts'
 import { LimitList } from '../plans/parts.tsx'
 import { byGroup, usePlans, usePriceText, useReloadPlans, useTenantModules, type HospitalRef, type TenantModule, type TenantPlan } from '../plans/plans.ts'
 import { useCan } from '../session.ts'
-import { hostOf } from './tenants.ts'
 
-/** One hospital's plan and modules. Step 06 makes it a tab of the hospital's page. */
-export default function TenantModulesPage() {
-  const view = useCan('console:view')
-  const { id = '' } = useParams()
-  return view ? <Loaded key={id} id={id} /> : <div className={CARD}><NoAccess /></div>
-}
-
-function Loaded({ id }: { id: string }) {
+/** One hospital's plan and modules: a tab of its page. */
+export function TenantModules({ id }: { id: string }) {
   const { t } = useTranslation()
   const manage = useCan('tenant:manage')
   const { data, isError, refetch } = useTenantModules(id)
   const [moving, setMoving] = useState(false)
   const [changing, setChanging] = useState<TenantModule | null>(null)
-  const crumbs: [string, string?][] = [[t('shell.platform'), '/'], [t('tenants.title'), '/tenants'], [data?.tenant.name ?? t('tenantModules.title')]]
 
+  if (!data) return <div className={CARD}>{isError ? <Failed onRetry={() => void refetch()} /> : <Loading />}</div>
   return (
-    <Page title={data?.tenant.name ?? t('tenantModules.title')} sub={data && `${hostOf(data.tenant.slug)} · ${t('tenantModules.title')}`} crumbs={crumbs}>
-      {!data ? <div className={CARD}>{isError ? <Failed onRetry={() => void refetch()} /> : <Loading />}</div> : (
-        <div className="space-y-5">
-          {data.plan
-            ? <PlanBox plan={data.plan} manage={manage} onMove={() => setMoving(true)} />
-            : <div className={CARD}><Empty icon={Layers} tone="amber" title={t('tenantModules.noPlan')} text={t('tenantModules.noPlanText')} action={manage && <Button kind="primary" icon={Layers} onClick={() => setMoving(true)}>{t('tenantModules.choose')}</Button>} /></div>}
-          {data.plan && <Editor modules={data.modules} manage={manage} onChange={setChanging} category={t(`tenants.categories.${data.tenant.category}`)} />}
-          {moving && <MoveDialog tenant={data.tenant} plan={data.plan} onClose={() => setMoving(false)} />}
-          {changing && <ModuleDialog tenant={data.tenant} module={changing} onClose={() => setChanging(null)} />}
-        </div>
-      )}
-    </Page>
+    <div className="space-y-5">
+      {data.plan
+        ? <PlanBox plan={data.plan} manage={manage} onMove={() => setMoving(true)} />
+        : <div className={CARD}><Empty icon={Layers} tone="amber" title={t('tenantModules.noPlan')} text={t('tenantModules.noPlanText')} action={manage && <Button kind="primary" icon={Layers} onClick={() => setMoving(true)}>{t('tenantModules.choose')}</Button>} /></div>}
+      {data.plan && <section className={`${CARD} p-5`}><ModuleEditor modules={data.modules} manage={manage} onChange={setChanging} category={t(`tenants.categories.${data.tenant.category}`)} /></section>}
+      {moving && <MoveDialog tenant={data.tenant} plan={data.plan} onClose={() => setMoving(false)} />}
+      {changing && <ModuleDialog tenant={data.tenant} module={changing} onClose={() => setChanging(null)} />}
+    </div>
   )
 }
 
@@ -75,10 +62,10 @@ function tagOf(m: TenantModule): Tag {
   return { tone: 'slate', text: m.offer === 'addon' ? 'addon' : 'higher' }
 }
 
-function Editor({ modules, manage, category, onChange }: { modules: TenantModule[]; manage: boolean; category: string; onChange: (m: TenantModule) => void }) {
+export function ModuleEditor({ modules, manage, category, onChange }: { modules: TenantModule[]; manage: boolean; category: string; onChange: (m: TenantModule) => void }) {
   const { t } = useTranslation()
   return (
-    <section className={`${CARD} p-5`}>
+    <>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
         <Badge tone="teal" icon={Check}>{t('tenantModules.tags.inPlan')}</Badge>
         <Badge tone="violet" icon={Plus}>{t('tenantModules.legendExtra')}</Badge>
@@ -102,7 +89,7 @@ function Editor({ modules, manage, category, onChange }: { modules: TenantModule
                         {m.paused && <Badge tone="rose" icon={Pause}>{t('tenantModules.paused')}</Badge>}
                         {!m.built && <Badge tone="amber" icon={Hammer}>{t('plans.planned')}</Badge>}
                       </div>
-                      {m.override && <p className="mt-1 text-[11px] text-slate-500">{m.override.reason} · {m.override.by}</p>}
+                      {m.override?.reason && <p className="mt-1 text-[11px] text-slate-500">{m.override.reason} · {m.override.by}</p>}
                     </div>
                     <Switch on={m.on} disabled={m.core || !manage} label={m.name} onChange={() => onChange(m)} />
                   </div>
@@ -112,7 +99,7 @@ function Editor({ modules, manage, category, onChange }: { modules: TenantModule
           </div>
         ))}
       </div>
-    </section>
+    </>
   )
 }
 

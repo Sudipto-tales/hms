@@ -20,6 +20,7 @@ import (
 	"hms/internal/audit"
 	"hms/internal/config"
 	"hms/internal/db"
+	"hms/internal/files"
 	"hms/internal/httpx"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
@@ -32,10 +33,11 @@ const consoleSlug = "admin"
 type Service struct {
 	db             *db.DB
 	redis          *redis.Client
+	files          *files.Store
 	scheme, domain string // around the slug: "https://" and ".hms.com"
 }
 
-func Open(cfg config.Config, deps *platform.Deps) (*Service, error) {
+func Open(cfg config.Config, deps *platform.Deps, store *files.Store) (*Service, error) {
 	u, err := url.Parse(cfg.ConsoleURL)
 	if err != nil {
 		return nil, fmt.Errorf("CONSOLE_URL: %w", err)
@@ -44,7 +46,7 @@ func Open(cfg config.Config, deps *platform.Deps) (*Service, error) {
 	if !ok || u.Scheme == "" {
 		return nil, fmt.Errorf("CONSOLE_URL must start with %s., got %q", consoleSlug, cfg.ConsoleURL)
 	}
-	return &Service{deps.Data, deps.Redis, u.Scheme + "://", "." + domain}, nil
+	return &Service{deps.Data, deps.Redis, store, u.Scheme + "://", "." + domain}, nil
 }
 
 // actor is the team member making a change.
@@ -70,8 +72,8 @@ var (
 	errFixed    = httpx.Invalid(validate.Fields{"slug": "The address can't change after go-live."})
 )
 
-func (s *Service) list(ctx context.Context) (tenants []tenantdb.Tenant, last map[uuid.UUID]tenantdb.TenantStatusEvent, err error) {
-	last = map[uuid.UUID]tenantdb.TenantStatusEvent{}
+func (s *Service) list(ctx context.Context) (tenants []tenantdb.Tenant, last map[uuid.UUID]tenantdb.TenantStatusEvent, themes map[uuid.UUID]Theme, err error) {
+	last, themes = map[uuid.UUID]tenantdb.TenantStatusEvent{}, map[uuid.UUID]Theme{}
 	err = s.tx(ctx, func(_ pgx.Tx, q *tenantdb.Queries) error {
 		if tenants, err = q.List(ctx); err != nil {
 			return err
@@ -80,9 +82,16 @@ func (s *Service) list(ctx context.Context) (tenants []tenantdb.Tenant, last map
 		for _, e := range events {
 			last[e.TenantID] = e
 		}
+		if err != nil {
+			return err
+		}
+		rows, err := q.Themes(ctx)
+		for _, r := range rows {
+			themes[r.TenantID] = themeOf(r)
+		}
 		return err
 	})
-	return tenants, last, err
+	return tenants, last, themes, err
 }
 
 // Get finds a hospital for console code. Unknown and deleted ones are a 404.
@@ -100,7 +109,7 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (Tenant, error) {
 
 // All gives every hospital, by name, to console code.
 func (s *Service) All(ctx context.Context) ([]Tenant, error) {
-	rows, _, err := s.list(ctx)
+	rows, _, _, err := s.list(ctx)
 	out := make([]Tenant, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, fromRow(r))
@@ -128,25 +137,9 @@ func freeSlug(ctx context.Context, q *tenantdb.Queries, slug string) error {
 	return nil
 }
 
-func (s *Service) create(ctx context.Context, a actor, name, slug string) (t tenantdb.Tenant, err error) {
-	err = s.tx(ctx, func(tx pgx.Tx, q *tenantdb.Queries) error {
-		if err := freeSlug(ctx, q, slug); err != nil {
-			return err
-		}
-		t, err = q.Create(ctx, tenantdb.CreateParams{Slug: slug, Name: name})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errTaken
-		}
-		if err != nil {
-			return err
-		}
-		return record(ctx, tx, a, "created", t, map[string]string{"name": name})
-	})
-	return t, err
-}
-
-func (s *Service) update(ctx context.Context, a actor, id uuid.UUID, name, slug string) (t tenantdb.Tenant, err error) {
+func (s *Service) update(ctx context.Context, a actor, id uuid.UUID, b *tenantBody) (t tenantdb.Tenant, err error) {
 	var old tenantdb.Tenant
+	name, slug := b.Name, b.Slug
 	err = s.tx(ctx, func(tx pgx.Tx, q *tenantdb.Queries) error {
 		if old, err = lock(ctx, q, id); err != nil {
 			return err
@@ -159,7 +152,8 @@ func (s *Service) update(ctx context.Context, a actor, id uuid.UUID, name, slug 
 				return err
 			}
 		}
-		t, err = q.Update(ctx, tenantdb.UpdateParams{ID: id, Slug: slug, Name: name})
+		t, err = q.Update(ctx, tenantdb.UpdateParams{ID: id, Slug: slug, Name: name,
+			City: kept(b.City, old.City), State: kept(b.State, old.State), Gstin: kept(b.GSTIN, old.Gstin), Address: kept(b.Address, old.Address)})
 		var e *pgconn.PgError
 		if errors.As(err, &e) && e.Code == "23505" {
 			return errTaken
@@ -173,6 +167,14 @@ func (s *Service) update(ctx context.Context, a actor, id uuid.UUID, name, slug 
 		return t, err
 	}
 	return t, s.forget(context.WithoutCancel(ctx), old.Slug, t.Slug)
+}
+
+// kept: not sent keeps what was there, sent empty clears it.
+func kept(sent, old *string) *string {
+	if sent == nil {
+		return old
+	}
+	return orNil(*sent)
 }
 
 func lock(ctx context.Context, q *tenantdb.Queries, id uuid.UUID) (tenantdb.Tenant, error) {

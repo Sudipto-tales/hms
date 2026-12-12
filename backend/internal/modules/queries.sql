@@ -40,7 +40,8 @@ UPDATE plan_versions SET published_at = now() WHERE id = $1;
 DELETE FROM plan_versions WHERE plan_id = $1 AND published_at IS NULL;
 
 -- name: TenantPlan :one
-SELECT sqlc.embed(p), sqlc.embed(v), (SELECT max(n.version) FROM plan_versions n WHERE n.plan_id = p.id AND n.published_at IS NOT NULL)::int AS latest
+SELECT sqlc.embed(p), sqlc.embed(v), (SELECT max(n.version) FROM plan_versions n WHERE n.plan_id = p.id AND n.published_at IS NOT NULL)::int AS latest,
+    t.cycle, t.trial_ends_at
 FROM tenant_plans t JOIN plan_versions v ON v.id = t.plan_version_id JOIN plans p ON p.id = v.plan_id WHERE t.tenant_id = $1;
 
 -- name: LockTenantPlan :one
@@ -85,3 +86,8 @@ DELETE FROM tenant_module_pauses WHERE tenant_id = $1 AND module_key = $2;
 
 -- name: OneAtATime :exec
 SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(what)::text, 0));
+
+-- name: SetTerms :exec
+UPDATE tenant_plans SET cycle = sqlc.arg(cycle)::text,
+    trial_ends_at = CASE WHEN sqlc.arg(trial_days)::int > 0 THEN coalesce(trial_ends_at, now() + make_interval(days => sqlc.arg(trial_days)::int)) END
+WHERE tenant_id = $1;

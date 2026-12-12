@@ -45,7 +45,7 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	s := apitest.New(t)
 	cfg, _ := testenv.Open(t)
-	tenants, err := tenant.Open(cfg, s.Deps)
+	tenants, err := tenant.Open(cfg, s.Deps, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,12 @@ func newWorld(t *testing.T) *world {
 	mux := chi.NewRouter()
 	mux.Route(tenant.Prefix, func(r chi.Router) {
 		r.Use(tenants.Realm)
-		rt := access.NewRouter(r, tenant.Prefix, tenant.Guard)
+		rt := access.NewRouter(r, tenant.Prefix, func(_ http.ResponseWriter, r *http.Request, rule access.Rule) (*http.Request, error) {
+			if rule.Public {
+				return r, nil
+			}
+			return r, &httpx.Error{Status: http.StatusUnauthorized, Code: "not_signed_in"}
+		})
 		for _, m := range modules.Catalogue {
 			in := rt.Module(m.Key, w.mods.Gate)
 			in.Handle("GET", "/"+m.Key, access.Public(), func(w2 http.ResponseWriter, r *http.Request) error {
@@ -129,8 +134,7 @@ func (h hospital) module(key string) string { return h.path() + "/modules/" + ke
 func (w *world) hospital(t *testing.T, plan string) hospital {
 	t.Helper()
 	slug := "m" + strings.ReplaceAll(uuid.NewString(), "-", "")[:20]
-	r := w.owner.Do("POST", base+"/tenants", body{"name": "Hospital " + slug, "slug": slug}).Want(t, 201, "")
-	h := hospital{r.Body["tenant"].(map[string]any)["id"].(string), slug}
+	h := hospital{w.AddHospital(slug, "Hospital "+slug), slug}
 	if plan != "" {
 		w.owner.Do("POST", h.path()+"/plan", body{"planId": w.plan(t, plan)["id"]}).Want(t, 204, "")
 	}

@@ -7,6 +7,7 @@ package modulesdb
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -431,6 +432,23 @@ func (q *Queries) SetOverride(ctx context.Context, arg SetOverrideParams) error 
 	return err
 }
 
+const setTerms = `-- name: SetTerms :exec
+UPDATE tenant_plans SET cycle = $2::text,
+    trial_ends_at = CASE WHEN $3::int > 0 THEN coalesce(trial_ends_at, now() + make_interval(days => $3::int)) END
+WHERE tenant_id = $1
+`
+
+type SetTermsParams struct {
+	TenantID  uuid.UUID
+	Cycle     string
+	TrialDays int32
+}
+
+func (q *Queries) SetTerms(ctx context.Context, arg SetTermsParams) error {
+	_, err := q.db.Exec(ctx, setTerms, arg.TenantID, arg.Cycle, arg.TrialDays)
+	return err
+}
+
 const subscribers = `-- name: Subscribers :many
 SELECT v.plan_id, count(*) AS hospitals FROM tenant_plans t JOIN plan_versions v ON v.id = t.plan_version_id GROUP BY v.plan_id
 `
@@ -491,7 +509,8 @@ func (q *Queries) TenantPauses(ctx context.Context) ([]TenantModulePause, error)
 }
 
 const tenantPlan = `-- name: TenantPlan :one
-SELECT p.id, p.category, p.name, p.popular, p.retired, p.sort, p.created_at, v.id, v.plan_id, v.version, v.rev, v.price_month_paise, v.price_year_paise, v.max_branches, v.max_users, v.storage_gb, v.modules, v.published_at, v.created_at, (SELECT max(n.version) FROM plan_versions n WHERE n.plan_id = p.id AND n.published_at IS NOT NULL)::int AS latest
+SELECT p.id, p.category, p.name, p.popular, p.retired, p.sort, p.created_at, v.id, v.plan_id, v.version, v.rev, v.price_month_paise, v.price_year_paise, v.max_branches, v.max_users, v.storage_gb, v.modules, v.published_at, v.created_at, (SELECT max(n.version) FROM plan_versions n WHERE n.plan_id = p.id AND n.published_at IS NOT NULL)::int AS latest,
+    t.cycle, t.trial_ends_at
 FROM tenant_plans t JOIN plan_versions v ON v.id = t.plan_version_id JOIN plans p ON p.id = v.plan_id WHERE t.tenant_id = $1
 `
 
@@ -499,6 +518,8 @@ type TenantPlanRow struct {
 	Plan        Plan
 	PlanVersion PlanVersion
 	Latest      int32
+	Cycle       *string
+	TrialEndsAt *time.Time
 }
 
 func (q *Queries) TenantPlan(ctx context.Context, tenantID uuid.UUID) (TenantPlanRow, error) {
@@ -525,6 +546,8 @@ func (q *Queries) TenantPlan(ctx context.Context, tenantID uuid.UUID) (TenantPla
 		&i.PlanVersion.PublishedAt,
 		&i.PlanVersion.CreatedAt,
 		&i.Latest,
+		&i.Cycle,
+		&i.TrialEndsAt,
 	)
 	return i, err
 }

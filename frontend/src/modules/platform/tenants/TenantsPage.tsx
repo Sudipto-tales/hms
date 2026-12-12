@@ -1,24 +1,22 @@
-import { ArrowUpRight, Ban, Blocks, Building2, CircleCheck, Globe, Hospital, LayoutGrid, List, LoaderCircle, Pencil, Plus, Search, Wrench, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, Ban, Blocks, Building2, Globe, LayoutGrid, List, Pencil, Plus, Search, UserRoundCog, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { fmtDate } from '../../../lib/date.ts'
-import { Button, IconButton } from '../../../ui/Button.tsx'
-import { Badge, Table } from '../../../ui/display.tsx'
+import { IconButton } from '../../../ui/Button.tsx'
+import { Table } from '../../../ui/display.tsx'
 import { Segmented, Switch } from '../../../ui/form.tsx'
 import { Page } from '../../../ui/Page.tsx'
 import { Empty, Failed, Loading, NoAccess } from '../../../ui/states.tsx'
-import { CARD, initials, type Tone } from '../../../ui/styles.ts'
+import { BTN, CARD } from '../../../ui/styles.ts'
 import { useCan } from '../session.ts'
+import { AdminsDialog } from './AdminsDialog.tsx'
+import { CategoryBadge, Logo, StateBadge } from './parts.tsx'
 import { StatusDialog } from './StatusDialog.tsx'
 import { TenantForm } from './TenantForm.tsx'
 import { hostOf, useTenants, type Tenant } from './tenants.ts'
 
-const STATE: Record<Tenant['status'], [Tone, LucideIcon]> = {
-  provisioning: ['amber', LoaderCircle], setup: ['sky', Wrench], live: ['emerald', CircleCheck], inactive: ['rose', Ban],
-}
-
-type Open = { what: 'add' } | { what: 'edit' | 'switch'; tenant: Tenant }
+type Open = { what: 'edit' | 'switch' | 'admins'; tenant: Tenant }
 type Row = { tenant: Tenant; manage: boolean; open: (o: Open) => void }
 
 export default function TenantsPage() {
@@ -30,11 +28,11 @@ export default function TenantsPage() {
   return (
     <Page
       title={t('tenants.title')} sub={t('tenants.sub')} crumbs={[[t('shell.platform'), '/'], [t('tenants.title')]]}
-      actions={manage && <Button kind="primary" icon={Plus} size="h-10 px-4" onClick={() => setOpen({ what: 'add' })}>{t('tenants.add')}</Button>}
+      actions={manage && <Link to="/tenants/new" className={`inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 text-sm font-semibold transition ${BTN.primary}`}><Plus className="h-4 w-4" />{t('tenants.add')}</Link>}
     >
       <div className={CARD}>{view ? <Tenants manage={manage} open={setOpen} /> : <NoAccess />}</div>
-      {open?.what === 'add' && <TenantForm onClose={() => setOpen(null)} />}
-      {open?.what === 'edit' && <TenantForm tenant={open.tenant} onClose={() => setOpen(null)} />}
+      {open?.what === 'edit' && <TenantForm id={open.tenant.id} onClose={() => setOpen(null)} />}
+      {open?.what === 'admins' && <AdminsDialog tenant={open.tenant} manage={manage} onClose={() => setOpen(null)} />}
       {open?.what === 'switch' && <StatusDialog tenant={open.tenant} onClose={() => setOpen(null)} />}
     </Page>
   )
@@ -83,21 +81,6 @@ function Tenants({ manage, open }: Omit<Row, 'tenant'>) {
   )
 }
 
-const Logo = ({ name, size = 'h-11 w-11 text-sm' }: { name: string; size?: string }) => (
-  <span className={`grid ${size} shrink-0 place-items-center rounded-xl bg-gradient-to-br from-teal-500 to-cyan-700 font-bold text-white shadow-sm`} aria-hidden>{initials(name)}</span>
-)
-
-function StateBadge({ tenant: { status } }: { tenant: Tenant }) {
-  const { t } = useTranslation()
-  const [tone, icon] = STATE[status]
-  return <Badge tone={tone} icon={icon}>{t(`tenants.states.${status}`)}</Badge>
-}
-
-function CategoryBadge({ tenant }: { tenant: Tenant }) {
-  const { t } = useTranslation()
-  return <Badge tone="violet" icon={Hospital}>{t(`tenants.categories.${tenant.category}`)}</Badge>
-}
-
 function ActiveSwitch({ tenant, manage, open }: Row) {
   const { t } = useTranslation()
   return <Switch on={tenant.status !== 'inactive'} disabled={!manage || tenant.status === 'provisioning'} label={t('tenants.switchLabel', { name: tenant.name })} onChange={() => open({ what: 'switch', tenant })} />
@@ -108,6 +91,7 @@ function Actions({ tenant, manage, open }: Row) {
   return (
     <>
       {manage && <IconButton icon={Pencil} label={`${t('tenants.edit')}: ${tenant.name}`} onClick={() => open({ what: 'edit', tenant })} />}
+      <IconButton icon={UserRoundCog} label={`${t('admins.title')}: ${tenant.name}`} onClick={() => open({ what: 'admins', tenant })} />
       <Link to={`/tenants/${tenant.id}/modules`} className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200" aria-label={`${t('tenants.modules')}: ${tenant.name}`} title={t('tenants.modules')}><Blocks className="h-4 w-4" /></Link>
       <a href={`//${hostOf(tenant.slug)}`} target="_blank" rel="noopener noreferrer" className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200" aria-label={`${t('tenants.openSite')}: ${tenant.name}`} title={t('tenants.openSite')}><ArrowUpRight className="h-4 w-4" /></a>
     </>
@@ -121,9 +105,9 @@ function TenantCard({ tenant, manage, open }: Row) {
   return (
     <article aria-label={tenant.name} className={`group relative flex flex-col rounded-2xl border p-4 transition ${off ? 'border-dashed border-slate-300 bg-slate-50/60 dark:border-slate-700 dark:bg-slate-900/40' : 'border-slate-200 hover:-translate-y-0.5 hover:shadow-md dark:border-slate-700'}`}>
       <div className="flex items-start gap-3">
-        <span className={off ? 'opacity-50 grayscale' : ''}><Logo name={tenant.name} /></span>
+        <span className={off ? 'opacity-50 grayscale' : ''}><Logo tenant={tenant} /></span>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold text-slate-900 dark:text-white">{tenant.name}</p>
+          <p className="truncate font-semibold text-slate-900 dark:text-white"><Link to={`/tenants/${tenant.id}`} className="hover:text-teal-700 dark:hover:text-teal-400">{tenant.name}</Link></p>
           <p className="truncate text-xs text-slate-500"><Globe className="inline h-3 w-3" /> {hostOf(tenant.slug)}</p>
         </div>
         <span className="flex flex-col items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
@@ -154,8 +138,8 @@ function Rows({ tenants, manage, open }: Omit<Row, 'tenant'> & { tenants: Tenant
       columns={[
         { head: t('tenants.tenant'), cell: (x) => (
           <span className={`flex items-center gap-3 ${x.status === 'inactive' ? 'opacity-70' : ''}`}>
-            <Logo name={x.name} size="h-9 w-9 text-xs" />
-            <span className="min-w-0"><span className="block truncate font-medium text-slate-900 dark:text-white">{x.name}</span><span className="block text-xs text-slate-500">{hostOf(x.slug)}</span></span>
+            <Logo tenant={x} size="h-9 w-9 text-xs" />
+            <span className="min-w-0"><Link to={`/tenants/${x.id}`} className="block truncate font-medium text-slate-900 hover:text-teal-700 dark:text-white dark:hover:text-teal-400">{x.name}</Link><span className="block text-xs text-slate-500">{hostOf(x.slug)}</span></span>
           </span>
         ) },
         { head: t('tenants.category'), cell: (x) => <CategoryBadge tenant={x} /> },

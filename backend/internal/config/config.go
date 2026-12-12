@@ -24,6 +24,14 @@ type Config struct {
 	SMTPUser   string
 	SMTPPass   string
 	SMTPFrom   string
+
+	S3Bucket string
+	S3Region string
+	S3Key    string
+	S3Secret string // secret
+	// Local development only: the address the API uses, and the one browsers use. Empty: Amazon S3.
+	S3Endpoint       string
+	S3PublicEndpoint string
 }
 
 func (c Config) Local() bool { return c.Env == "local" }
@@ -43,6 +51,12 @@ func Load() Config {
 		SMTPUser:         get("SMTP_USER", ""),
 		SMTPPass:         get("SMTP_PASS", ""),
 		SMTPFrom:         get("SMTP_FROM", "HMS <no-reply@hms.localhost>"),
+		S3Bucket:         get("S3_BUCKET", ""),
+		S3Region:         get("S3_REGION", "ap-south-1"), // Mumbai
+		S3Key:            get("AWS_ACCESS_KEY_ID", ""),
+		S3Secret:         get("AWS_SECRET_ACCESS_KEY", ""),
+		S3Endpoint:       get("S3_ENDPOINT", ""),
+		S3PublicEndpoint: get("S3_PUBLIC_ENDPOINT", ""),
 	}
 	console := "https://admin." + c.BaseDomain
 	if c.Local() {

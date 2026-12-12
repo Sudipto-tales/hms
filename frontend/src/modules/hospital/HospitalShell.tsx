@@ -1,0 +1,95 @@
+import { ChevronDown, CircleX, HeartPulse, Hospital, LaptopMinimalCheck, LogOut } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { Navigate, Outlet, useLocation } from 'react-router'
+import { ApiError, isSessionOver } from '../../lib/api.ts'
+import { fmtDate } from '../../lib/date.ts'
+import { AppShell } from '../../ui/AppShell.tsx'
+import { Menu, MenuItem } from '../../ui/Menu.tsx'
+import { Failed, Loading } from '../../ui/states.tsx'
+import { initials, TONES } from '../../ui/styles.ts'
+import { toast } from '../../ui/toast.ts'
+import { hospital } from './api.ts'
+import { TermsPage } from './auth/TermsPage.tsx'
+import { MENU, visible } from './menu.ts'
+import { useHospital, useMe, useSession } from './session.ts'
+
+export function RequireSession() {
+  const { state, retry } = useSession()
+  const { pathname, search } = useLocation()
+  if (state.status === 'loading') return <Loading />
+  if (state.status === 'failed') return <Failed onRetry={retry} />
+  if (state.status === 'out') return <Navigate to="/login" replace state={{ from: pathname + search }} />
+  if (state.me.terms) return <TermsPage me={state.me} />
+  return <Shell />
+}
+
+function Shell() {
+  const { t } = useTranslation()
+  const me = useMe()
+  const { name, theme } = useHospital()
+  const { signIn, signOut } = useSession()
+  const role = t(me.user.admin ? 'hshell.admin' : 'hshell.staff')
+  const badge = `grid place-items-center rounded-lg font-bold ${TONES.amber}`
+
+  async function forget() {
+    try {
+      await hospital.post('/auth/device/forget')
+      signIn({ ...me, trustedUntil: null })
+      toast(t('hshell.forgotten'), t('hshell.forgottenText'))
+    } catch (e) {
+      if (!isSessionOver(e)) toast((e as ApiError).message, '', 'rose', CircleX)
+    }
+  }
+
+  const account = (
+    <Menu
+      label={t('shell.account')}
+      width="w-72"
+      className="mr-1 flex h-9 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white pl-1.5 pr-2 text-[13px] font-semibold text-slate-800 shadow-sm transition hover:border-teal-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+      trigger={(
+        <>
+          <span className={`${badge} h-6 w-6 text-[10px]`}>{initials(me.user.name)}</span>
+          <span>{me.user.name.split(' ')[0]}<span className="hidden sm:inline"> · {role}</span></span>
+          <ChevronDown className="h-4 w-4 text-slate-400" />
+        </>
+      )}
+    >
+      {(close) => (
+        <>
+          <div className="flex items-center gap-3 p-2.5">
+            <span className={`${badge} h-8 w-8 shrink-0 text-xs`}>{initials(me.user.name)}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-semibold text-slate-900 dark:text-white">{me.user.name} <span className="font-normal text-slate-400">· {role}</span></span>
+              <span className="block truncate text-[11px] text-slate-500">{me.user.email}</span>
+              {me.trustedUntil && <span className="block truncate text-[11px] text-slate-500">{t('hshell.trusted', { date: fmtDate(me.trustedUntil) })}</span>}
+            </span>
+          </div>
+          {me.trustedUntil && <MenuItem icon={LaptopMinimalCheck} onClick={() => { close(); void forget() }}>{t('hshell.forget')}</MenuItem>}
+          <MenuItem icon={LogOut} danger onClick={() => { close(); void signOut() }}>{t('shell.signOut')}</MenuItem>
+        </>
+      )}
+    </Menu>
+  )
+
+  const place = (
+    <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 p-2 dark:border-slate-700">
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900"><Hospital className="h-4 w-4" /></span>
+      <span className="sb-label min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-semibold text-slate-900 dark:text-white">{name}</span>
+        <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{window.location.hostname}</span>
+      </span>
+    </div>
+  )
+
+  return (
+    <AppShell
+      brand={{ icon: HeartPulse, name: theme?.displayName ?? t('brand.name'), sub: t('hlogin.sub'), logo: theme?.logoUrl }}
+      place={place}
+      nav={[{ group: t('hshell.overview'), items: visible(MENU, me).map((e) => ({ ...e, label: t(`hshell.${e.label}`) })) }]}
+      account={account}
+      tools={<button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800" aria-label={t('shell.signOut')} title={t('shell.signOut')} onClick={() => void signOut()}><LogOut className="h-5 w-5" /></button>}
+    >
+      <Outlet />
+    </AppShell>
+  )
+}

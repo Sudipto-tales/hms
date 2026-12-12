@@ -14,12 +14,15 @@ type Rule struct {
 	Public bool
 	Perm   string // empty on a non-public route: any signed-in user
 	Reauth bool   // password and code again in the last 5 minutes
+	// Hospital routes: works before the admin has accepted the terms.
+	BeforeTerms bool
 }
 
 func Public() Rule         { return Rule{Public: true} }
 func SignedIn() Rule       { return Rule{} }
 func Can(perm string) Rule { return Rule{Perm: perm} }
 func (r Rule) Again() Rule { r.Reauth = true; return r }
+func (r Rule) Early() Rule { r.BeforeTerms = true; return r }
 
 type Handler func(w http.ResponseWriter, r *http.Request) error
 

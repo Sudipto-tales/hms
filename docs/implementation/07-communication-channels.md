@@ -45,8 +45,22 @@ Design: [Doc 07](../07-communication-channels.md). The platform's own channel co
 4. Break the WhatsApp token: the channel turns `failing`, and the fallback sends by SMS or email.
 
 ## Done when
-- [ ] Secrets are never returned to the browser after saving, and never logged.
-- [ ] Adding a provider = a catalogue row + an adapter, with no UI change.
-- [ ] Each failing send retries 3 times with backoff, then uses the fallback.
+- [x] Secrets are never returned to the browser after saving, and never logged.
+- [x] Adding a provider = a catalogue row + an adapter, with no UI change.
+- [x] Each failing send retries 3 times with backoff, then uses the fallback.
 
 ## Notes / decisions
+Plan in auto mode (2026-12-12), built in this order; tick as done:
+- [x] Migration 000013_channels: `channel_providers` (global; seeded smtp, msg91, meta_whatsapp with credential_schema), `tenant_channels` (sealed secrets with `crypto.Box`, owner = channel id; non-secret fields in jsonb; masked last 4; status unverified|verified|failing; last_tested_at, last_error), `tenant_routing` (purpose → primary, fallback channel), `notification_templates` (tenant, key, channel, body, provider_ref, language), `notification_log` (partitioned by month on `at`, with a default partition; recipient masked; `data` erased once sent). All tenant tables RLS.
+- [x] `internal/notify`: `Send(ctx, tenant, Message{Purpose, To, Template, Data, Consent})` writes a queued log row and enqueues `notify:send` {tenant, log id}. Worker: routing → decrypt → adapter; Asynq MaxRetry 3 with backoff; on the last failure, the fallback channel; channel marked failing. Marketing refused without consent; marketing may not use the OTP sender.
+- [x] Adapters (`internal/notify/providers.go`, same package): smtp (refuses private/loopback hosts outside local), msg91 (`POST control.msg91.com/api/v5/flow`, header authkey), meta_whatsapp (`POST graph.facebook.com/v21.0/{phone_number_id}/messages`, Bearer). Base URLs settable for tests (httptest fakes).
+- [x] Console API: `GET /channel-providers`; `GET/POST /tenants/{id}/channels`, `PUT/DELETE /tenants/{id}/channels/{cid}` (blank secret = keep; Again), `POST …/{cid}/test`; `GET/PUT /tenants/{id}/routing`; `GET/POST/PUT/DELETE /tenants/{id}/templates`; `GET /tenants/{id}/messages`; `POST /tenants/{id}/messages/sample` (a purpose through the real path). Permission `channels:manage` (owner, support); viewers read.
+- [x] Hospital API (read-only): `GET /app/channels` (status + routing, no secrets).
+- [x] Console screen: hospital page tab "Channels" (cards per channel, dynamic form from schema, Send test, routing table, templates, recent messages). Not a wizard step: the wizard would have to hold secrets before the hospital exists.
+- [x] Tests per Doc 14 §2.1; secrets never in any response or log (test scans responses and captured log output).
+
+Built 2026-12-12. Read before sending anything to a hospital's patients or staff:
+- Call `notify.Service.Send(ctx, tenantID, notify.Message{Purpose, Template, Email, Phone, Data, Consent})`. It returns at once; `ErrNoRoute` means the hospital hasn't set a channel for that purpose.
+- A template is per hospital, by key and channel; `{{name}}` fills from Data. SMS and WhatsApp templates must be marked approved.
+- Hospital sign-in codes and invites still use the platform's own mailer (G8). Moving them to the hospital's channels is a later decision.
+- The hospital app's read-only Channels screen waits for Settings (12); its API (`GET /app/channels`) exists.

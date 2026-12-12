@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 
-	"hms/internal/access"
 	"hms/internal/httpx"
 	"hms/internal/tenant/tenantdb"
 )
@@ -31,10 +30,11 @@ type Tenant struct {
 	Name     string    `json:"name"`
 	Status   string    `json:"status"`
 	Category string    `json:"category"`
+	Theme    Theme     `json:"theme"` // only in a request's own hospital
 }
 
 func fromRow(r tenantdb.Tenant) Tenant {
-	return Tenant{r.ID, r.Slug, r.Name, r.Status, r.Category}
+	return Tenant{ID: r.ID, Slug: r.Slug, Name: r.Name, Status: r.Status, Category: r.Category}
 }
 
 type tenantKey struct{}
@@ -88,13 +88,8 @@ func open(t Tenant) error {
 	}
 }
 
-// Guard: hospital sign-in arrives in step 04a; until then only public routes open.
-func Guard(_ http.ResponseWriter, r *http.Request, rule access.Rule) (*http.Request, error) {
-	if rule.Public {
-		return r, nil
-	}
-	return r, &httpx.Error{Status: http.StatusUnauthorized, Code: "not_signed_in", Message: "Please sign in."}
-}
+// URL is the address of a hospital's pages.
+func (s *Service) URL(t Tenant) string { return s.scheme + t.Slug + s.domain }
 
 var slugPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
@@ -134,8 +129,13 @@ func (s *Service) bySlug(ctx context.Context, slug string) (Tenant, error) {
 	}
 	version, _ := v[1].(string)
 	var row tenantdb.Tenant
+	var theme Theme
 	err = s.db.AsPlatform(ctx, func(tx pgx.Tx) error {
-		row, err = tenantdb.New(tx).BySlug(ctx, slug)
+		q := tenantdb.New(tx)
+		if row, err = q.BySlug(ctx, slug); err != nil {
+			return err
+		}
+		theme, err = readTheme(ctx, q, row.ID)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -145,6 +145,7 @@ func (s *Service) bySlug(ctx context.Context, slug string) (Tenant, error) {
 		return Tenant{}, fmt.Errorf("find tenant: %w", err)
 	}
 	t = fromRow(row)
+	t.Theme = theme
 	return t, s.remember(ctx, t, version)
 }
 

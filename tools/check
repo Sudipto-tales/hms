@@ -7,11 +7,11 @@ cd "$(dirname "$0")/.." || exit 1
 
 test_db() { echo "postgres://$1:$1@localhost:$TEST_POSTGRES_PORT/hms_test?sslmode=disable"; }
 export TEST_DATABASE_URL="$(test_db hms_app)" TEST_ADMIN_DATABASE_URL="$(test_db hms_admin)" TEST_OWNER_DATABASE_URL="$(test_db hms)"
-export TEST_REDIS_ADDR="localhost:$TEST_REDIS_PORT"
+export TEST_REDIS_ADDR="localhost:$TEST_REDIS_PORT" TEST_S3_ENDPOINT="http://localhost:${TEST_S3_PORT:-9100}"
 
 # From an empty database every time; down must work too.
 migrations() {
-  docker compose up -d --wait postgres-test redis-test &&
+  docker compose up -d --wait postgres-test redis-test files-test &&
     docker compose exec -T postgres-test psql -q -U hms -d postgres -v ON_ERROR_STOP=1 \
       -c 'DROP DATABASE IF EXISTS hms_test WITH (FORCE)' -c 'CREATE DATABASE hms_test' &&
     docker compose run --rm migrate-test up &&

@@ -71,3 +71,21 @@ main .grid > * { min-width: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Sign-in pages */
+.fade-in { animation: fadeIn .35s ease; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.qr-scan { position: absolute; left: 6%; right: 6%; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, rgb(20 184 166), transparent); box-shadow: 0 0 12px rgb(20 184 166 / .8); animation: qrScan 2.4s ease-in-out infinite; }
+@keyframes qrScan { 0%, 100% { top: 8%; } 50% { top: 90%; } }
+.qr-corner { position: absolute; width: 22px; height: 22px; border-color: rgb(20 184 166); }
+.step-in { animation: stepIn .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes stepIn { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+.check-draw path { stroke-dasharray: 48; stroke-dashoffset: 48; animation: drawCheck .5s .15s ease forwards; }
+@keyframes drawCheck { to { stroke-dashoffset: 0; } }
+.ecg path { stroke-dasharray: 1400; stroke-dashoffset: 1400; animation: ecg 4s linear infinite; }
+@keyframes ecg { 60% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+
+/* Tabs of a hospital's page */
+.ptab { @apply whitespace-nowrap border-b-2 px-1 pb-3 text-sm font-semibold transition; }
+.ptab.active { @apply border-teal-600 text-teal-700 dark:text-teal-300; }
+.ptab:not(.active) { @apply border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white; }

@@ -30,6 +30,36 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 05 | The Owner and Developer have the kill switch. A Developer sees modules and hospital names, not prices | Doc 14 §2 | Low |
 | 05 | G12: branches and logins are refused at the limit. Storage is measured in 10a | Doc 11 proposal | Low |
 | 05 | A module serves at most 10 requests at a time; others wait 2 seconds | Doc 14 rule 7 | Low |
+| 04a | Codes go by email until SMS and WhatsApp exist (07) | Nothing else can send yet | Low |
+| 04a | The security question alone is enough as a second check, as in the demo. It is the weakest of the three | Follows the demo (G25) | Low |
+| 04a | The phone page shows the IP address, not a place name | A place needs an outside lookup service | Low |
+| 04a | "This wasn't me" ends that sign-in attempt and emails the hospital's admins | Doc 11 G7 | Low |
+| 04a | Sign-in is limited to 100 tries per 15 minutes per IP address and hospital; an account locks after 5 wrong tries | A whole hospital often shares one address | Low |
+| 04a | 30 min idle, 12 h at most, device trusted 30 days. Fixed until settings (12) | G7, G31 | Low |
+| 04a | Second-check attempts live in Redis, not in a `login_challenges` table | They last 15 minutes; a lost one only means signing in again | Low |
+| 04a | Each hospital has its own cookie names | Cookies on neighbouring subdomains can't mix | Low |
+| 04a | The first admin needs no plan; later ones count against the plan's login limit | A hospital must be able to start | Low |
+| 04a | Admins are invited from All Tenants → Hospital admins; the demo does it in the wizard (06). No "Forgot password" link until 09 | Wizard isn't built | Low |
+| 06 | Files on Amazon S3, Mumbai (`ap-south-1`), as asked. Locally RustFS stands in: MinIO's images can no longer be downloaded | User's choice; MinIO pulls are refused | Low |
+| 06 | Pictures are PNG or JPEG only (SVG can carry scripts); logo 1 MB, browser icon 256 KB, login background 2 MB, at most 4000 px a side; the server decodes each one fully | Safety | Low |
+| 06 | Pictures are private; pages get signed links valid 1 h, reused for 30 min so a page that refreshes every 10 s doesn't reload them | Doc 11 G15 | Low |
+| 06 | The wizard replaces quick-add and needs password + code (it chooses a plan and invites an admin). Category is Hospital only; the others are shown, not on sale | Clinic and shop come later | Low |
+| 06 | Provisioning seeds the first branch, 14 departments and the Hospital Admin role only. Other system roles wait for 04b; tax rules for 17a (G35) | Their tables don't exist yet | Low |
+| 06 | Trial (0/7/14/30 days) and billing cycle are stored; nothing acts on them until 08a. Time zone is fixed to India | G13 | Low |
+| 06 | The admin's phone is stored; the invite goes by email until 07 | Nothing else sends yet | Low |
+| 06 | The admin's contact, held for the run, is erased once it finishes | No personal data kept longer than needed | Low |
+| 06 | Hospital page has Overview, Users, Modules, Theme, Security, Activity, Notes. Setup (25/26), Billing (08), reset and persona (09), export and delete (G16) wait for their steps; Danger zone = deactivate | No dead buttons | Low |
+| 06 | Notes: Owner, Finance, Support may write (new permission `note:write`); every console role reads | Doc 10 roles | Low |
+| 06 | No self sign-up; only the platform adds hospitals (G13) | Doc 11 proposal | Low |
+| 07 | Channels are a tab of the hospital's page, not a wizard step | The wizard would have to hold secrets in the browser before the hospital exists | Low |
+| 07 | v1 providers: SMTP, MSG91, Meta WhatsApp. Each hospital uses its own accounts (BYO, Doc 07 §7); platform-shared senders and message credits wait (G29) | Doc 07 default | Low |
+| 07 | G26: the platform's Owner and Support edit channels (`channels:manage`); the Tenant Admin only sees their state (API now, screen with Settings in 12) | i07 says read-only in v1 | Low |
+| 07 | Saving keys asks for password + code; a blank key keeps the saved one | Secrets | Low |
+| 07 | 4 tries per channel (first + 3 retries), then the fallback gets 4. A missing or unapproved template skips the retries and goes to the fallback | Done when | Low |
+| 07 | A hospital's SMTP server may not be on a private or internal address (except locally) | Stops a hospital's settings from reaching our Redis or the cloud's metadata | Low |
+| 07 | The message log keeps a masked address; the full address and the details are erased once sent or given up | DPDP | Low |
+| 07 | Marketing needs `Consent: true`; nobody has it until patients (13). Marketing can't share the OTP sender | Doc 07 §1, §6 | Low |
+| 04b | Moved here from 04a: staff, the permission tables, roles, branch switcher, staff password reset | 04a is the Tenant Admin only | Low |
 | 04b | Nobody can assign a role holding permissions they lack. So in practice only the Admin assigns most roles | Approved fix against self-promotion | Low |
 
 ## Your manual tests, not done yet
@@ -42,7 +72,26 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 05 | 4. Turn Radiology on, reason "beta": it shows Extra and Billed. Turn Patients off: refused, says why |
 | 05 | 5. Plans & Modules → Laboratory → Pause → One hospital, Sun. Sun's modules page shows Lab "Paused"; resume it |
 | 05 | 6. Look: both pages at phone width and in dark mode |
-| 05 | 7. Menus and the 403 on a real hospital page: only after 04a, which adds hospital sign-in |
+| 04a | 1. http://admin.localhost:5173/tenants → The Sun Hospital → person icon → Invite admin, any email. The invite is in http://localhost:8025 |
+| 04a | 2. Open its link: set a password and security question, then sign in at http://thesun.localhost:5173 |
+| 04a | 3. "Verify it's you": under the QR code, click the local-only link; in the new tab type the emailed code (8025). The first tab signs itself in |
+| 04a | 4. Accept the terms. The dashboard opens, with no second check on the next sign-in |
+| 04a | 5. Name at the top → Forget this device → Sign out. Sign in by Try another way → question; then again by email code and captcha |
+| 04a | 6. Forget the device, sign in, and click "This wasn't me" on the phone page: the first tab stops, and an alert email arrives |
+| 06 | 1. http://admin.localhost:5173/tenants → Add tenant. Asks password + code. Type "Star Hospital": the address fills in as `star` and says it is free; try `sun` (taken) and `admin` (reserved) |
+| 06 | 2. City, state → Hospital Pro, yearly, 14-day trial → switch Radiology on → Theme: Ocean; try a very light Primary (blocked); upload a PNG logo and a JPEG background |
+| 06 | 3. Admin: your name, any mobile, any email → Review → Create tenant. The 5 setup steps tick off; then the page shows Overview |
+| 06 | 4. http://star.localhost:5173: logo, name, colours and the background on the sign-in page; the browser tab icon if you uploaded one. The invite is in http://localhost:8025 |
+| 06 | 5. Hospital page tabs: Users (counts only), Modules, Theme (change colour → the open Star sign-in page follows within 10 s), Activity, Notes |
+| 06 | 6. Security → Sign out all users: a signed-in Star admin is sent to sign-in |
+| 06 | 7. Look: wizard and hospital page at phone width and in dark mode. Compare: `make demo` → http://localhost:8090/platform.html, New Tenant and a tenant's page |
+| 07 | 1. http://admin.localhost:5173 → a hospital → Channels. Add an Email sender: SMTP, server `mailpit`, port 1025, any from address. Send test to any address: it arrives in http://localhost:8025 and shows Live |
+| 07 | 2. Configure it again: the password box says "Leave blank to keep"; save without typing one |
+| 07 | 3. New template: `appointment_booked`, Email, subject and text with `{{name}}`. Routing: Appointments → Email. Send a sample: it shows Sent under Recent messages, and arrives in Mailpit |
+| 07 | 4. Add a WhatsApp sender with a made-up token; Send test → Failing, with Meta's reason. Route Appointments → WhatsApp, fallback Email; add a WhatsApp template (approved); send a sample: after the retries (a few minutes) it goes by email |
+| 07 | 5. Try to remove the routed WhatsApp sender: refused, with the reason. Look at phone width and dark mode |
+| 07 | 6. When you have them: real MSG91 (DLT sender and flow ID) and Meta test-number details; Send test on each |
+| 04a | 7. Look: sign-in at phone width and in dark mode. Compare: `make demo` → http://localhost:8090/index.html |
 
 ## Gaps to fix later
 | Found in | Gap | Proposed fix | Fix by |
@@ -50,4 +99,13 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 02a | Behind a proxy everyone shares one IP address, so they share the limit of 10 sign-ins per 15 minutes | Read the real address from Caddy only | 18 |
 | 03 | Live, `hms_app` and `hms_admin` need secret passwords (locally: `tools/local-roles.sql`), and the migration needs a database superuser to create them | Set both in the deploy steps | 18 |
 | 03 | "Notify Tenant Admin" on switching a hospital off isn't built | Add the checkbox once admins and channels exist | 07 |
-| 05 | A hospital's menu hiding what is off can't be shown yet: there is no hospital sign-in or menu | `auth/me` sends the modules | 04a |
+| 04a | The terms are a draft I wrote | A lawyer supplies the text (G20); a new version asks every admin again | 18 |
+| 04a | A real phone can't open the QR link locally: it can't reach `*.localhost`. There is a local-only link instead | Test with a phone on staging | 18 |
+| 06 | No real S3 bucket yet | Before staging: create bucket `hms-files` (any name) in `ap-south-1`, Block Public Access on, default encryption on; an IAM user allowed only `s3:GetObject/PutObject/DeleteObject` on it; put S3_BUCKET, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY in the server's env | 18 |
+| 06 | Backups are not on S3 yet | A second bucket with versioning, in 18's backup step | 18 |
+| 06 | Storage used isn't measured | 10a | 10a |
+| 06 | Patient count isn't on the hospital page | Comes with patients | 13 |
+| 07 | MSG91 and Meta are tested against fakes only | Send test with real accounts (manual test 6) | 18 |
+| 07 | Hospital codes and invites still go by the platform's email | Route them through the hospital's OTP channel once SMS is live, if wanted | 12 |
+| 07 | Flaky, about 1 run in 6: `console.test.tsx` › "signed in elsewhere: the old tab says why" (from 02b/04a; the focus listener in `lib/SessionProvider.tsx`). Not changed by 06/07 | Find the race (the focus event may come before the listener is attached) and fix the code or test; never by dropping the check | 08a |
+| 04a | No module has a hospital page yet, so a menu entry disappearing is only proven by a test | Seen for real with the first module's page | 12 |

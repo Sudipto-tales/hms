@@ -183,10 +183,10 @@ Note: the dev machine has 5.6 GB RAM; Postgres + Redis + API in Docker use ~1.5 
 - [ ] `docker run --rm hello-world` works without sudo.
 - [ ] VPS: Docker, UFW (22/80/443), fail2ban, swap set up; SSH by key only.
 - [ ] Wildcard DNS `*.hms.com` (or the real domain) points to the VPS.
-- [ ] Object storage bucket chosen for files and backups.
+- [x] Object storage chosen: Amazon S3, Mumbai (2026-12-12). Bucket created by the user before 18.
 
 ## Notes / decisions
 
 - 2026-12-08: Hospitals only; target 20 hospitals. Docker + Compose confirmed.
 - 2026-12-08: KVM 2 accepted for launch. Files and backups go off-box. Upgrade triggers in §2.
-- Open: the real domain name; which object storage provider.
+- Open: the real domain name; ~~which object storage provider~~ (Amazon S3, Mumbai).

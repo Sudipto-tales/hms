@@ -5,18 +5,26 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"hms/internal/access"
+	"hms/internal/hospitalauth"
 	"hms/internal/httpapi"
+	"hms/internal/mailer"
 	"hms/internal/modules"
+	"hms/internal/notify"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
+	"hms/internal/provision"
+	"hms/internal/session"
 	"hms/internal/tenant"
 	"hms/internal/testenv"
 )
@@ -25,12 +33,24 @@ const Console = "http://admin.localhost:5173"
 
 type Body = map[string]any
 
+// Upload is a body that goes as a file.
+type Upload []byte
+
 type Server struct {
 	T      *testing.T
 	Deps   *platform.Deps
 	Auth   *platformauth.Service
-	Routes []access.Route
-	mux    http.Handler
+	People *hospitalauth.Service
+	Mail   *Outbox // what hospitals were sent
+	Ahead  time.Duration
+	Makes  *provision.Service
+	Queued []uuid.UUID // hospitals waiting for the worker
+	Notify *notify.Service
+	Sends  []notify.Job // messages waiting for the worker
+	// Set, it can't be handed anything.
+	QueueDown bool
+	Routes    []access.Route
+	mux       http.Handler
 }
 
 func New(t *testing.T) *Server {
@@ -40,23 +60,102 @@ func New(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tenants, err := tenant.Open(cfg, deps)
+	tenants, err := tenant.Open(cfg, deps, testenv.Files(t, cfg, deps))
 	if err != nil {
 		t.Fatal(err)
 	}
-	mux, routes := httpapi.NewRouter(cfg, deps, auth, tenants, modules.Open(deps, tenants))
-	return &Server{t, deps, auth, routes, mux}
+	s := &Server{T: t, Deps: deps, Auth: auth, Mail: &Outbox{}}
+	mods := modules.Open(deps, tenants)
+	s.People = &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: s.Mail, Tenants: tenants, Modules: mods, Secure: true,
+		Now: func() time.Time { return time.Now().Add(s.Ahead) }}
+	s.Makes = &provision.Service{DB: deps.Data, Redis: deps.Redis, Tenants: tenants, Modules: mods, People: s.People,
+		Enqueue: func(_ context.Context, id uuid.UUID) error {
+			if s.QueueDown {
+				return errors.New("queue down")
+			}
+			s.Queued = append(s.Queued, id)
+			return nil
+		}}
+	s.Notify, err = notify.Open(deps.Data, cfg.MasterKeys, &notify.Providers{HTTP: &http.Client{Timeout: 5 * time.Second}, AllowPrivate: true},
+		func(_ context.Context, j notify.Job) error {
+			if s.QueueDown {
+				return errors.New("queue down")
+			}
+			s.Sends = append(s.Sends, j)
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify)
+	return s
 }
 
-// Browser is one browser on one page's address.
+// AddHospital makes a hospital that is ready to use, without the wizard.
+func (s *Server) AddHospital(slug, name string) (id string) {
+	s.T.Helper()
+	if err := s.Deps.DB.QueryRow(context.Background(), "INSERT INTO tenants (slug, name) VALUES ($1, $2) RETURNING id::text", slug, name).Scan(&id); err != nil {
+		s.T.Fatal(err)
+	}
+	return id
+}
+
+func (b *Browser) AddHospital(slug, name string) string { return b.s.AddHospital(slug, name) }
+
+// Wizard is a complete answer to the new-hospital wizard, on Hospital Pro.
+func (s *Server) Wizard(slug string) Body {
+	s.T.Helper()
+	var plan string
+	if err := s.Deps.DB.QueryRow(context.Background(), "SELECT id::text FROM plans WHERE name = 'Hospital Pro'").Scan(&plan); err != nil {
+		s.T.Fatal(err)
+	}
+	return Body{"name": "Star Hospital", "slug": slug, "city": "Kolkata", "state": "West Bengal", "gstin": "19ABCDE1234F1Z5", "address": "1 Park Street",
+		"planId": plan, "cycle": "yearly", "trialDays": 14, "modules": Body{}, "displayName": "Star", "primary": "#0369a1", "accent": "#06b6d4",
+		"adminName": "Anita Sen", "adminEmail": slug + "@star.com", "adminPhone": "98300 12345"}
+}
+
+// Outbox keeps emails instead of sending them.
+type Outbox struct {
+	mu   sync.Mutex
+	all  []mailer.Message
+	Down bool
+}
+
+func (o *Outbox) Send(_ context.Context, m mailer.Message) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.Down {
+		return errors.New("mail server down")
+	}
+	o.all = append(o.all, m)
+	return nil
+}
+
+// To gives the emails sent to an address, oldest first.
+func (o *Outbox) To(address string) (out []mailer.Message) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, m := range o.all {
+		if m.To == address {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// Browser is one browser on one page's address. It keeps the cookies it is given.
 type Browser struct {
 	s      *Server
 	Origin string
+	Agent  string
 	Cookie *http.Cookie
+	Jar    map[string]*http.Cookie
 	UserID uuid.UUID
 }
 
-func (s *Server) From(origin string) *Browser   { return &Browser{s: s, Origin: origin} }
+func (s *Server) From(origin string) *Browser {
+	return &Browser{s: s, Origin: origin, Jar: map[string]*http.Cookie{}}
+}
 func (s *Server) Hospital(slug string) *Browser { return s.From("http://" + slug + ".localhost:5173") }
 
 // As signs in a new team member who just confirmed their password. Signing in itself is tested in platformauth.
@@ -91,6 +190,36 @@ func (b *Browser) Stale() *Browser {
 	return &Browser{s: b.s, Origin: b.Origin, UserID: b.UserID, Cookie: &http.Cookie{Name: "hms_ps", Value: token}}
 }
 
+// Admin signs in a new admin of a hospital who has accepted the terms. Signing in itself is tested in hospitalauth.
+func (s *Server) Admin(slug string) *Browser {
+	s.T.Helper()
+	ctx := context.Background()
+	b := s.Hospital(slug)
+	b.UserID = uuid.New()
+	var id uuid.UUID
+	if err := s.Deps.DB.QueryRow(ctx, "SELECT id FROM tenants WHERE slug = $1", slug).Scan(&id); err != nil {
+		s.T.Fatal(err)
+	}
+	for _, sql := range []string{
+		"INSERT INTO users (tenant_id, id, name, email, status, password_hash) VALUES ($1, $2::uuid, 'Test Admin', $2::uuid::text || '@sun.com', 'active', 'none')",
+		"INSERT INTO roles (tenant_id, name, system_key) SELECT $1, 'Hospital Admin', 'admin' WHERE $2::uuid IS NOT NULL ON CONFLICT DO NOTHING",
+		"INSERT INTO user_roles (tenant_id, user_id, role_id) SELECT $1, $2, id FROM roles WHERE tenant_id = $1 AND system_key = 'admin'",
+		"INSERT INTO terms_acceptances (tenant_id, user_id, version, ip, at) VALUES ($1, $2, '" + hospitalauth.TermsVersion + "', '', now())",
+	} {
+		if _, err := s.Deps.DB.Exec(ctx, sql, id, b.UserID); err != nil {
+			s.T.Fatal(err)
+		}
+	}
+	sessions := &session.Store{Redis: s.Deps.Redis, Realm: tenant.SessionRealm(id), Idle: hospitalauth.IdleTimeout,
+		Absolute: hospitalauth.AbsoluteTimeout, Now: s.People.Now}
+	token, _, err := sessions.Create(ctx, b.UserID)
+	if err != nil {
+		s.T.Fatal(err)
+	}
+	b.Cookie = &http.Cookie{Name: "hms_ts_" + strings.ReplaceAll(id.String(), "-", ""), Value: token}
+	return b
+}
+
 type Reply struct {
 	Code int
 	Head http.Header
@@ -105,21 +234,41 @@ func (b *Browser) Do(method, path string, body any) Reply {
 	var buf bytes.Buffer
 	if raw, ok := body.(string); ok {
 		buf.WriteString(raw)
-	} else if body != nil {
+	} else if _, img := body.(Upload); !img && body != nil {
 		if err := json.NewEncoder(&buf).Encode(body); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r := httptest.NewRequest(method, path, &buf)
 	r.Header.Set("Content-Type", "application/json")
+	if img, ok := body.(Upload); ok {
+		buf.Write(img)
+		r = httptest.NewRequest(method, path, &buf)
+		r.Header.Set("Content-Type", "image/png")
+	}
 	if b.Origin != "" {
 		r.Header.Set("Origin", b.Origin)
 	}
 	if b.Cookie != nil {
 		r.AddCookie(b.Cookie)
 	}
+	for _, c := range b.Jar {
+		r.AddCookie(c)
+	}
+	if b.Agent != "" {
+		r.Header.Set("User-Agent", b.Agent)
+	}
 	w := httptest.NewRecorder()
 	b.s.mux.ServeHTTP(w, r)
+	if b.Jar != nil {
+		for _, c := range w.Result().Cookies() {
+			if c.MaxAge < 0 {
+				delete(b.Jar, c.Name)
+			} else {
+				b.Jar[c.Name] = c
+			}
+		}
+	}
 	out := Reply{Code: w.Code, Head: w.Header(), Raw: w.Body.String()}
 	if strings.HasPrefix(out.Raw, "{") {
 		if err := json.Unmarshal(w.Body.Bytes(), &out.Body); err != nil {

@@ -24,6 +24,8 @@ type Mailer interface {
 
 type SMTP struct {
 	Addr, User, Pass, From string
+	// ServerName is the name for TLS when Addr is an IP address already looked up.
+	ServerName string
 	// RequireTLS refuses to send over an unencrypted connection. Off only for the local Mailpit.
 	RequireTLS bool
 }
@@ -43,6 +45,9 @@ func (s SMTP) Send(ctx context.Context, m Message) (err error) {
 	host, _, err := net.SplitHostPort(s.Addr)
 	if err != nil {
 		return err
+	}
+	if s.ServerName != "" {
+		host = s.ServerName
 	}
 	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", s.Addr)
 	if err != nil {

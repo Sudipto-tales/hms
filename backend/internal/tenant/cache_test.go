@@ -14,11 +14,11 @@ import (
 func TestOldReadCantUndoAChange(t *testing.T) {
 	ctx := context.Background()
 	cfg, deps := testenv.Open(t)
-	s, err := Open(cfg, deps)
+	s, err := Open(cfg, deps, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := Tenant{uuid.New(), "t" + uuid.NewString()[:8], "Old", "setup", "hospital"}
+	h := Tenant{ID: uuid.New(), Slug: "t" + uuid.NewString()[:8], Name: "Old", Status: "setup", Category: "hospital"}
 	key, changes := cacheKeys(h.Slug)
 	cached := func() bool {
 		n, err := deps.Redis.Exists(ctx, key).Result()
@@ -50,7 +50,7 @@ func TestOpenNeedsTheConsoleAddress(t *testing.T) {
 	cfg, deps := testenv.Open(t)
 	for _, url := range []string{"", "hms.com", "https://hms.com", "admin.hms.com"} {
 		cfg.ConsoleURL = url
-		if _, err := Open(cfg, deps); err == nil {
+		if _, err := Open(cfg, deps, nil); err == nil {
 			t.Errorf("%q accepted", url)
 		}
 	}

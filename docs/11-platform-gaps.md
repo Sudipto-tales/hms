@@ -237,7 +237,7 @@ On suspension, should open tabs drop at once (SSE) or on their next request?
 | # | Gap | Proposal | Blocks |
 |---|---|---|---|
 | G25 | Tenant Admin second check (trusted device, QR to phone) not in the docs | Follow the demo (merged into G7) | 04 |
-| G26 | Who edits communication channels: the demo says Tenant Admin, Doc 07 says Platform Admin | Both, with `channels:manage`, audited | 07 |
+| G26 | Who edits communication channels: the demo says Tenant Admin, Doc 07 says Platform Admin | Both, with `channels:manage`, audited. **Done in 07:** platform edits; Tenant Admin reads (v1) | 07 |
 | G27 | Patient payment gateways, payment links, counter QR, payment sheet: not designed | New part of step 17 | 17 |
 | G28 | Auto-renew by card / e-mandate and proration in the demo | Later, with the platform gateway | 08 |
 | G29 | Message credits | Later, only with platform-shared channels | — |
@@ -255,8 +255,8 @@ Medical Shop categories.
 
 ## Checklist
 
-- [ ] G1 · [x] G2 · [ ] G3 · [x] G4 · [ ] G5 · [x] G6 · [ ] G7 · [ ] G8
-- [ ] G9 · [ ] G10 · [ ] G11 · [x] G12 · [ ] G13 · [ ] G14 · [ ] G15 · [ ] G16
-- [ ] G17 · [x] G18 · [ ] G19 · [ ] G20 · [ ] G21 · [ ] G22 · [ ] G23 · [ ] G24
-- [ ] G25 · [ ] G26 · [ ] G27 · [ ] G28 · [ ] G29 · [ ] G30 · [ ] G31 · [ ] G32
+- [ ] G1 · [x] G2 · [ ] G3 · [x] G4 · [ ] G5 · [x] G6 · [x] G7 · [ ] G8
+- [ ] G9 · [ ] G10 · [ ] G11 · [x] G12 · [x] G13 · [ ] G14 · [x] G15 · [ ] G16
+- [ ] G17 · [x] G18 · [ ] G19 · [x] G20 · [ ] G21 · [ ] G22 · [ ] G23 · [ ] G24
+- [x] G25 · [ ] G26 · [ ] G27 · [ ] G28 · [ ] G29 · [ ] G30 · [x] G31 · [ ] G32
 - [ ] G33 · [ ] G34 · [ ] G35

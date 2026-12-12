@@ -63,8 +63,13 @@ Upload through the API → check type by content and size → store in S3 (MinIO
 4. Open Hospital details: modules, theme, user counts, activity.
 
 ## Done when
-- [ ] Provisioning can be re-run safely and the "fail in the middle" test passes.
-- [ ] The wizard rejects reserved or taken slugs and colours that fail the contrast check.
-- [ ] Hospital details shows no patient data, only counts.
+- [x] Provisioning can be re-run safely and the "fail in the middle" test passes.
+- [x] The wizard rejects reserved or taken slugs and colours that fail the contrast check.
+- [x] Hospital details shows no patient data, only counts.
 
 ## Notes / decisions
+Built 2026-12-12. Read before storing any file:
+- Files: `internal/files` (`Put`, `Record`, `Link`, `Remove`, `Image`). Keys are `tenant/<id>/…`; every file has a row in `files` (tenant table, RLS). Never make a bucket public; give pages `Link` (signed, 1 h).
+- Live: Amazon S3 `ap-south-1`. `S3_ENDPOINT` is refused outside local; locally RustFS at :9000 (tests :9100), region also `ap-south-1`.
+- Provisioning: `internal/provision`, Asynq task `tenant:provision`. Steps departments → plan → theme → admin → open; each is safe to repeat and noted in `provisioning_runs.done`. Add a step at the end, never in the middle.
+- Hospital app theme: `/app/tenant` returns `theme` or null; `lib/theme.ts` sets the `--brand-*` colours, so `teal-*` classes follow the hospital's colour.

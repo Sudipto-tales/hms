@@ -78,7 +78,16 @@ Permissions for a user + branch are cached in Redis and cleared when roles chang
 - [ ] Every role × every route is tested: allowed roles succeed, all others get 403.
 - [ ] The form and CRUD standard (Doc 14 §2.1) passes for staff, roles, branches and departments.
 - [ ] Tenant Admin second check works with all four methods and is skipped on a trusted device for 30 days; staff follow the tenant setting.
-- [ ] "This wasn't me" blocks the attempt and alerts the Tenant Admin.
+- [x] "This wasn't me" blocks the attempt and alerts the Tenant Admin.
 - [ ] Every staff and role change is written to `tenant_audit_log`.
 
 ## Notes / decisions
+
+**04a is built (Tenant Admin only); 04b adds the rest.** The second-check item stays open: email and QR work, SMS and WhatsApp come in 07. For later steps:
+- **Routes:** `hospitalauth.Guard` protects every `/api/v1/app` route; a route not listed there fails `TestEveryRouteIsGuarded`. `.Early()` on an access rule lets it work before the terms are accepted.
+- **Tests:** `apitest.Server.Admin(slug)` gives a signed-in hospital admin; `Server.Ahead` moves the clock; `Server.Mail` holds sent email.
+- **Audit:** `audit.Tenant(ctx, tx, tenantID, event)`, in the same transaction as the change.
+- **Cookies:** `hms_ts_<tenant id>` (session), `hms_td_<tenant id>` (trusted device), path `/api/v1/app`.
+- **Frontend:** add pages to `MENU` in `modules/hospital/menu.ts`, with the module they belong to. `useMe`, `useHospital` are in `modules/hospital/session.ts`. Calls that need no sign-in use `doorApi`, or they would count as activity and hide the idle sign-out.
+- **Session code** is shared by both apps: `lib/session.ts`, `lib/SessionProvider.tsx`.
+

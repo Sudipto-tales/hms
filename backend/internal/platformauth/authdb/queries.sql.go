@@ -213,6 +213,35 @@ func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (PlatformUser, err
 	return i, err
 }
 
+const names = `-- name: Names :many
+SELECT id, name FROM platform_users WHERE id = ANY($1::uuid[])
+`
+
+type NamesRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+func (q *Queries) Names(ctx context.Context, ids []uuid.UUID) ([]NamesRow, error) {
+	rows, err := q.db.Query(ctx, names, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NamesRow
+	for rows.Next() {
+		var i NamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const openInvite = `-- name: OpenInvite :one
 SELECT id, user_id FROM platform_invites
 WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > $2::timestamptz

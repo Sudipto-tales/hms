@@ -22,11 +22,14 @@ import (
 	"hms/internal/access"
 	"hms/internal/audit"
 	"hms/internal/crypto"
+	"hms/internal/hospitalauth"
 	"hms/internal/httpapi"
 	"hms/internal/mailer"
 	"hms/internal/modules"
+	"hms/internal/notify"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
+	"hms/internal/provision"
 	"hms/internal/tenant"
 	"hms/internal/testenv"
 )
@@ -85,11 +88,13 @@ func newServer(t *testing.T) *server {
 	}
 	s := &server{t: t, deps: deps, mail: &outbox{}, now: time.Now()}
 	s.auth = platformauth.New(deps.DB, deps.Redis, box, s.mail, cfg.ConsoleURL, true, func() time.Time { return s.now })
-	tenants, err := tenant.Open(cfg, deps)
+	tenants, err := tenant.Open(cfg, deps, testenv.Files(t, cfg, deps))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.mux, s.routes = httpapi.NewRouter(cfg, deps, s.auth, tenants, modules.Open(deps, tenants))
+	mods := modules.Open(deps, tenants)
+	people := &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: s.mail, Tenants: tenants, Modules: mods, Now: time.Now}
+	s.mux, s.routes = httpapi.NewRouter(cfg, deps, s.auth, tenants, mods, people, &provision.Service{}, &notify.Service{})
 	return s
 }
 

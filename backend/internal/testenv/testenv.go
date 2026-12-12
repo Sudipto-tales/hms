@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"hms/internal/config"
+	"hms/internal/files"
 	"hms/internal/platform"
 )
 
@@ -20,6 +21,7 @@ func Open(t *testing.T) (config.Config, *platform.Deps) {
 	app, admin, redis := need(t, "TEST_DATABASE_URL"), need(t, "TEST_ADMIN_DATABASE_URL"), need(t, "TEST_REDIS_ADDR")
 	cfg := config.Config{Env: "local", Version: "test", DatabaseURL: app, AdminDatabaseURL: admin, RedisAddr: redis, BaseDomain: "localhost",
 		ConsoleURL: "http://admin.localhost:5173", SMTPFrom: "HMS <no-reply@hms.localhost>",
+		S3Bucket: "hms-test", S3Region: "ap-south-1", S3Key: "hmslocal", S3Secret: "hmslocalsecret", S3Endpoint: need(t, "TEST_S3_ENDPOINT"),
 		MasterKeys: "test:" + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("t"), 32))}
 	deps, err := platform.Open(context.Background(), cfg)
 	if err != nil {
@@ -35,6 +37,19 @@ func Open(t *testing.T) (config.Config, *platform.Deps) {
 		t.Fatalf("refusing to run tests on database %q", name)
 	}
 	return cfg, deps
+}
+
+// Files opens the test file storage.
+func Files(t *testing.T, cfg config.Config, deps *platform.Deps) *files.Store {
+	t.Helper()
+	s, err := files.Open(cfg, deps.Redis)
+	if err == nil {
+		err = s.MakeBucket(context.Background())
+	}
+	if err != nil {
+		t.Fatalf("file storage: %v", err)
+	}
+	return s
 }
 
 // Owner signs in as the tables' owner, for setup the app itself isn't allowed to do.

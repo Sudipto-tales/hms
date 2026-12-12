@@ -11,11 +11,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/hibiken/asynq"
+
 	"hms/internal/config"
+	"hms/internal/files"
+	"hms/internal/hospitalauth"
 	"hms/internal/httpapi"
 	"hms/internal/modules"
+	"hms/internal/notify"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
+	"hms/internal/provision"
 	"hms/internal/tenant"
 )
 
@@ -36,12 +42,31 @@ func main() {
 		slog.Error("startup", "err", err)
 		os.Exit(1)
 	}
-	tenants, err := tenant.Open(cfg, deps)
+	store, err := files.Open(cfg, deps.Redis)
 	if err != nil {
 		slog.Error("startup", "err", err)
 		os.Exit(1)
 	}
-	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, modules.Open(deps, tenants))
+	if cfg.Local() {
+		if err := store.MakeBucket(ctx); err != nil {
+			slog.Warn("file storage isn't ready: pictures can't be uploaded", "err", err)
+		}
+	}
+	tenants, err := tenant.Open(cfg, deps, store)
+	if err != nil {
+		slog.Error("startup", "err", err)
+		os.Exit(1)
+	}
+	mods := modules.Open(deps, tenants)
+	people := &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: auth.Mail, Tenants: tenants, Modules: mods, Secure: !cfg.Local(), Now: time.Now}
+	makes := &provision.Service{DB: deps.Data, Redis: deps.Redis, Tenants: tenants, Modules: mods, People: people,
+		Enqueue: provision.Queue(asynq.NewClientFromRedisClient(deps.Redis))}
+	channels, err := notify.Open(deps.Data, cfg.MasterKeys, notify.LiveProviders(cfg.Local()), notify.Queue(asynq.NewClientFromRedisClient(deps.Redis)))
+	if err != nil {
+		slog.Error("startup", "err", err)
+		os.Exit(1)
+	}
+	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels)
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		slog.Info("api listening", "addr", cfg.HTTPAddr, "env", cfg.Env)

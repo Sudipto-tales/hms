@@ -46,6 +46,7 @@ Databases bind to `127.0.0.1` only.
 | pgweb (DB browser) | `sosedoff/pgweb` | **8081** | http://localhost:8081 |
 | asynqmon (job dashboard) | `hibiken/asynqmon` | **8082** | http://localhost:8082 |
 | mailpit (catches all email) | `axllent/mailpit` | **8025** UI, 1025 SMTP | http://localhost:8025 |
+| files (S3 stand-in; live: Amazon S3 Mumbai) | `rustfs/rustfs:1.0.7` (MinIO images can no longer be pulled) | **9000** S3 API; tests 9100 | — |
 
 Tenant subdomains in development use `*.localhost`: browsers send `sun.localhost` to 127.0.0.1
 without any hosts-file change, so `sun.localhost:5173` and `platform.localhost:5173` work out of the box.

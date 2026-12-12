@@ -36,6 +36,11 @@ func From(ctx context.Context) Principal {
 	return p
 }
 
+// Acting lets a background job work for the team member who asked for it.
+func Acting(ctx context.Context, id uuid.UUID, name string) context.Context {
+	return context.WithValue(ctx, principalKey{}, Principal{User: authdb.PlatformUser{ID: id, Name: name}})
+}
+
 // Realm lets in only the console's own pages (Doc 10 §2.1, §2.3).
 func (s *Service) Realm(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -115,6 +120,7 @@ func (s *Service) Routes(r *access.Router) {
 	r.Handle(post, "/mfa/setup", access.Public(), s.handleSetup)
 	r.Handle(post, "/mfa/confirm", access.Public(), s.handleConfirm)
 	r.Handle(get, "/auth/me", access.SignedIn(), s.handleMe)
+	r.Handle(get, "/tenants/{id}/activity", access.Can(PermView), s.handleActivity)
 	r.Handle(post, "/auth/logout", access.SignedIn(), s.handleLogout)
 	r.Handle(post, "/auth/reauth", access.SignedIn(), s.handleReauth)
 	r.Handle(get, "/team", access.Can(PermTeam), s.handleTeam)

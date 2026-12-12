@@ -63,6 +63,40 @@ func (f Fields) Email(field string, s *string) {
 	}
 }
 
+var (
+	phone      = regexp.MustCompile(`^(\+?91|0)?([6-9][0-9]{9})$`)
+	phoneExtra = strings.NewReplacer(" ", "", "-", "")
+)
+
+// Phone is an Indian mobile number, kept as +919830012345.
+func (f Fields) Phone(field string, s *string) {
+	if f.Text(field, s, 20); f[field] != "" {
+		return
+	}
+	m := phone.FindStringSubmatch(phoneExtra.Replace(*s))
+	if m == nil {
+		f.Add(field, "Enter a 10-digit mobile number.")
+		return
+	}
+	*s = "+91" + m[2]
+}
+
+var gstin = regexp.MustCompile(`^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$`)
+
+// GSTIN may be empty.
+func (f Fields) GSTIN(field string, s *string) {
+	*s = strings.ToUpper(strings.TrimSpace(*s))
+	if *s != "" && !gstin.MatchString(*s) {
+		f.Add(field, "Enter a valid 15-character GSTIN, or leave this blank.")
+	}
+}
+
+// States of India, and union territories.
+var States = []string{"Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh", "Chhattisgarh",
+	"Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand",
+	"Karnataka", "Kerala", "Ladakh", "Lakshadweep", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha",
+	"Puducherry", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal"}
+
 func (f Fields) OneOf(field string, s *string, allowed ...string) {
 	f.Text(field, s, 100)
 	if !slices.Contains(allowed, *s) {

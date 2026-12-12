@@ -320,6 +320,9 @@ type tenantPlanItem struct {
 	PriceMonth *int64    `json:"priceMonth"`
 	PriceYear  *int64    `json:"priceYear"`
 	Limits     Limits    `json:"limits"`
+	// What the wizard agreed: null for a plan chosen without it.
+	Cycle       *string    `json:"cycle"`
+	TrialEndsAt *time.Time `json:"trialEndsAt"`
 }
 
 type overrideItem struct {
@@ -351,7 +354,7 @@ func (s *Service) handleTenant(w http.ResponseWriter, r *http.Request) error {
 		row, err := q.TenantPlan(ctx, t.ID)
 		if err == nil {
 			v := row.PlanVersion
-			plan = &tenantPlanItem{row.Plan.ID, row.Plan.Name, v.Version, row.Latest, v.PriceMonthPaise, v.PriceYearPaise, limitsOf(v)}
+			plan = &tenantPlanItem{row.Plan.ID, row.Plan.Name, v.Version, row.Latest, v.PriceMonthPaise, v.PriceYearPaise, limitsOf(v), row.Cycle, row.TrialEndsAt}
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}

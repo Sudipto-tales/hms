@@ -49,3 +49,47 @@ sql:
         emit_pointers_for_null_types: true
         omit_unused_structs: true
         overrides: *overrides
+  - engine: postgresql
+    schema: migrations
+    queries: internal/hospitalauth/queries.sql
+    gen:
+      go:
+        package: hospitaldb
+        out: internal/hospitalauth/hospitaldb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides
+  - engine: postgresql
+    schema: migrations
+    queries: internal/files/queries.sql
+    gen:
+      go:
+        package: filesdb
+        out: internal/files/filesdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides
+  - engine: postgresql
+    schema: migrations
+    queries: internal/provision/queries.sql
+    gen:
+      go:
+        package: provisiondb
+        out: internal/provision/provisiondb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides
+  - engine: postgresql
+    schema: migrations
+    queries: internal/notify/queries.sql
+    gen:
+      go:
+        package: notifydb
+        out: internal/notify/notifydb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides

@@ -42,37 +42,11 @@ func (s SMTP) Send(ctx context.Context, m Message) (err error) {
 	if err != nil {
 		return err
 	}
-	host, _, err := net.SplitHostPort(s.Addr)
-	if err != nil {
-		return err
-	}
-	if s.ServerName != "" {
-		host = s.ServerName
-	}
-	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", s.Addr)
+	c, conn, err := s.connect(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
-		return err
-	}
-	c, err := smtp.NewClient(conn, host)
-	if err != nil {
-		return err
-	}
-	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
-			return err
-		}
-	} else if s.RequireTLS {
-		return errors.New("the mail server doesn't offer encryption")
-	}
-	if s.User != "" {
-		if err := c.Auth(smtp.PlainAuth("", s.User, s.Pass, host)); err != nil {
-			return err
-		}
-	}
 	if err := c.Mail(from.Address); err != nil {
 		return err
 	}
@@ -105,4 +79,50 @@ func encode(from *mail.Address, m Message) []byte {
 	}
 	b.WriteString(body + "\r\n")
 	return b.Bytes()
+}
+
+// connect dials, encrypts and signs in: everything before the first message.
+func (s SMTP) connect(ctx context.Context) (*smtp.Client, net.Conn, error) {
+	host, _, err := net.SplitHostPort(s.Addr)
+	if err != nil {
+		return nil, nil, err
+	}
+	if s.ServerName != "" {
+		host = s.ServerName
+	}
+	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", s.Addr)
+	if err != nil {
+		return nil, nil, err
+	}
+	fail := func(err error) (*smtp.Client, net.Conn, error) { _ = conn.Close(); return nil, nil, err }
+	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
+		return fail(err)
+	}
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		return fail(err)
+	}
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+			return fail(err)
+		}
+	} else if s.RequireTLS {
+		return fail(errors.New("the mail server doesn't offer encryption"))
+	}
+	if s.User != "" {
+		if err := c.Auth(smtp.PlainAuth("", s.User, s.Pass, host)); err != nil {
+			return fail(err)
+		}
+	}
+	return c, conn, nil
+}
+
+// Hello connects and signs in without sending anything: the System Check's email probe.
+func (s SMTP) Hello(ctx context.Context) error {
+	c, conn, err := s.connect(ctx)
+	if err != nil {
+		return fmt.Errorf("mail server: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	return c.Quit()
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"time"
 
@@ -93,6 +94,15 @@ func Record(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, f File, by uuid.UU
 	return filesdb.New(tx).Add(ctx, filesdb.AddParams{TenantID: tenant, Key: f.Key, Type: f.Type, Size: f.Size, Sha256: f.sum[:], UploadedBy: by})
 }
 
+// Used is the bytes a hospital's files take, exactly.
+func Used(ctx context.Context, db filesdb.DBTX, tenant uuid.UUID) (int64, error) {
+	n, err := filesdb.New(db).Used(ctx, tenant)
+	if err != nil {
+		return 0, fmt.Errorf("files used: %w", err)
+	}
+	return n, nil
+}
+
 // Drop takes the record away. Remove the file itself once that is committed.
 func Drop(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, key string) error {
 	return filesdb.New(tx).Drop(ctx, filesdb.DropParams{TenantID: tenant, Key: key})
@@ -129,4 +139,27 @@ func (s *Store) Link(ctx context.Context, key string) (string, error) {
 		return "", fmt.Errorf("file link: %w", err)
 	}
 	return r.URL, s.redis.Set(ctx, linkKey(key), r.URL, linkFor-linkAgainFor).Err()
+}
+
+const probeKey = "syscheck/probe.txt"
+
+// Probe writes, reads back and deletes a small file: storage works end to end.
+func (s *Store) Probe(ctx context.Context) error {
+	body := []byte("hms probe " + time.Now().UTC().Format(time.RFC3339Nano))
+	if _, err := s.s3.PutObject(ctx, &s3.PutObjectInput{Bucket: &s.bucket, Key: aws.String(probeKey), Body: bytes.NewReader(body)}); err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+	out, err := s.s3.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: aws.String(probeKey)})
+	if err != nil {
+		return fmt.Errorf("read: %w", err)
+	}
+	got, err := io.ReadAll(out.Body)
+	_ = out.Body.Close()
+	if err != nil || !bytes.Equal(got, body) {
+		return errors.Join(errors.New("read back: different bytes"), err)
+	}
+	if _, err := s.s3.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: aws.String(probeKey)}); err != nil {
+		return fmt.Errorf("delete: %w", err)
+	}
+	return nil
 }

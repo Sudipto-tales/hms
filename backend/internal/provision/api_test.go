@@ -308,7 +308,7 @@ func TestRoles(t *testing.T) {
 	s.As("owner").Stale().Do("POST", base, s.Wizard(newSlug())).Want(t, 403, "reauth_required")
 	for _, role := range platformauth.Roles {
 		b := s.As(role)
-		if r := b.Do("GET", base+"/"+id+"/provisioning", nil); (r.Code == 200) != (role != "developer") {
+		if r := b.Do("GET", base+"/"+id+"/provisioning", nil); r.Code != 200 { // every role reads, Developer too (G5)
 			t.Error(role, r.Code)
 		}
 		if role == "owner" {

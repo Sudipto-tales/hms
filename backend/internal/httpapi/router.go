@@ -21,10 +21,17 @@ import (
 	"hms/internal/provision"
 	"hms/internal/subscription"
 	"hms/internal/tenant"
+	"hms/internal/usage"
 )
 
 // NewRouter also returns every declared route, so a test can spot undeclared ones.
-func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Service, tenants *tenant.Service, mods *modules.Service, people *hospitalauth.Service, makes *provision.Service, channels *notify.Service, subs *subscription.Service) (chi.Router, []access.Route) {
+// Part is a module that adds console pages, hospital pages, or both.
+type Part any
+
+type consolePart interface{ ConsoleRoutes(*access.Router) }
+type hospitalPart interface{ HospitalRoutes(*access.Router) }
+
+func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Service, tenants *tenant.Service, mods *modules.Service, people *hospitalauth.Service, makes *provision.Service, channels *notify.Service, subs *subscription.Service, use *usage.Service, more ...Part) (chi.Router, []access.Route) {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.Logger, middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
@@ -41,6 +48,12 @@ func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Servic
 		makes.ConsoleRoutes(console)
 		channels.ConsoleRoutes(console)
 		subs.ConsoleRoutes(console)
+		use.ConsoleRoutes(console)
+		for _, m := range more {
+			if c, ok := m.(consolePart); ok {
+				c.ConsoleRoutes(console)
+			}
+		}
 	})
 	r.Route(tenant.Prefix, func(r chi.Router) {
 		r.Use(tenants.Realm)
@@ -49,6 +62,11 @@ func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Servic
 		people.Routes(hospital)
 		channels.HospitalRoutes(hospital)
 		subs.HospitalRoutes(hospital)
+		for _, m := range more {
+			if h, ok := m.(hospitalPart); ok {
+				h.HospitalRoutes(hospital)
+			}
+		}
 	})
 	return r, append(console.Routes, hospital.Routes...)
 }

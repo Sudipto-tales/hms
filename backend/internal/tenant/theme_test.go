@@ -214,7 +214,8 @@ func TestRolesOnTheHospitalsPage(t *testing.T) {
 	for _, role := range platformauth.Roles {
 		b := s.As(role)
 		for _, path := range []string{"", "/notes", "/activity", "/users"} {
-			if r := b.Do("GET", h.path()+path, nil); (r.Code == 200) != (role != "developer") {
+			// Every role reads a hospital's page, Developer too (G5 and the demo's role matrix).
+			if r := b.Do("GET", h.path()+path, nil); r.Code != 200 {
 				t.Error(role, path, r.Code)
 			}
 		}

@@ -1,15 +1,20 @@
 import { ArrowUp, Blocks, Check, CircleX, Hammer, Layers, Minus, Pause, Plus, Repeat } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../../ui/Button.tsx'
 import { Badge, Note } from '../../../ui/display.tsx'
-import { Field, Switch } from '../../../ui/form.tsx'
+import { Field, Select, Switch } from '../../../ui/form.tsx'
 import { Modal } from '../../../ui/Modal.tsx'
+import { QuoteBox, type Quote } from '../../../ui/QuoteBox.tsx'
 import { Empty, Failed, Loading } from '../../../ui/states.tsx'
 import { CARD, type Tone } from '../../../ui/styles.ts'
 import { toast } from '../../../ui/toast.ts'
 import { useSubmit } from '../../../ui/useSubmit.ts'
+import { ApiError } from '../../../lib/api.ts'
+import { fmtDate } from '../../../lib/date.ts'
 import { platform } from '../api.ts'
+import { useReloadBilling } from '../billing/billing.ts'
 import { LimitList } from '../plans/parts.tsx'
 import { byGroup, usePlans, usePriceText, useReloadPlans, useTenantModules, type HospitalRef, type TenantModule, type TenantPlan } from '../plans/plans.ts'
 import { useCan } from '../session.ts'
@@ -139,25 +144,41 @@ function ModuleDialog({ tenant, module, onClose }: { tenant: HospitalRef; module
   )
 }
 
+type Cycle = 'monthly' | 'yearly'
+type ChangeResult = Quote & { applied: boolean; change?: { to: string } }
+
 function MoveDialog({ tenant, plan, onClose }: { tenant: HospitalRef; plan: TenantPlan | null; onClose: () => void }) {
   const { t } = useTranslation()
   const submit = useSubmit()
   const reload = useReloadPlans()
+  const reloadBilling = useReloadBilling()
   const price = usePriceText()
   const { data, isError, refetch } = usePlans()
   const [chosen, setChosen] = useState('')
+  const current: Cycle = plan?.cycle ?? 'yearly'
+  const [cycle, setCycle] = useState<Cycle>(current)
   const choices = data?.plans.filter((p) => p.category === tenant.category && p.current && !p.retired)
+  const quote = useQuery({
+    queryKey: ['planQuote', tenant.id, chosen, cycle],
+    queryFn: () => platform.get<Quote>(`/tenants/${tenant.id}/plan-change?planId=${chosen}&cycle=${cycle}`),
+    enabled: !!chosen, retry: false,
+  })
 
   const send = () => {
     if (!chosen) return submit.fail({ planId: t('tenantModules.choosePlan') })
     void submit.run(async () => {
-      await platform.post(`/tenants/${tenant.id}/plan`, { planId: chosen })
-      toast(t('tenantModules.moved'), choices?.find((p) => p.id === chosen)?.name, 'teal', Repeat)
+      const res = await platform.post<ChangeResult | undefined>(`/tenants/${tenant.id}/plan`, { planId: chosen, cycle })
+      const name = choices?.find((p) => p.id === chosen)?.name
+      if (!res) toast(t('planChange.applied'), name, 'teal', Repeat)
+      else if (res.kind === 'upgrade') toast(t('planChange.issued'), t('planChange.issuedText', { plan: name }), 'teal', Repeat)
+      else toast(t('planChange.scheduled'), t('planChange.scheduledText', { plan: name, date: fmtDate(res.appliesAt!) }), 'teal', Repeat)
       reload()
+      reloadBilling()
       onClose()
     }, (e) => { if (e.code === 'already_done') reload() })
   }
-  const problem = submit.fields.planId ?? submit.error
+  const problem = submit.fields.planId || submit.fields.cycle || submit.error
+  const quoteProblem = quote.error instanceof ApiError ? quote.error.message : quote.error ? t('common.serverError') : ''
 
   return (
     <Modal title={t(plan ? 'tenantModules.change' : 'tenantModules.choose')} sub={plan ? t('tenantModules.currently', { tenant: tenant.name, plan: `${plan.name} v${plan.version}` }) : tenant.name} icon={Repeat} size="max-w-md" ok={t('tenantModules.apply')} submit={submit} onSubmit={send} onClose={onClose}>
@@ -165,7 +186,7 @@ function MoveDialog({ tenant, plan, onClose }: { tenant: HospitalRef; plan: Tena
         <fieldset className="space-y-2">
           <legend className="sr-only">{t('tenantModules.choose')}</legend>
           {choices.map((p) => {
-            const same = p.id === plan?.id && p.current!.version === plan.version
+            const same = p.id === plan?.id && p.current!.version === plan.version && cycle === current
             return (
               <label key={p.id} className={`flex items-center gap-3 rounded-xl border border-slate-200 p-3 has-[:checked]:border-teal-500 has-[:checked]:bg-teal-50/60 dark:border-slate-700 dark:has-[:checked]:bg-teal-500/10 ${same ? 'opacity-50' : 'cursor-pointer'}`}>
                 <input type="radio" name="plan" value={p.id} disabled={same} checked={chosen === p.id} onChange={() => setChosen(p.id)} className="h-4 w-4 text-teal-600" />
@@ -176,8 +197,11 @@ function MoveDialog({ tenant, plan, onClose }: { tenant: HospitalRef; plan: Tena
           })}
         </fieldset>
       )}
-      <p className="mt-3 text-xs text-slate-500">{t('tenantModules.moveNote')}</p>
-      {problem && <div className="mt-4"><Note tone="rose" icon={CircleX}>{problem}</Note></div>}
+      <div className="mt-4"><Select label={t('planChange.cycleLabel')} value={cycle} onChange={(e) => setCycle(e.target.value as Cycle)} error={submit.fields.cycle}
+        options={[['monthly', t('wizard.monthly')], ['yearly', t('wizard.yearly')]]} /></div>
+      {quote.data && <div className="mt-4"><QuoteBox quote={quote.data} /></div>}
+      {!quote.data && <p className="mt-3 text-xs text-slate-500">{t('planChange.consoleNote')}</p>}
+      {(problem || quoteProblem) && <div className="mt-4"><Note tone="rose" icon={CircleX}>{problem || quoteProblem}</Note></div>}
     </Modal>
   )
 }

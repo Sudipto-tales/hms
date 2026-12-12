@@ -1,7 +1,7 @@
-import { ChevronDown, CircleX, HeartPulse, Hospital, LaptopMinimalCheck, LogOut } from 'lucide-react'
-import { useEffect } from 'react'
+import { ChevronDown, CircleX, HeartPulse, Hospital, LaptopMinimalCheck, LifeBuoy, LogOut, VenetianMask } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, Outlet, useLocation } from 'react-router'
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { ApiError, isSessionOver } from '../../lib/api.ts'
 import { fmtDate } from '../../lib/date.ts'
 import { AppShell } from '../../ui/AppShell.tsx'
@@ -31,6 +31,7 @@ function Shell() {
   const { name, theme } = useHospital()
   const { signIn, signOut } = useSession()
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const role = t(me.user.admin ? 'hshell.admin' : 'hshell.staff')
   const badge = `grid place-items-center rounded-lg font-bold ${TONES.amber}`
 
@@ -75,7 +76,8 @@ function Shell() {
             </span>
           </div>
           {me.trustedUntil && <MenuItem icon={LaptopMinimalCheck} onClick={() => { close(); void forget() }}>{t('hshell.forget')}</MenuItem>}
-          <MenuItem icon={LogOut} danger onClick={() => { close(); void signOut() }}>{t('shell.signOut')}</MenuItem>
+          <MenuItem icon={LifeBuoy} onClick={() => { close(); void navigate('/support-access') }}>{t('support.title')}</MenuItem>
+          <MenuItem icon={LogOut} danger onClick={() => { close(); void signOut() }}>{t(me.persona ? 'persona.end' : 'shell.signOut')}</MenuItem>
         </>
       )}
     </Menu>
@@ -99,7 +101,29 @@ function Shell() {
       account={account}
       tools={<button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800" aria-label={t('shell.signOut')} title={t('shell.signOut')} onClick={() => void signOut()}><LogOut className="h-5 w-5" /></button>}
     >
+      {me.persona && <PersonaBar persona={me.persona} name={me.user.name} onEnd={() => void signOut()} />}
       {closed ? <Ended /> : <><Banner /><Outlet /></>}
     </AppShell>
+  )
+}
+
+/** demo/assets/persona-bar.js: on every screen while the HMS team views as this user. */
+export function PersonaBar({ persona, name, onEnd }: { persona: NonNullable<Me['persona']>; name: string; onEnd: () => void }) {
+  const { t } = useTranslation()
+  const [now, setNow] = useState(() => Date.now())
+  const left = Math.max(0, Math.round((new Date(persona.ends).getTime() - now) / 1000))
+  useEffect(() => {
+    if (left <= 0) return onEnd()
+    const timer = setTimeout(() => setNow(Date.now()), 1000)
+    return () => clearTimeout(timer)
+  }, [left, onEnd])
+  return (
+    <div className="sticky top-0 z-[60] -mx-4 -mt-6 mb-6 flex flex-wrap items-center gap-3 bg-violet-600 px-4 py-2 text-sm text-white sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8" role="status">
+      <VenetianMask className="h-4 w-4" />
+      <span>{t('persona.bar', { by: persona.by, name, mode: t(persona.write ? 'support.write' : 'support.readOnly') })}</span>
+      <span className="rounded-md bg-white/15 px-2 py-0.5 font-mono font-bold" role="timer">{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>
+      <span className="flex-1" />
+      <button type="button" className="rounded-lg bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25" onClick={onEnd}>{t('persona.end')}</button>
+    </div>
   )
 }

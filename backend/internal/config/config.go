@@ -3,6 +3,7 @@ package config
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -10,6 +11,8 @@ import (
 type Config struct {
 	Env         string // local | staging | production
 	Version     string
+	Commit      string // APP_COMMIT, set by the deploy
+	DeployedBy  string // DEPLOYED_BY, set by the deploy
 	HTTPAddr    string
 	DatabaseURL string // as hms_app: hospital data
 	RedisAddr   string
@@ -19,11 +22,14 @@ type Config struct {
 	ShutdownTTL      time.Duration
 
 	ConsoleURL string // the Platform Console's origin, no trailing slash
-	MasterKeys string // secret: see internal/crypto
-	SMTPAddr   string
-	SMTPUser   string
-	SMTPPass   string
-	SMTPFrom   string
+	APIURL     string // how the worker reaches the API, for the System Check
+	// Disk the database may fill before the System Check warns (Doc 13: < 70%).
+	DBBudgetBytes int64
+	MasterKeys    string // secret: see internal/crypto
+	SMTPAddr      string
+	SMTPUser      string
+	SMTPPass      string
+	SMTPFrom      string
 
 	S3Bucket string
 	S3Region string
@@ -40,6 +46,8 @@ func Load() Config {
 	c := Config{
 		Env:              get("APP_ENV", "local"),
 		Version:          get("APP_VERSION", "dev"),
+		Commit:           get("APP_COMMIT", ""),
+		DeployedBy:       get("DEPLOYED_BY", "local"),
 		HTTPAddr:         get("HTTP_ADDR", ":8080"),
 		DatabaseURL:      get("DATABASE_URL", "postgres://hms_app:hms_app@localhost:5432/hms?sslmode=disable"),
 		AdminDatabaseURL: get("ADMIN_DATABASE_URL", "postgres://hms_admin:hms_admin@localhost:5432/hms?sslmode=disable"),
@@ -63,6 +71,11 @@ func Load() Config {
 		console = "http://admin.localhost:5173"
 	}
 	c.ConsoleURL = strings.TrimRight(get("CONSOLE_URL", console), "/")
+	c.APIURL = strings.TrimRight(get("API_URL", "http://localhost:8080"), "/")
+	c.DBBudgetBytes = 20 << 30
+	if n, err := strconv.ParseInt(get("DB_BUDGET_BYTES", ""), 10, 64); err == nil && n > 0 {
+		c.DBBudgetBytes = n
+	}
 	return c
 }
 

@@ -31,7 +31,7 @@ export function createApi(prefix: string) {
   }
   let asking: Promise<boolean> | null = null
 
-  async function send<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  async function send<T>(method: Method, path: string, body?: unknown, blob = false): Promise<T> {
     let res: Response
     const file = body instanceof Blob ? body : null
     try {
@@ -47,7 +47,7 @@ export function createApi(prefix: string) {
     }
     if (res.ok) {
       hooks.onCall()
-      return (res.status === 204 ? undefined : await res.json()) as T
+      return (res.status === 204 ? undefined : blob ? await res.blob() : await res.json()) as T
     }
     const e = await res.json().then((b) => b?.error, () => null)
     const err = new ApiError(res.status, e?.code ?? 'server_error', e?.message ?? i18n.t('common.serverError'), e?.fields)
@@ -56,15 +56,15 @@ export function createApi(prefix: string) {
     throw err
   }
 
-  async function call<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  async function call<T>(method: Method, path: string, body?: unknown, blob = false): Promise<T> {
     try {
-      return await send<T>(method, path, body)
+      return await send<T>(method, path, body, blob)
     } catch (e) {
       if (!(e instanceof ApiError) || e.code !== 'reauth_required') throw e
       // Several calls can hit this at once: one dialog answers them all.
       asking ??= hooks.reauth().finally(() => (asking = null))
       if (!(await asking)) throw new ApiError(403, 'cancelled', e.message)
-      return send<T>(method, path, body)
+      return send<T>(method, path, body, blob)
     }
   }
 
@@ -75,5 +75,7 @@ export function createApi(prefix: string) {
     put: <T = void>(path: string, body?: unknown) => call<T>('PUT', path, body),
     patch: <T = void>(path: string, body?: unknown) => call<T>('PATCH', path, body),
     del: <T = void>(path: string) => call<T>('DELETE', path),
+    /** A file the server sends, such as a CSV export. */
+    file: (path: string) => call<Blob>('GET', path, undefined, true),
   }
 }

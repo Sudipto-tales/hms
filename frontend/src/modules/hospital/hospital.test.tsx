@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { fail, server } from '../../test/server.ts'
@@ -18,7 +18,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 test('shows the hospital it belongs to', async () => {
   open(sun)
   await screen.findByText('Sun Hospital')
-  expect(document.title).toBe('Sign in · Sun Hospital')
+  await waitFor(() => expect(document.title).toBe('Sign in · Sun Hospital'))
 })
 
 test('unknown address', async () => {

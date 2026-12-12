@@ -148,5 +148,10 @@ support work before the first hospital joins.
 | Feature use: actions per module per day, last used | Counter per tenant + module in Redis, saved daily to `usage_daily`. Counts only |
 | Users by role, active in 30 days, logins vs limit; branches vs limit | Count queries |
 
+**Built (10a):** `internal/usage`. `usage.Room(tx, tenant, size)` must run in the transaction that records a
+hospital's upload (advisory lock, 402 `storage_full` / `no_plan`). `modules.Gate` counts one action per call that gets in
+(Redis hash `usage:<day>:<tenant>`, 3 days), saved at 00:15 IST to `usage_daily`; the same run writes `usage_snapshots`
+(files bytes, database estimate from `tenant_db_estimate()`). Console `GET /tenants/{id}/usage`, any console role.
+
 Whole server: disk used / left with a "full in about N days" estimate, on System Check. Tenant
 details gets a **Usage** tab (the demo has only the meters on Overview). Never any patient data.

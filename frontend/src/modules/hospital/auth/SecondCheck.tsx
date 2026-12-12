@@ -296,7 +296,7 @@ function Sum({ check, onBack, onDone, first }: Part & { first: string }) {
 
 const between = (a: number, b: number) => a + Math.random() * (b - a)
 
-function Puzzle({ text }: { text: string }) {
+export function Puzzle({ text }: { text: string }) {
   const { t } = useTranslation()
   const canvas = useRef<HTMLCanvasElement>(null)
 

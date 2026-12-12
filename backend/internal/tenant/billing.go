@@ -3,6 +3,7 @@ package tenant
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -34,4 +35,21 @@ func (s *Service) BuyerOf(ctx context.Context, id uuid.UUID) (b Buyer, err error
 		return err
 	})
 	return b, err
+}
+
+// SetBuyer changes the GSTIN and billing address the platform invoices to (Account Details, step 12c).
+// tx is the hospital's own db.InTenant transaction. An empty GSTIN: not registered.
+func SetBuyer(ctx context.Context, tx pgx.Tx, t Tenant, b Buyer) error {
+	var gst *string
+	if b.GSTIN != "" {
+		gst = &b.GSTIN
+	}
+	n, err := tenantdb.New(tx).SetBuyer(ctx, tenantdb.SetBuyerParams{ID: t.ID, Gstin: gst, State: &b.State, City: &b.City, Address: &b.Address})
+	if err != nil {
+		return fmt.Errorf("set buyer: %w", err)
+	}
+	if n == 0 {
+		return errNoTenant
+	}
+	return nil
 }

@@ -22,6 +22,7 @@ import (
 	"hms/internal/access"
 	"hms/internal/audit"
 	"hms/internal/crypto"
+	"hms/internal/dashboard"
 	"hms/internal/hospitalauth"
 	"hms/internal/httpapi"
 	"hms/internal/mailer"
@@ -33,6 +34,7 @@ import (
 	"hms/internal/subscription"
 	"hms/internal/tenant"
 	"hms/internal/testenv"
+	"hms/internal/usage"
 )
 
 const (
@@ -95,7 +97,7 @@ func newServer(t *testing.T) *server {
 	}
 	mods := modules.Open(deps, tenants)
 	people := &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: s.mail, Tenants: tenants, Modules: mods, Now: time.Now}
-	s.mux, s.routes = httpapi.NewRouter(cfg, deps, s.auth, tenants, mods, people, &provision.Service{}, &notify.Service{}, &subscription.Service{})
+	s.mux, s.routes = httpapi.NewRouter(cfg, deps, s.auth, tenants, mods, people, &provision.Service{}, &notify.Service{}, &subscription.Service{}, &usage.Service{}, &dashboard.Service{})
 	return s
 }
 
@@ -850,4 +852,177 @@ func TestCommandLine(t *testing.T) {
 	ticket := b.password(p, password).want(t, 200, "").body["ticket"]
 	b.post("/auth/mfa", body{"ticket": ticket, "code": old}).want(t, 401, "bad_code")
 	s.wantAudit(p, "platform.mfa.reset")
+}
+
+func TestTeamManagement(t *testing.T) {
+	s := newServer(t)
+	owner, op := s.owner()
+	fin, fp := s.member(owner, op, "finance")
+	other, otherP := s.member(owner, op, "owner")
+	path := func(p *person, what string) string { return "/team/" + p.id + "/" + what }
+
+	// Every change asks for the password and code again.
+	s.now = s.now.Add(6 * time.Minute)
+	owner.do("PUT", path(fp, "role"), body{"role": "support"}).want(t, 403, "reauth_required")
+	owner.reauth(op)
+	owner.do("PUT", path(fp, "role"), body{"role": "boss"}).want(t, 422, "invalid_input")
+	r := owner.do("PUT", path(fp, "role"), body{"role": "support"}).want(t, 200, "")
+	if r.body["member"].(map[string]any)["role"] != "support" {
+		t.Fatal(r.raw)
+	}
+	owner.do("PUT", path(fp, "role"), body{"role": "support"}).want(t, 409, "no_change")
+	fin.do("GET", "/auth/me", nil).want(t, 401, "not_signed_in") // signed out on a role change
+	s.wantAudit(op, "platform.team.role_changed")
+
+	// Never yourself.
+	owner.do("PUT", path(op, "role"), body{"role": "viewer"}).want(t, 409, "not_yourself")
+	owner.post(path(op, "disable"), nil).want(t, 409, "not_yourself")
+
+	// Disable signs them out at once and stops sign-in; enable brings them back as they were.
+	fin.signIn(fp)
+	owner.post(path(fp, "disable"), nil).want(t, 200, "")
+	fin.do("GET", "/auth/me", nil).want(t, 401, "not_signed_in")
+	fin.password(fp, password).want(t, 401, "bad_credentials")
+	owner.post(path(fp, "disable"), nil).want(t, 409, "no_change")
+	if m := owner.post(path(fp, "enable"), nil).want(t, 200, "").body["member"].(map[string]any); m["status"] != "active" {
+		t.Fatal(m)
+	}
+	fin.signIn(fp)
+	s.wantAudit(op, "platform.team.disabled", "platform.team.enabled")
+
+	// An invited person disabled loses the link; enabled, they're invited again.
+	invitee := "inv." + uuid.NewString()[:8] + "@hms.com"
+	id := owner.post("/team", body{"name": "Ravi", "email": invitee, "role": "viewer"}).want(t, 201, "").body["member"].(map[string]any)["id"].(string)
+	link := linkIn(s.mail.all[len(s.mail.all)-1])
+	owner.post("/team/"+id+"/disable", nil).want(t, 200, "")
+	_, token, _ := strings.Cut(link, "#")
+	s.browser().post("/invites/accept", body{"token": token, "password": password}).want(t, 410, "invite_invalid")
+	if m := owner.post("/team/"+id+"/enable", nil).want(t, 200, "").body["member"].(map[string]any); m["status"] != "invited" {
+		t.Fatal(m)
+	}
+
+	// Unlock after five wrong passwords.
+	for range 5 {
+		s.browser().password(fp, "wrong-"+password)
+	}
+	fin.password(fp, password).want(t, 401, "bad_credentials")
+	if m := s.teamMember(owner, fp.id); m["locked"] != true {
+		t.Fatal(m)
+	}
+	owner.post(path(fp, "unlock"), nil).want(t, 200, "")
+	owner.post(path(fp, "unlock"), nil).want(t, 409, "no_change")
+	fin.signIn(fp)
+
+	// A lost phone: reset 2-step. Sessions end, the old password and codes stop, a new link sets both up again.
+	owner.post(path(fp, "reset-mfa"), nil).want(t, 200, "")
+	fin.do("GET", "/auth/me", nil).want(t, 401, "not_signed_in")
+	fin.password(fp, password).want(t, 401, "bad_credentials")
+	s.wantMail(fp.email, "Set up your HMS Console account")
+	fin.setUp(linkIn(s.mail.all[len(s.mail.all)-1]), fp)
+	owner.post("/team/"+id+"/reset-mfa", nil).want(t, 409, "not_active")
+	s.wantAudit(op, "platform.team.unlocked", "platform.team.mfa_reset")
+
+	// Another Owner can act on this one; a non-Owner can't act on anyone.
+	other.reauth(otherP)
+	other.do("PUT", path(op, "role"), body{"role": "finance"}).want(t, 200, "")
+	owner.signIn(op)
+	owner.do("GET", "/team", nil).want(t, 403, "forbidden")
+	fin.reauth(fp)
+	for _, what := range []string{"disable", "enable", "unlock", "reset-mfa"} {
+		fin.post(path(otherP, what), nil).want(t, 403, "forbidden")
+	}
+	fin.do("PUT", path(otherP, "role"), body{"role": "viewer"}).want(t, 403, "forbidden")
+
+	other.post("/team/"+uuid.NewString()+"/disable", nil).want(t, 404, "not_found")
+	other.post("/team/nope/disable", nil).want(t, 404, "not_found")
+}
+
+func (s *server) teamMember(b *browser, id string) map[string]any {
+	s.t.Helper()
+	for _, m := range b.do("GET", "/team", nil).want(s.t, 200, "").body["members"].([]any) {
+		if mm := m.(map[string]any); mm["id"] == id {
+			return mm
+		}
+	}
+	s.t.Fatal("not on the team:", id)
+	return nil
+}
+
+func TestTeamChangesAtOnce(t *testing.T) {
+	s := newServer(t)
+	owner, op := s.owner()
+	_, fp := s.member(owner, op, "finance")
+	owner.reauth(op)
+	var wg sync.WaitGroup
+	codes := make(chan int, 10)
+	for range 10 {
+		wg.Go(func() { codes <- owner.post("/team/"+fp.id+"/disable", nil).code })
+	}
+	wg.Wait()
+	close(codes)
+	ok := 0
+	for c := range codes {
+		if c == 200 {
+			ok++
+		} else if c != 409 {
+			t.Error(c)
+		}
+	}
+	if ok != 1 || s.audited(op.id, "platform.team.disabled") != 1 {
+		t.Fatal("disabled", ok, "times")
+	}
+}
+
+func TestAuditLog(t *testing.T) {
+	s := newServer(t)
+	owner, op := s.owner()
+	viewer, vp := s.member(owner, op, "viewer")
+	fin, fp := s.member(owner, op, "finance")
+
+	r := viewer.do("GET", "/audit?user="+op.id+"&action=platform.team.", nil).want(t, 200, "")
+	rows := r.body["rows"].([]any)
+	if len(rows) != 2 || r.body["next"] != "" {
+		t.Fatal(r.raw)
+	}
+	first := rows[0].(map[string]any)
+	if first["by"] != "Asha Owner" || first["action"] != "platform.team.invited" || first["targetId"] != fp.id {
+		t.Fatal(first)
+	}
+	people := r.body["people"].([]any)
+	if len(people) < 3 {
+		t.Fatal(people)
+	}
+	viewer.do("GET", "/audit?user=ravi", nil).want(t, 422, "invalid_input")
+	viewer.do("GET", "/audit?from=2026-12-02&to=2026-12-01", nil).want(t, 422, "invalid_input")
+
+	// Pages of 50, newest first, each row once.
+	for range 55 {
+		viewer.post("/auth/reauth", body{"password": password, "code": s.code(vp)}).want(t, 204, "")
+	}
+	page1 := viewer.do("GET", "/audit?user="+vp.id+"&action=platform.reauth", nil).want(t, 200, "").body
+	next, _ := page1["next"].(string)
+	if len(page1["rows"].([]any)) != 50 || next == "" {
+		t.Fatal(len(page1["rows"].([]any)), next)
+	}
+	page2 := viewer.do("GET", "/audit?user="+vp.id+"&action=platform.reauth&before="+next, nil).want(t, 200, "").body
+	if len(page2["rows"].([]any)) != 5 || page2["next"] != "" {
+		t.Fatal(page2)
+	}
+
+	// Export: Owners only, after the password again, and the export itself is logged.
+	// (The 55 codes above moved the clock past the idle timeout: sign in again.)
+	fin.signIn(fp)
+	fin.do("GET", "/audit.csv", nil).want(t, 403, "forbidden")
+	owner.signIn(op)
+	s.now = s.now.Add(6 * time.Minute)
+	owner.do("GET", "/audit.csv?user="+vp.id, nil).want(t, 403, "reauth_required")
+	owner.reauth(op)
+	csv := owner.do("GET", "/audit.csv?user="+vp.id+"&action=platform.reauth", nil)
+	if csv.code != 200 || !strings.HasPrefix(csv.head.Get("Content-Type"), "text/csv") || !strings.Contains(csv.head.Get("Content-Disposition"), "hms-platform-audit-") {
+		t.Fatal(csv.code, csv.head)
+	}
+	if lines := strings.Count(csv.raw, "\n"); lines != 56 || !strings.Contains(csv.raw, "Team viewer") {
+		t.Fatal(lines, csv.raw[:200])
+	}
+	s.wantAudit(op, "platform.audit.exported")
 }

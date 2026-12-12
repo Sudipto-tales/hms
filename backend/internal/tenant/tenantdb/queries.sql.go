@@ -13,7 +13,8 @@ import (
 )
 
 const addBranch = `-- name: AddBranch :exec
-INSERT INTO branches (tenant_id, name) VALUES ($1, $2) ON CONFLICT (tenant_id, name) DO NOTHING
+INSERT INTO branches (tenant_id, name, main) VALUES ($1, $2, NOT EXISTS (SELECT 1 FROM branches WHERE tenant_id = $1))
+ON CONFLICT (tenant_id, name) DO NOTHING
 `
 
 type AddBranchParams struct {
@@ -101,6 +102,61 @@ func (q *Queries) AddNote(ctx context.Context, arg AddNoteParams) (TenantNote, e
 		&i.At,
 	)
 	return i, err
+}
+
+const branchNameTaken = `-- name: BranchNameTaken :one
+SELECT EXISTS (SELECT 1 FROM branches WHERE tenant_id = $1 AND name = $2 AND id <> $3)
+`
+
+type BranchNameTakenParams struct {
+	TenantID uuid.UUID
+	Name     string
+	ID       uuid.UUID
+}
+
+func (q *Queries) BranchNameTaken(ctx context.Context, arg BranchNameTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, branchNameTaken, arg.TenantID, arg.Name, arg.ID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const branches = `-- name: Branches :many
+SELECT id, name, area, main, status FROM branches WHERE tenant_id = $1 ORDER BY main DESC, created_at, id
+`
+
+type BranchesRow struct {
+	ID     uuid.UUID
+	Name   string
+	Area   string
+	Main   bool
+	Status string
+}
+
+func (q *Queries) Branches(ctx context.Context, tenantID uuid.UUID) ([]BranchesRow, error) {
+	rows, err := q.db.Query(ctx, branches, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BranchesRow
+	for rows.Next() {
+		var i BranchesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Area,
+			&i.Main,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const bySlug = `-- name: BySlug :one
@@ -207,6 +263,134 @@ func (q *Queries) Create(ctx context.Context, arg CreateParams) (Tenant, error) 
 		&i.Address,
 	)
 	return i, err
+}
+
+const departmentTaken = `-- name: DepartmentTaken :one
+SELECT EXISTS (SELECT 1 FROM departments WHERE tenant_id = $1 AND branch_id = $2 AND lower(name) = lower($4) AND id <> $3)
+`
+
+type DepartmentTakenParams struct {
+	TenantID uuid.UUID
+	BranchID uuid.UUID
+	ID       uuid.UUID
+	Name     string
+}
+
+func (q *Queries) DepartmentTaken(ctx context.Context, arg DepartmentTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, departmentTaken,
+		arg.TenantID,
+		arg.BranchID,
+		arg.ID,
+		arg.Name,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const departments = `-- name: Departments :many
+SELECT d.id, d.branch_id, d.name, d.location, d.clinical, d.head_user_id, d.status FROM departments d
+WHERE d.tenant_id = $1 AND ($2::uuid IS NULL OR d.branch_id = $2) ORDER BY d.name, d.id
+`
+
+type DepartmentsParams struct {
+	TenantID uuid.UUID
+	Branch   *uuid.UUID
+}
+
+type DepartmentsRow struct {
+	ID         uuid.UUID
+	BranchID   uuid.UUID
+	Name       string
+	Location   string
+	Clinical   bool
+	HeadUserID *uuid.UUID
+	Status     string
+}
+
+func (q *Queries) Departments(ctx context.Context, arg DepartmentsParams) ([]DepartmentsRow, error) {
+	rows, err := q.db.Query(ctx, departments, arg.TenantID, arg.Branch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DepartmentsRow
+	for rows.Next() {
+		var i DepartmentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BranchID,
+			&i.Name,
+			&i.Location,
+			&i.Clinical,
+			&i.HeadUserID,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const editBranch = `-- name: EditBranch :one
+UPDATE branches SET name = $3, area = $4, status = $5, updated_at = now()
+WHERE tenant_id = $1 AND id = $2 AND NOT (main AND $5 <> 'active') -- the main branch stays open
+RETURNING id
+`
+
+type EditBranchParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	Name     string
+	Area     string
+	Status   string
+}
+
+func (q *Queries) EditBranch(ctx context.Context, arg EditBranchParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, editBranch,
+		arg.TenantID,
+		arg.ID,
+		arg.Name,
+		arg.Area,
+		arg.Status,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const editDepartment = `-- name: EditDepartment :one
+UPDATE departments SET name = $3, location = $4, clinical = $5, head_user_id = $6, status = $7, updated_at = now()
+WHERE tenant_id = $1 AND id = $2 RETURNING branch_id
+`
+
+type EditDepartmentParams struct {
+	TenantID   uuid.UUID
+	ID         uuid.UUID
+	Name       string
+	Location   string
+	Clinical   bool
+	HeadUserID *uuid.UUID
+	Status     string
+}
+
+func (q *Queries) EditDepartment(ctx context.Context, arg EditDepartmentParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, editDepartment,
+		arg.TenantID,
+		arg.ID,
+		arg.Name,
+		arg.Location,
+		arg.Clinical,
+		arg.HeadUserID,
+		arg.Status,
+	)
+	var branch_id uuid.UUID
+	err := row.Scan(&branch_id)
+	return branch_id, err
 }
 
 const events = `-- name: Events :many
@@ -423,6 +607,51 @@ func (q *Queries) LockTheme(ctx context.Context, tenantID uuid.UUID) (TenantThem
 	return i, err
 }
 
+const newBranch = `-- name: NewBranch :one
+INSERT INTO branches (tenant_id, name, area) VALUES ($1, $2, $3) ON CONFLICT (tenant_id, name) DO NOTHING RETURNING id
+`
+
+type NewBranchParams struct {
+	TenantID uuid.UUID
+	Name     string
+	Area     string
+}
+
+func (q *Queries) NewBranch(ctx context.Context, arg NewBranchParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, newBranch, arg.TenantID, arg.Name, arg.Area)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const newDepartment = `-- name: NewDepartment :one
+INSERT INTO departments (tenant_id, branch_id, name, location, clinical, head_user_id) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (tenant_id, branch_id, name) DO NOTHING RETURNING id
+`
+
+type NewDepartmentParams struct {
+	TenantID   uuid.UUID
+	BranchID   uuid.UUID
+	Name       string
+	Location   string
+	Clinical   bool
+	HeadUserID *uuid.UUID
+}
+
+func (q *Queries) NewDepartment(ctx context.Context, arg NewDepartmentParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, newDepartment,
+		arg.TenantID,
+		arg.BranchID,
+		arg.Name,
+		arg.Location,
+		arg.Clinical,
+		arg.HeadUserID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const notes = `-- name: Notes :many
 SELECT id, tenant_id, text, by_user, by_name, at FROM tenant_notes WHERE tenant_id = $1 ORDER BY at DESC, id
 `
@@ -500,6 +729,32 @@ func (q *Queries) SaveTheme(ctx context.Context, arg SaveThemeParams) error {
 		arg.UpdatedBy,
 	)
 	return err
+}
+
+const setBuyer = `-- name: SetBuyer :execrows
+UPDATE tenants SET gstin = $5, state = $2, city = $3, address = $4, updated_at = now() WHERE id = $1
+`
+
+type SetBuyerParams struct {
+	ID      uuid.UUID
+	State   *string
+	City    *string
+	Address *string
+	Gstin   *string
+}
+
+func (q *Queries) SetBuyer(ctx context.Context, arg SetBuyerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setBuyer,
+		arg.ID,
+		arg.State,
+		arg.City,
+		arg.Address,
+		arg.Gstin,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setImages = `-- name: SetImages :exec

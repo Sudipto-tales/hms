@@ -726,7 +726,9 @@ func TestEveryRouteIsGuarded(t *testing.T) {
 	w := ready(t)
 	public := map[string]bool{"/tenant": true, "/auth/login": true, "/auth/check/qr": true, "/auth/check/status": true, "/auth/check/question": true,
 		"/auth/check/email": true, "/auth/check/code": true, "/auth/check/sum": true, "/verify/open": true, "/verify/resend": true,
-		"/verify/code": true, "/verify/deny": true, "/invites/open": true, "/invites/accept": true}
+		"/verify/code": true, "/verify/deny": true, "/invites/open": true, "/invites/accept": true,
+		"/auth/reset/request": true, "/auth/reset/status": true, "/auth/reset/send": true, "/auth/reset/code": true, "/auth/reset/password": true,
+		"/persona/redeem": true}
 	early := map[string]bool{"/auth/me": true, "/auth/logout": true, "/auth/terms": true, "/auth/device/forget": true}
 	newcomer := w.visit()
 	w.question(newcomer, w.ticket(newcomer), "new delhi").Want(t, 200, "")

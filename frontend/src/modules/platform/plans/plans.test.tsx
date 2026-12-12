@@ -309,7 +309,8 @@ test('a hospital: switching off is never billed, and a refusal says why', async 
 })
 
 test('a hospital: change plan', async () => {
-  const s = open('/tenants/t1/modules', { 'POST /tenants/t1/plan': [fail(422, 'invalid_input', 'x', { planId: 'Nursing needs IPD, which is off.' }), { status: 204 }] }, owner,
+  const s = open('/tenants/t1/modules', { 'POST /tenants/t1/plan': [fail(422, 'invalid_input', 'x', { planId: 'Nursing needs IPD, which is off.' }), { status: 204 }],
+    'GET /tenants/t1/plan-change?planId=p2&cycle=yearly': { body: upgradeQuote } }, owner,
     [plan(), pro, plan({ id: 'p3', name: 'Gone', retired: true }), plan({ id: 'p4', name: 'Unfinished', current: null, draft: version() })])
   await click('Change plan')
   const radios = await screen.findAllByRole<HTMLInputElement>('radio')
@@ -318,11 +319,36 @@ test('a hospital: change plan', async () => {
   screen.getByText('Choose a plan.')
   expect(s.count('POST /tenants/t1/plan')).toBe(0)
   await userEvent.click(radios[1]!)
+  await screen.findByText('Difference for 100 of 365 days') // the server's quote, before anything is confirmed
+  screen.getByText('₹9,684')
   await click('Apply')
   await screen.findByText('Nursing needs IPD, which is off.')
   await click('Apply')
   await closed()
-  expect(body(s, 'POST /tenants/t1/plan')).toEqual({ planId: 'p2' })
+  expect(body(s, 'POST /tenants/t1/plan')).toEqual({ planId: 'p2', cycle: 'yearly' })
+})
+
+const upgradeQuote = { kind: 'upgrade', from: { name: 'Hospital Standard', version: 1, cycle: 'yearly', pricePaise: 6999000 }, to: { name: 'Hospital Pro', version: 1, cycle: 'yearly', pricePaise: 9999000 },
+  days: 100, periodDays: 365, taxablePaise: 821918, taxPaise: 146482, totalPaise: 968400 }
+
+test('a hospital: an upgrade waits for its invoice; a downgrade for the renewal', async () => {
+  const s = open('/tenants/t1/modules', {
+    'GET /tenants/t1/plan-change?planId=p2&cycle=yearly': { body: upgradeQuote },
+    'GET /tenants/t1/plan-change?planId=p2&cycle=monthly': { body: { ...upgradeQuote, kind: 'renewal', appliesAt: '2027-03-22T10:00:00Z', taxablePaise: 0, taxPaise: 0, totalPaise: 0 } },
+    'POST /tenants/t1/plan': [{ status: 202, body: { ...upgradeQuote, applied: false, invoiceId: 'i9' } }, { status: 202, body: { ...upgradeQuote, kind: 'renewal', appliesAt: '2027-03-22T10:00:00Z', applied: false } }],
+  }, owner, [plan(), pro])
+  await click('Change plan')
+  await userEvent.click((await screen.findAllByRole('radio'))[1]!)
+  await screen.findByText('Charged today')
+  await click('Apply')
+  await screen.findByText('Upgrade invoice issued')
+  await click('Change plan')
+  await userEvent.click((await screen.findAllByRole('radio'))[1]!)
+  await userEvent.selectOptions(screen.getByLabelText('Billing cycle'), 'monthly')
+  await screen.findByText(/It starts at renewal on 22 Mar 2027/)
+  await click('Apply')
+  await screen.findByText('Plan change scheduled')
+  expect(s.calls.filter((c) => c.route === 'POST /tenants/t1/plan').at(-1)?.body).toEqual({ planId: 'p2', cycle: 'monthly' })
 })
 
 test('a hospital: no plan yet; and someone who may only look', async () => {

@@ -95,3 +95,12 @@ WHERE l.tenant_id = $1 ORDER BY l.at DESC LIMIT 50;
 
 -- name: Partitions :one
 SELECT notification_log_partitions(3)::integer;
+
+-- name: ChannelHealth :many
+SELECT tenant_id, count(*) FILTER (WHERE status = 'verified')::integer AS verified,
+    count(*) FILTER (WHERE status = 'failing')::integer AS failing, count(*)::integer AS total
+FROM tenant_channels GROUP BY tenant_id;
+
+-- name: Deliveries :one
+SELECT count(*) FILTER (WHERE status = 'sent')::integer AS sent, count(*) FILTER (WHERE status = 'failed')::integer AS failed
+FROM notification_log WHERE at > sqlc.arg(since)::timestamptz;

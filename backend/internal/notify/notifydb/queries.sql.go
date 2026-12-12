@@ -244,6 +244,44 @@ func (q *Queries) Channel(ctx context.Context, arg ChannelParams) (TenantChannel
 	return i, err
 }
 
+const channelHealth = `-- name: ChannelHealth :many
+SELECT tenant_id, count(*) FILTER (WHERE status = 'verified')::integer AS verified,
+    count(*) FILTER (WHERE status = 'failing')::integer AS failing, count(*)::integer AS total
+FROM tenant_channels GROUP BY tenant_id
+`
+
+type ChannelHealthRow struct {
+	TenantID uuid.UUID
+	Verified int32
+	Failing  int32
+	Total    int32
+}
+
+func (q *Queries) ChannelHealth(ctx context.Context) ([]ChannelHealthRow, error) {
+	rows, err := q.db.Query(ctx, channelHealth)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChannelHealthRow
+	for rows.Next() {
+		var i ChannelHealthRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.Verified,
+			&i.Failing,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const channelRouted = `-- name: ChannelRouted :one
 SELECT EXISTS (SELECT 1 FROM tenant_routing WHERE tenant_id = $1 AND $2::uuid IN (primary_id, fallback_id))
 `
@@ -305,6 +343,23 @@ DELETE FROM tenant_routing WHERE tenant_id = $1
 func (q *Queries) ClearRoutes(ctx context.Context, tenantID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, clearRoutes, tenantID)
 	return err
+}
+
+const deliveries = `-- name: Deliveries :one
+SELECT count(*) FILTER (WHERE status = 'sent')::integer AS sent, count(*) FILTER (WHERE status = 'failed')::integer AS failed
+FROM notification_log WHERE at > $1::timestamptz
+`
+
+type DeliveriesRow struct {
+	Sent   int32
+	Failed int32
+}
+
+func (q *Queries) Deliveries(ctx context.Context, since time.Time) (DeliveriesRow, error) {
+	row := q.db.QueryRow(ctx, deliveries, since)
+	var i DeliveriesRow
+	err := row.Scan(&i.Sent, &i.Failed)
+	return i, err
 }
 
 const failing = `-- name: Failing :exec

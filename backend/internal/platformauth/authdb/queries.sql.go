@@ -50,6 +50,30 @@ func (q *Queries) Activate(ctx context.Context, arg ActivateParams) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const activeEmails = `-- name: ActiveEmails :many
+SELECT email::text FROM platform_users WHERE status = 'active' AND role = ANY($1::text[]) ORDER BY email
+`
+
+func (q *Queries) ActiveEmails(ctx context.Context, roles []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, activeEmails, roles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			return nil, err
+		}
+		items = append(items, email)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const activeOwners = `-- name: ActiveOwners :many
 SELECT id, name, email, role, status, password_hash, mfa_secret, mfa_key_id, mfa_enabled_at, mfa_last_step, failed_count, lock_count, locked_until, last_login_at, created_at FROM platform_users WHERE role = 'owner' AND status = 'active'
 `
@@ -184,6 +208,30 @@ DELETE FROM platform_recovery_codes WHERE user_id = $1
 func (q *Queries) DeleteRecoveryCodes(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteRecoveryCodes, userID)
 	return err
+}
+
+const lockOwners = `-- name: LockOwners :many
+SELECT id FROM platform_users WHERE role = 'owner' AND status = 'active' ORDER BY id FOR UPDATE
+`
+
+func (q *Queries) LockOwners(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockOwners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockUser = `-- name: LockUser :one
@@ -387,6 +435,61 @@ func (q *Queries) SetPendingMFA(ctx context.Context, arg SetPendingMFAParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setRole = `-- name: SetRole :exec
+UPDATE platform_users SET role = $2 WHERE id = $1
+`
+
+type SetRoleParams struct {
+	ID   uuid.UUID
+	Role string
+}
+
+func (q *Queries) SetRole(ctx context.Context, arg SetRoleParams) error {
+	_, err := q.db.Exec(ctx, setRole, arg.ID, arg.Role)
+	return err
+}
+
+const setStatus = `-- name: SetStatus :exec
+UPDATE platform_users SET status = $2 WHERE id = $1
+`
+
+type SetStatusParams struct {
+	ID     uuid.UUID
+	Status string
+}
+
+func (q *Queries) SetStatus(ctx context.Context, arg SetStatusParams) error {
+	_, err := q.db.Exec(ctx, setStatus, arg.ID, arg.Status)
+	return err
+}
+
+const teamSecurity = `-- name: TeamSecurity :one
+SELECT count(*) FILTER (WHERE status = 'active' AND mfa_enabled_at IS NULL)::integer AS without_mfa,
+    count(*) FILTER (WHERE status = 'active' AND role = 'owner' AND coalesce(last_login_at, created_at) < $1::timestamptz)::integer AS unused_owners
+FROM platform_users
+`
+
+type TeamSecurityRow struct {
+	WithoutMfa   int32
+	UnusedOwners int32
+}
+
+func (q *Queries) TeamSecurity(ctx context.Context, unusedSince time.Time) (TeamSecurityRow, error) {
+	row := q.db.QueryRow(ctx, teamSecurity, unusedSince)
+	var i TeamSecurityRow
+	err := row.Scan(&i.WithoutMfa, &i.UnusedOwners)
+	return i, err
+}
+
+const unlock = `-- name: Unlock :exec
+UPDATE platform_users SET failed_count = 0, lock_count = 0, locked_until = NULL WHERE id = $1
+`
+
+func (q *Queries) Unlock(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, unlock, id)
+	return err
 }
 
 const useMFAStep = `-- name: UseMFAStep :execrows

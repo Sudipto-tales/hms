@@ -43,7 +43,8 @@ SELECT * FROM tenant_status_events WHERE tenant_id = $1 ORDER BY at DESC, id;
 UPDATE tenants SET status = 'setup', updated_at = now() WHERE id = $1 AND status = 'provisioning';
 
 -- name: AddBranch :exec
-INSERT INTO branches (tenant_id, name) VALUES ($1, $2) ON CONFLICT (tenant_id, name) DO NOTHING;
+INSERT INTO branches (tenant_id, name, main) VALUES ($1, $2, NOT EXISTS (SELECT 1 FROM branches WHERE tenant_id = $1))
+ON CONFLICT (tenant_id, name) DO NOTHING;
 
 -- name: CountBranches :one
 SELECT count(*) FROM branches WHERE tenant_id = $1 AND status = 'active';
@@ -79,3 +80,35 @@ SELECT * FROM tenant_notes WHERE tenant_id = $1 ORDER BY at DESC, id;
 
 -- name: AddNote :one
 INSERT INTO tenant_notes (tenant_id, text, by_user, by_name) VALUES ($1, $2, $3, $4) RETURNING *;
+
+-- name: Branches :many
+SELECT id, name, area, main, status FROM branches WHERE tenant_id = $1 ORDER BY main DESC, created_at, id;
+
+-- name: NewBranch :one
+INSERT INTO branches (tenant_id, name, area) VALUES ($1, $2, $3) ON CONFLICT (tenant_id, name) DO NOTHING RETURNING id;
+
+-- name: EditBranch :one
+UPDATE branches SET name = $3, area = $4, status = $5, updated_at = now()
+WHERE tenant_id = $1 AND id = $2 AND NOT (main AND $5 <> 'active') -- the main branch stays open
+RETURNING id;
+
+-- name: BranchNameTaken :one
+SELECT EXISTS (SELECT 1 FROM branches WHERE tenant_id = $1 AND name = $2 AND id <> $3);
+
+-- name: Departments :many
+SELECT d.id, d.branch_id, d.name, d.location, d.clinical, d.head_user_id, d.status FROM departments d
+WHERE d.tenant_id = $1 AND (sqlc.narg(branch)::uuid IS NULL OR d.branch_id = sqlc.narg(branch)) ORDER BY d.name, d.id;
+
+-- name: NewDepartment :one
+INSERT INTO departments (tenant_id, branch_id, name, location, clinical, head_user_id) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (tenant_id, branch_id, name) DO NOTHING RETURNING id;
+
+-- name: DepartmentTaken :one
+SELECT EXISTS (SELECT 1 FROM departments WHERE tenant_id = $1 AND branch_id = $2 AND lower(name) = lower(sqlc.arg(name)) AND id <> $3);
+
+-- name: EditDepartment :one
+UPDATE departments SET name = $3, location = $4, clinical = $5, head_user_id = $6, status = $7, updated_at = now()
+WHERE tenant_id = $1 AND id = $2 RETURNING branch_id;
+
+-- name: SetBuyer :execrows
+UPDATE tenants SET gstin = sqlc.narg(gstin), state = $2, city = $3, address = $4, updated_at = now() WHERE id = $1;

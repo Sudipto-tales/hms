@@ -32,6 +32,8 @@ type Service struct {
 	turns   map[string]chan struct{}
 	// AfterPlan runs once a hospital is put on a plan.
 	AfterPlan func(ctx context.Context, tenant uuid.UUID) error
+	// Used counts one action in a module, for the usage meters.
+	Used func(ctx context.Context, tenant uuid.UUID, module string)
 }
 
 func Open(deps *platform.Deps, tenants *tenant.Service) *Service {
@@ -65,7 +67,11 @@ func (s *Service) change(ctx context.Context, f func(tx pgx.Tx, q *modulesdb.Que
 }
 
 func record(ctx context.Context, tx pgx.Tx, a actor, action, targetType, targetID string, details map[string]string) error {
-	return audit.Platform(ctx, tx, audit.Event{At: time.Now(), UserID: &a.User.ID, Action: "platform." + action,
+	var by *uuid.UUID
+	if a.User.ID != uuid.Nil {
+		by = &a.User.ID
+	}
+	return audit.Platform(ctx, tx, audit.Event{At: time.Now(), UserID: by, Action: "platform." + action,
 		TargetType: targetType, TargetID: targetID, Client: a.client, Details: details})
 }
 
@@ -251,52 +257,6 @@ func (s *Service) updatePlan(ctx context.Context, a actor, id uuid.UUID, name st
 }
 
 // One hospital's plan and modules
-
-func (s *Service) move(ctx context.Context, a actor, t tenant.Tenant, plan uuid.UUID) error {
-	err := s.change(ctx, func(tx pgx.Tx, q *modulesdb.Queries) error {
-		p, err := q.LockPlan(ctx, plan)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		if err != nil || p.Retired || p.Category != t.Category {
-			return invalid("planId", "Choose one of the listed plans.")
-		}
-		v, err := q.Published(ctx, plan)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return invalid("planId", "This plan isn't published yet.")
-		}
-		if err != nil {
-			return err
-		}
-		n, err := q.MoveTenant(ctx, modulesdb.MoveTenantParams{TenantID: t.ID, PlanVersionID: v.ID})
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return errDone
-		}
-		overrides, err := overridesOf(ctx, q, t.ID)
-		if err != nil {
-			return err
-		}
-		for key, on := range overrides {
-			if on == slices.Contains(v.Modules, key) { // the plan now does the same
-				if err := q.DropOverride(ctx, modulesdb.DropOverrideParams{TenantID: t.ID, ModuleKey: key}); err != nil {
-					return err
-				}
-			}
-		}
-		if err := works(chosen(v.Modules, overrides), t.Category, "planId"); err != nil {
-			return err
-		}
-		return record(ctx, tx, a, "tenant.plan_changed", "tenant", t.ID.String(),
-			map[string]string{"slug": t.Slug, "plan": p.Name, "version": strconv.Itoa(int(v.Version))})
-	})
-	if err != nil {
-		return err
-	}
-	return s.planChosen(ctx, t.ID)
-}
 
 func (s *Service) override(ctx context.Context, a actor, t tenant.Tenant, key string, b *overrideBody) error {
 	m, known := byKey[key]

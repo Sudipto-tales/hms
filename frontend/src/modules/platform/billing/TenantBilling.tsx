@@ -1,4 +1,4 @@
-import { Archive, CalendarX, Download, FilePlus2, History, Hourglass, Send } from 'lucide-react'
+import { Archive, BadgeIndianRupee, CalendarX, Download, FilePlus2, History, Hourglass, Repeat, Send } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fmtDate } from '../../../lib/date.ts'
@@ -7,6 +7,7 @@ import { Button, IconButton } from '../../../ui/Button.tsx'
 import { Badge, CardHead, Details, Note, Table } from '../../../ui/display.tsx'
 import { Switch } from '../../../ui/form.tsx'
 import { Modal } from '../../../ui/Modal.tsx'
+import { PendingChange } from '../../../ui/QuoteBox.tsx'
 import { Empty, Failed, Loading } from '../../../ui/states.tsx'
 import { CARD } from '../../../ui/styles.ts'
 import { toast } from '../../../ui/toast.ts'
@@ -17,6 +18,7 @@ import { useCan } from '../session.ts'
 import { isOn, openPDF, useReloadBilling, useSubscription, type Invoice, useDaysLabel } from './billing.ts'
 import { SubBadge } from './parts.tsx'
 import { SwitchDialog } from './SwitchDialog.tsx'
+import { PayTable, RecordDialog } from './PaymentsPage.tsx'
 
 const fmtTime = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
@@ -26,7 +28,7 @@ export function InvoiceBadge({ status }: { status: Invoice['status'] }) {
   return <Badge tone={tone}>{t(`subs.invoiceStatus.${status}`)}</Badge>
 }
 
-/** The hospital page's "Subscription & payments" tab. Payments come in 08b. */
+/** The hospital page's "Subscription & payments" tab (demo: tenant billing). */
 export function TenantBilling({ tenant }: { tenant: { id: string; name: string } }) {
   const { t } = useTranslation()
   const days = useDaysLabel()
@@ -36,7 +38,9 @@ export function TenantBilling({ tenant }: { tenant: { id: string; name: string }
   const reload = useReloadBilling()
   const work = useSubmit()
   const { data, error, refetch } = useSubscription(tenant.id)
-  const [open, setOpen] = useState<'switch' | 'archive' | null>(null)
+  const pay = useCan('payment:verify')
+  const seePayments = useCan('account:view')
+  const [open, setOpen] = useState<'switch' | 'archive' | 'record' | null>(null)
 
   if (!data) {
     if (error instanceof ApiError && error.code === 'no_subscription') return <div className={CARD}><Empty icon={CalendarX} title={t('subs.noSub')} text={t('subs.noSubText')} /></div>
@@ -55,6 +59,11 @@ export function TenantBilling({ tenant }: { tenant: { id: string; name: string }
     toast(t('subs.reminded'), tenant.name, 'teal', Send)
   })
   const pdf = (i: Invoice) => void work.run(() => openPDF(`/tenants/${tenant.id}/invoices/${i.id}/pdf`))
+  const cancelChange = () => void work.run(async () => {
+    await platform.del(`/tenants/${tenant.id}/plan-change`)
+    toast(t('planChange.cancelled'), tenant.name, 'teal', Repeat)
+    reload()
+  })
 
   return (
     <div className="grid gap-5 xl:grid-cols-3">
@@ -68,6 +77,7 @@ export function TenantBilling({ tenant }: { tenant: { id: string; name: string }
             [s.daysLeft < 0 ? t('subs.ended') : t('subs.renews'), <>{fmtDate(s.renewsAt)} <span className="block text-[11px] font-normal text-slate-400">{days(s)}</span></>],
           ]} />
         </div>
+        {data.change && <div className="mt-4"><PendingChange change={data.change} busy={work.busy} onCancel={archive ? cancelChange : undefined} /></div>}
         {!on && <div className="mt-4"><Note tone="rose" icon={CalendarX}>{t('subs.expiredNote')}</Note></div>}
         {s.status === 'grace' && <div className="mt-4"><Note tone="amber" icon={Hourglass}>{t('subs.graceNote', { date: fmtDate(s.graceEndsAt) })}</Note></div>}
         <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-200 p-3 dark:border-slate-700">
@@ -75,13 +85,16 @@ export function TenantBilling({ tenant }: { tenant: { id: string; name: string }
           <Switch on={on} disabled={s.status === 'archived' || !(on ? manage : extend)} label={t('subs.switchLabel', { name: tenant.name })} onChange={() => setOpen('switch')} />
         </div>
         <div className="mt-3 grid gap-2">
+          {pay && open1 && <Button kind="primary" icon={BadgeIndianRupee} size="h-9 px-3 w-full" onClick={() => setOpen('record')}>{t('pay.record')}</Button>}
           {manage && on && !open1 && <Button kind="primary" icon={FilePlus2} size="h-9 px-3 w-full" disabled={work.busy} onClick={issue}>{t('subs.issue')}</Button>}
           {manage && <Button icon={Send} size="h-9 px-3 w-full" disabled={work.busy} onClick={remind}>{t('subs.remind')}</Button>}
           {archive && data.canArchive && <Button icon={Archive} size="h-9 px-3 w-full" onClick={() => setOpen('archive')}>{t('subs.archive')}</Button>}
         </div>
+        {data.creditPaise > 0 && <div className="mt-3"><Note tone="emerald" icon={BadgeIndianRupee}>{t('pay.credit')}: <b>{inr(data.creditPaise)}</b></Note></div>}
         {work.error && <div className="mt-3"><Note tone="rose" icon={CalendarX}>{work.error}</Note></div>}
       </section>
       <div className="space-y-5 xl:col-span-2">
+        {seePayments && <section className={CARD}><CardHead title={t('pay.fromTenant')} sub={t('pay.fromTenantText')} /><PayTable rows={data.payments} tenantId={tenant.id} /></section>}
         <section className={CARD}>
           <CardHead title={t('subs.invoices')} sub={t('subs.invoicesText')} />
           <Table
@@ -113,6 +126,7 @@ export function TenantBilling({ tenant }: { tenant: { id: string; name: string }
       </div>
       {open === 'switch' && <SwitchDialog tenant={tenant} off={on} cycle={data.plan?.cycle ?? 'yearly'} onClose={() => { setOpen(null); void refetch() }} />}
       {open === 'archive' && <ArchiveDialog tenant={tenant} onClose={() => setOpen(null)} />}
+      {open === 'record' && open1 && <RecordDialog tenant={tenant} invoice={{ id: open1.id, number: open1.number, balancePaise: open1.totalPaise - open1.paidPaise }} onClose={() => setOpen(null)} />}
     </div>
   )
 }

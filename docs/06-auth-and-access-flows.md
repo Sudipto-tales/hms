@@ -19,10 +19,12 @@ support/debugging, not routine access.
   per-account consent flag, revocable anytime.
   - Optionally: tenant admin grants consent **on behalf of** a staff user for a
     bounded window ("allow support for 24h").
-- **Time-boxed.** An impersonation session is short-lived (e.g. 30–60 min) and
-  auto-ends.
-- **Scoped.** The SaaS admin acts with that user's permissions — no more. They
-  cannot escalate inside the tenant.
+- **Time-boxed.** An impersonation session lasts **30 minutes** and auto-ends
+  (G1, decided in step 09).
+- **Scoped.** **Read-only by default**; "allow changes" is a separate tick, and a
+  reason is required. Even with changes allowed, the SaaS admin acts with that
+  user's permissions — no more — and can never accept terms, change consent,
+  confirm a password or reach the platform console with that session.
 - **No secrets exposed.** Impersonation never reveals the user's password; it
   mints a short-lived impersonation token instead.
 - **Visible.** A persistent banner — *"Support session active: SaaS admin acting
@@ -39,7 +41,7 @@ support/debugging, not routine access.
 
 ```
 SaaS admin → selects tenant/user → account has consent=ON
-          → re-auth (MFA) → system mints impersonation token (TTL 60m)
+          → re-auth (MFA) → one-time code (60 s) → hospital page trades it for a session (TTL 30m)
           → SaaS admin lands in tenant UI with "support session" banner
           → acts (scoped to that user's permissions)
           → session ends (manual "Exit" or TTL) → audit entry closed

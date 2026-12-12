@@ -49,38 +49,71 @@ type facts struct {
 	plan    modules.Billing
 	hasPlan bool
 	buyer   tenant.Buyer
+	// A plan change waiting for renewal, the plan it moves to, and what the hospital uses now.
+	change  *subdb.PlanChange
+	target  modules.PlanOffer
+	usage   usage
+	dropped string // set by issue when the change no longer fits
 }
 
-func (s *Service) factsOf(ctx context.Context, id uuid.UUID) (f facts, err error) {
+func (s *Service) factsOf(ctx context.Context, id uuid.UUID) (f *facts, err error) {
+	f = &facts{}
 	if f.plan, f.hasPlan, err = s.Plans.BillingOf(ctx, id); err != nil {
 		return f, err
 	}
-	f.buyer, err = s.Tenants.BuyerOf(ctx, id)
+	if f.buyer, err = s.Tenants.BuyerOf(ctx, id); err != nil {
+		return f, err
+	}
+	var change subdb.PlanChange
+	err = s.tx(ctx, func(_ pgx.Tx, q *subdb.Queries) (err error) {
+		change, err = q.PendingChange(ctx, id)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return f, nil
+	}
+	if err != nil {
+		return f, err
+	}
+	f.change = &change
+	if f.target, err = s.Plans.VersionOf(ctx, change.ToVersionID); err != nil {
+		return f, err
+	}
+	f.usage, err = s.usageOf(ctx, id, f.buyer)
 	return f, err
 }
 
 // issue makes the invoice for the period starting at the renewal date, inside the caller's transaction, and moves
 // a trial or active subscription to due. An invoice that already exists for the period is returned with existed.
-func (s *Service) issue(ctx context.Context, tx pgx.Tx, q *subdb.Queries, t tenant.Tenant, f facts, sub *subdb.Subscription, a *actor) (inv subdb.PlatformInvoice, existed bool, err error) {
-	set, err := q.Settings(ctx)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return inv, false, errNoSettings
-	}
-	if err != nil {
-		return inv, false, err
-	}
-	b, buyer := f.plan, f.buyer
-	switch {
-	case !f.hasPlan:
+// A plan change waiting for renewal prices it, if usage still fits the new plan; else the change is dropped.
+func (s *Service) issue(ctx context.Context, tx pgx.Tx, q *subdb.Queries, t tenant.Tenant, f *facts, sub *subdb.Subscription, a *actor) (inv subdb.PlatformInvoice, existed bool, err error) {
+	if !f.hasPlan {
 		return inv, false, errNoPlan
-	case b.PricePaise == nil:
-		return inv, false, errCustom
-	}
-	code, place := placeOf(buyer.GSTIN, buyer.State)
-	if code == "" {
-		return inv, false, errNoState
 	}
 	now := s.Now()
+	b := f.plan
+	var change *subdb.PlanChange
+	if f.change != nil {
+		pending, err := q.LockPendingChange(ctx, t.ID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return inv, false, err
+		}
+		if err == nil && pending.ID == f.change.ID && pending.RenewalInvoiceID == nil {
+			if why := overLimit(f.target.Limits, f.usage); why != "" {
+				if err := s.dropChange(ctx, tx, q, a, pending, "Cancelled at renewal: "+why, now); err != nil {
+					return inv, false, err
+				}
+				f.dropped = why
+			} else {
+				change = &pending
+				b = modules.Billing{Plan: f.target.Name, VersionID: f.target.VersionID, Version: f.target.Version, Cycle: pending.ToCycle,
+					PricePaise: f.target.Price(pending.ToCycle), Limits: f.target.Limits}
+			}
+		}
+	}
+	if b.PricePaise == nil {
+		return inv, false, errCustom
+	}
 	start, end := periodOf(sub.RenewsAt, b.Cycle)
 	inv, err = q.ForPeriod(ctx, subdb.ForPeriodParams{TenantID: t.ID, PeriodStart: start})
 	if err == nil {
@@ -89,38 +122,73 @@ func (s *Service) issue(ctx context.Context, tx pgx.Tx, q *subdb.Queries, t tena
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return inv, false, err
 	}
+	desc := fmt.Sprintf("HMS %s (v%d), %s subscription, %s to %s", b.Plan, b.Version, b.Cycle, date(start), date(end))
+	inv, err = s.addInvoice(ctx, tx, q, t, f.buyer, a, newInvoice{kind: "renewal", start: start, end: end, due: sub.RenewsAt, taxable: *b.PricePaise, desc: desc})
+	if err != nil {
+		return inv, false, err
+	}
+	if change != nil {
+		if err := q.LinkRenewal(ctx, subdb.LinkRenewalParams{ID: change.ID, RenewalInvoiceID: &inv.ID}); err != nil {
+			return inv, false, err
+		}
+	}
+	if err := s.invoiced(ctx, tx, q, sub, a, inv, now); err != nil {
+		return inv, false, err
+	}
+	if err := s.useCredit(ctx, tx, q, sub, inv, b.Cycle); err != nil {
+		return inv, false, err
+	}
+	inv, err = q.Invoice(ctx, subdb.InvoiceParams{TenantID: t.ID, ID: inv.ID})
+	return inv, false, err
+}
 
-	price := *b.PricePaise
-	tax := taxOf(price, code == set.Gstin[:2])
+type newInvoice struct {
+	kind            string
+	start, end, due time.Time
+	taxable         int64
+	desc            string
+}
+
+// addInvoice numbers and stores one GST invoice of a single line, inside the caller's transaction.
+func (s *Service) addInvoice(ctx context.Context, tx pgx.Tx, q *subdb.Queries, t tenant.Tenant, buyer tenant.Buyer, a *actor, n newInvoice) (inv subdb.PlatformInvoice, err error) {
+	set, err := q.Settings(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return inv, errNoSettings
+	}
+	if err != nil {
+		return inv, err
+	}
+	code, place := placeOf(buyer.GSTIN, buyer.State)
+	if code == "" {
+		return inv, errNoState
+	}
+	now := s.Now()
+	tax := taxOf(n.taxable, code == set.Gstin[:2])
 	fy := fyOf(now)
 	seq, err := q.NextNumber(ctx, subdb.NextNumberParams{Prefix: set.InvoicePrefix, Fy: fy})
 	if err != nil {
-		return inv, false, err
+		return inv, err
 	}
 	seller, err := json.Marshal(Party{Name: set.LegalName, GSTIN: set.Gstin, State: set.State, StateCode: set.Gstin[:2], Address: set.Address, Email: set.Email})
 	if err != nil {
-		return inv, false, err
+		return inv, err
 	}
 	bought, err := json.Marshal(Party{Name: buyer.Name, GSTIN: buyer.GSTIN, State: place, StateCode: code, City: buyer.City, Address: buyer.Address})
 	if err != nil {
-		return inv, false, err
+		return inv, err
 	}
-	inv, err = q.AddInvoice(ctx, subdb.AddInvoiceParams{TenantID: t.ID, Number: number(set.InvoicePrefix, fy, seq), IssuedAt: now, DueAt: sub.RenewsAt,
-		PeriodStart: start, PeriodEnd: end, Seller: seller, Buyer: bought, PlaceOfSupply: code + "-" + place,
+	inv, err = q.AddInvoice(ctx, subdb.AddInvoiceParams{TenantID: t.ID, Number: number(set.InvoicePrefix, fy, seq), IssuedAt: now, DueAt: n.due,
+		PeriodStart: n.start, PeriodEnd: n.end, Seller: seller, Buyer: bought, PlaceOfSupply: code + "-" + place,
 		TaxablePaise: tax.Taxable, CgstPaise: tax.CGST, SgstPaise: tax.SGST, IgstPaise: tax.IGST, RoundOffPaise: tax.RoundOff, TotalPaise: tax.Total,
-		ByUser: a.id(), ByName: a.name()})
+		ByUser: a.id(), ByName: a.name(), Kind: n.kind})
 	if err != nil {
-		return inv, false, err
+		return inv, err
 	}
-	desc := fmt.Sprintf("HMS %s (v%d), %s subscription, %s to %s", b.Plan, b.Version, b.Cycle, date(start), date(end))
-	if err := q.AddLine(ctx, subdb.AddLineParams{TenantID: t.ID, InvoiceID: inv.ID, Line: 1, Description: desc, Sac: SAC, Quantity: 1,
-		UnitPaise: price, AmountPaise: price}); err != nil {
-		return inv, false, err
+	if err := q.AddLine(ctx, subdb.AddLineParams{TenantID: t.ID, InvoiceID: inv.ID, Line: 1, Description: n.desc, Sac: SAC, Quantity: 1,
+		UnitPaise: n.taxable, AmountPaise: n.taxable}); err != nil {
+		return inv, err
 	}
-	if err := record(ctx, tx, a, "invoice.issued", t.ID, map[string]string{"number": inv.Number, "totalPaise": fmt.Sprint(inv.TotalPaise)}); err != nil {
-		return inv, false, err
-	}
-	return inv, false, s.invoiced(ctx, tx, q, sub, a, inv, now)
+	return inv, record(ctx, tx, a, "invoice.issued", t.ID, map[string]string{"number": inv.Number, "kind": n.kind, "totalPaise": fmt.Sprint(inv.TotalPaise)})
 }
 
 func (s *Service) invoiced(ctx context.Context, tx pgx.Tx, q *subdb.Queries, sub *subdb.Subscription, a *actor, inv subdb.PlatformInvoice, now time.Time) error {
@@ -153,6 +221,7 @@ func (s *Service) issueNow(ctx context.Context, a *actor, t tenant.Tenant) (inv 
 	if err != nil {
 		return inv, err
 	}
+	s.tellDropped(ctx, t, f)
 	return inv, s.forget(ctx, t.ID)
 }
 

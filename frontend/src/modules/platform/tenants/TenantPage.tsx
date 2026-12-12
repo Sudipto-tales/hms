@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Blocks, CircleX, Gem, GitBranch, Globe, History, KeyRound, LayoutDashboard, LoaderCircle, LogOut, NotebookPen, Palette, Pencil, Power, RefreshCw, Rocket, Save, Send, ShieldCheck, UserRoundCog, Users, Wrench, type LucideIcon } from 'lucide-react'
+import { Ban, Blocks, ChartColumn, CircleX, Gem, GitBranch, Globe, History, KeyRound, LayoutDashboard, LoaderCircle, LogOut, NotebookPen, Palette, Pencil, Power, RefreshCw, Rocket, Save, Send, ShieldCheck, UserRoundCog, Users, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
@@ -17,17 +17,20 @@ import { platform } from '../api.ts'
 import { usePriceText, useTenantModules, type TenantPlan } from '../plans/plans.ts'
 import { useCan } from '../session.ts'
 import { AdminsDialog } from './AdminsDialog.tsx'
+import { SupportCard } from '../access/SupportCard.tsx'
 import { CategoryBadge, Logo, StateBadge } from './parts.tsx'
 import { StatusDialog } from './StatusDialog.tsx'
 import { TenantForm } from './TenantForm.tsx'
 import { Channels } from './Channels.tsx'
 import { TenantBilling } from '../billing/TenantBilling.tsx'
 import { TenantModules } from './TenantModules.tsx'
+import { StorageMeter, UsageTab } from './Usage.tsx'
+import { useUsage, type Storage } from './meters.ts'
 import { hostOf, useReloadTenants, useTenant, type TenantDetails } from './tenants.ts'
 import { readable, type Look, type PictureKind } from './theme.ts'
 import { ThemeEditor } from './ThemeEditor.tsx'
 
-const TABS = [['overview', LayoutDashboard], ['users', Users], ['modules', Blocks], ['theme', Palette], ['billing', Gem], ['channels', Send], ['security', ShieldCheck], ['activity', History], ['notes', NotebookPen]] as const satisfies [string, LucideIcon][]
+const TABS = [['overview', LayoutDashboard], ['users', Users], ['modules', Blocks], ['usage', ChartColumn], ['theme', Palette], ['billing', Gem], ['channels', Send], ['security', ShieldCheck], ['activity', History], ['notes', NotebookPen]] as const satisfies [string, LucideIcon][]
 type Tab = (typeof TABS)[number][0]
 type Props = { tenant: TenantDetails; manage: boolean }
 
@@ -71,6 +74,7 @@ function Loaded({ id, tab }: { id: string; tab: Tab }) {
           {data.status === 'provisioning' && <Provisioning id={id} manage={manage} />}
           {tab === 'overview' && <Overview tenant={data} manage={manage} onSwitch={() => setOpen('switch')} />}
           {tab === 'users' && <UsersTab tenant={data} manage={manage} />}
+          {tab === 'usage' && <UsageTab id={data.id} />}
           {tab === 'modules' && <TenantModules id={id} />}
           {tab === 'theme' && <ThemeTab tenant={data} manage={manage} />}
           {tab === 'billing' && <TenantBilling tenant={data} />}
@@ -151,6 +155,7 @@ function Overview({ tenant, manage, onSwitch }: Props & { onSwitch: () => void }
   const { t } = useTranslation()
   const users = useUsers(tenant.id)
   const modules = useTenantModules(tenant.id)
+  const usage = useUsage(tenant.id)
   const plan = modules.data?.plan
   const off = tenant.status === 'inactive'
   const none = '—'
@@ -175,7 +180,7 @@ function Overview({ tenant, manage, onSwitch }: Props & { onSwitch: () => void }
       </div>
       <div className="space-y-5">
         <section className={`${CARD} p-5`}>
-          {plan ? <PlanCard plan={plan} logins={loginsOf(users.data)} branches={tenant.branches} /> : modules.data ? <p className="text-sm text-slate-500">{t('tenantModules.noPlan')}</p> : modules.isError ? <Failed onRetry={() => void modules.refetch()} /> : <Loading />}
+          {plan ? <PlanCard plan={plan} logins={loginsOf(users.data)} branches={tenant.branches} storage={usage.data?.storage} /> : modules.data ? <p className="text-sm text-slate-500">{t('tenantModules.noPlan')}</p> : modules.isError ? <Failed onRetry={() => void modules.refetch()} /> : <Loading />}
         </section>
         {tenant.history.length > 0 && (
           <section className={`${CARD} p-5`}>
@@ -198,7 +203,7 @@ function Overview({ tenant, manage, onSwitch }: Props & { onSwitch: () => void }
   )
 }
 
-function PlanCard({ plan, logins, branches }: { plan: TenantPlan; logins: number; branches: number }) {
+function PlanCard({ plan, logins, branches, storage }: { plan: TenantPlan; logins: number; branches: number; storage?: Storage }) {
   const { t } = useTranslation()
   const price = usePriceText()
   const ended = !!plan.trialEndsAt && isPast(plan.trialEndsAt)
@@ -215,7 +220,7 @@ function PlanCard({ plan, logins, branches }: { plan: TenantPlan; logins: number
     <>
       <div className="flex items-center gap-3"><span className={`grid h-10 w-10 place-items-center rounded-xl ${TONES.teal}`}><Gem className="h-4 w-4" /></span><div className="flex-1"><p className="font-semibold">{plan.name}</p><p className="text-xs text-slate-500">{price(plan)}</p></div></div>
       {plan.trialEndsAt && <p className="mt-4 flex justify-between rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/60"><span className="text-slate-500">{t(ended ? 'tenant.trialEnded' : 'tenant.trialEnds')}</span><b>{fmtDate(plan.trialEndsAt)}</b></p>}
-      <div className="mt-4 space-y-4">{meter(KeyRound, t('tenant.logins'), logins, plan.limits.users)}{meter(GitBranch, t('tenant.branches'), branches, plan.limits.branches)}</div>
+      <div className="mt-4 space-y-4">{meter(KeyRound, t('tenant.logins'), logins, plan.limits.users)}{meter(GitBranch, t('tenant.branches'), branches, plan.limits.branches)}{storage && <StorageMeter storage={storage} />}</div>
     </>
   )
 }
@@ -241,6 +246,7 @@ function UsersTab({ tenant, manage }: Props) {
           <Tile icon={Power} tone="emerald" label={t('admins.status.active')} value={data.status.active} /><Tile icon={Wrench} tone="amber" label={t('admins.status.invited')} value={data.status.invited} /><Tile icon={Ban} tone="slate" label={t('admins.status.disabled')} value={data.status.disabled} />
         </div>
       </section>
+      <div className="xl:col-span-3"><SupportCard tenant={tenant} /></div>
       {admins && <AdminsDialog tenant={tenant} manage={manage} onClose={() => { setAdmins(false); void refetch() }} />}
     </div>
   )

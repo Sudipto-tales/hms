@@ -23,3 +23,6 @@ UPDATE provisioning_runs SET status = 'running', error = '', updated_at = now() 
 -- name: Again :execrows
 UPDATE provisioning_runs SET status = 'running', error = '', updated_at = now()
 WHERE tenant_id = $1 AND (status = 'failed' OR (status = 'running' AND updated_at < now() - interval '1 minute'));
+
+-- name: FailedRuns :many
+SELECT tenant_id FROM provisioning_runs WHERE status = 'failed';

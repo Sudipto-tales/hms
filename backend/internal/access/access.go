@@ -18,6 +18,10 @@ type Rule struct {
 	BeforeTerms bool
 	// Hospital routes: works after the subscription has ended (sign-in, the Renew screen).
 	OpenWhenEnded bool
+	// Hospital routes: the person themselves only, never the HMS team acting as them (persona).
+	OwnOnly bool
+	// Hospital routes: a write a read-only persona session may still make (signing out).
+	ReadOnlyOK bool
 }
 
 func Public() Rule             { return Rule{Public: true} }
@@ -26,6 +30,8 @@ func Can(perm string) Rule     { return Rule{Perm: perm} }
 func (r Rule) Again() Rule     { r.Reauth = true; return r }
 func (r Rule) Early() Rule     { r.BeforeTerms = true; return r }
 func (r Rule) WhenEnded() Rule { r.OpenWhenEnded = true; return r }
+func (r Rule) Own() Rule       { r.OwnOnly = true; return r }
+func (r Rule) Leaving() Rule   { r.ReadOnlyOK = true; return r }
 
 type Handler func(w http.ResponseWriter, r *http.Request) error
 

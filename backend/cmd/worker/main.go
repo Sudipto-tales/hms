@@ -11,6 +11,7 @@ import (
 
 	"hms/internal/audit"
 	"hms/internal/config"
+	"hms/internal/deploys"
 	"hms/internal/files"
 	"hms/internal/hospitalauth"
 	"hms/internal/modules"
@@ -18,8 +19,11 @@ import (
 	"hms/internal/platform"
 	"hms/internal/platformauth"
 	"hms/internal/provision"
+	"hms/internal/safe"
 	"hms/internal/subscription"
+	"hms/internal/syscheck"
 	"hms/internal/tenant"
+	"hms/internal/usage"
 )
 
 func main() {
@@ -45,9 +49,9 @@ func main() {
 		os.Exit(1)
 	}
 	mods := modules.Open(deps, tenants)
-	people := &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: auth.Mail, Tenants: tenants, Modules: mods, Secure: !cfg.Local(), Now: time.Now}
+	people := &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: auth.Mail, Tenants: tenants, Modules: mods, Secure: !cfg.Local(), Now: time.Now, Team: auth}
 	makes := &provision.Service{DB: deps.Data, Redis: deps.Redis, Tenants: tenants, Modules: mods, People: people}
-	subs := &subscription.Service{DB: deps.Data, Redis: deps.Redis, Files: store, Mail: auth.Mail, Plans: mods, Tenants: tenants, People: people, Now: time.Now}
+	subs := &subscription.Service{DB: deps.Data, Redis: deps.Redis, Files: store, Mail: auth.Mail, Plans: mods, Tenants: tenants, People: people, Box: auth.Box, Team: auth, Now: time.Now}
 	people.Subscriptions, mods.AfterPlan = subs, subs.Start
 
 	redis := asynq.RedisClientOpt{Addr: cfg.RedisAddr}
@@ -56,7 +60,10 @@ func main() {
 		asynq.Config{Concurrency: 5, Queues: map[string]int{"critical": 6, "default": 3, "low": 1}},
 	)
 	mux := asynq.NewServeMux()
-	mux.HandleFunc(audit.TaskMaintain, audit.Maintain(deps.DB))
+	job := func(name string, h asynq.HandlerFunc) asynq.HandlerFunc {
+		return syscheck.Job(deps.DB, time.Now, name, h)
+	}
+	mux.HandleFunc(audit.TaskMaintain, job(audit.TaskMaintain, audit.Maintain(deps.DB)))
 	mux.HandleFunc(provision.Task, makes.Handle)
 	channels, err := notify.Open(deps.Data, cfg.MasterKeys, notify.LiveProviders(cfg.Local()), notify.Queue(asynq.NewClient(redis)))
 	if err != nil {
@@ -64,8 +71,28 @@ func main() {
 		os.Exit(1)
 	}
 	mux.HandleFunc(notify.Task, channels.Handle)
-	mux.HandleFunc(notify.TaskMaintain, channels.Maintain)
-	mux.HandleFunc(subscription.TaskDaily, func(ctx context.Context, _ *asynq.Task) error { return subs.Run(ctx) })
+	mux.HandleFunc(notify.TaskMaintain, job(notify.TaskMaintain, channels.Maintain))
+	use := &usage.Service{DB: deps.Data, Redis: deps.Redis, Modules: mods, Tenants: tenants, People: people, Now: time.Now}
+	mux.HandleFunc(usage.TaskDaily, job(usage.TaskDaily, use.Handle))
+	mux.HandleFunc(subscription.TaskDaily, job(subscription.TaskDaily, func(ctx context.Context, _ *asynq.Task) error { return subs.Run(ctx) }))
+	sys := syscheck.Open(cfg, deps, store, auth)
+	sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: subs.Board, Channels: channels.Health, Admins: people.AdminSafety, Failed: makes.FailedRuns, Storage: use.StorageOf, Now: time.Now})
+	if err := sys.Sync(context.Background()); err != nil {
+		slog.Error("startup", "err", err)
+		os.Exit(1)
+	}
+	mux.HandleFunc(syscheck.TaskTick, sys.HandleTick)
+	mux.HandleFunc(syscheck.TaskMaintain, job(syscheck.TaskMaintain, sys.HandleMaintain))
+	if err := syscheck.Job(deps.DB, time.Now, syscheck.WorkerStarted, func(context.Context, *asynq.Task) error { return nil })(context.Background(), nil); err != nil {
+		slog.Error("startup", "err", err)
+	}
+	ships := &deploys.Service{DB: deps.DB, Data: deps.Data, Cfg: cfg, Now: time.Now}
+	if err := ships.Record(context.Background(), "worker"); err != nil {
+		slog.Error("deployment not recorded", "err", err)
+	}
+	beat, stop := context.WithCancel(context.Background())
+	defer stop()
+	safe.Go("worker heartbeat", func() { syscheck.Beat(beat, deps.Redis, time.Now) })
 
 	// 20:30 UTC is 2 am in India.
 	nightly := asynq.NewScheduler(redis, nil)
@@ -77,8 +104,22 @@ func main() {
 		slog.Error("schedule", "err", err)
 		os.Exit(1)
 	}
+	// 18:45 UTC is 00:15 in India: yesterday's counters are complete.
+	if _, err := nightly.Register("45 18 * * *", asynq.NewTask(usage.TaskDaily, nil), asynq.MaxRetry(3)); err != nil {
+		slog.Error("schedule", "err", err)
+		os.Exit(1)
+	}
 	// 03:30 UTC is 09:00 in India (G23): reminders arrive in working hours.
 	if _, err := nightly.Register("30 3 * * *", asynq.NewTask(subscription.TaskDaily, nil), asynq.MaxRetry(2)); err != nil {
+		slog.Error("schedule", "err", err)
+		os.Exit(1)
+	}
+	if _, err := nightly.Register("50 20 * * *", asynq.NewTask(syscheck.TaskMaintain, nil), asynq.MaxRetry(3)); err != nil {
+		slog.Error("schedule", "err", err)
+		os.Exit(1)
+	}
+	// Every minute; Unique: a slow tick never piles up behind itself.
+	if _, err := nightly.Register("* * * * *", asynq.NewTask(syscheck.TaskTick, nil), asynq.MaxRetry(0), asynq.Timeout(50*time.Second), asynq.Unique(55*time.Second)); err != nil {
 		slog.Error("schedule", "err", err)
 		os.Exit(1)
 	}

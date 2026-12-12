@@ -729,8 +729,8 @@ func TestRoles(t *testing.T) {
 	h := w.hospital(t, "Hospital Standard")
 	p := w.newPlan(t, false)
 	reads := map[string][]string{
-		"/plans":                        {"owner", "finance", "support", "viewer"},
-		"/tenants/" + h.id + "/modules": {"owner", "finance", "support", "viewer"},
+		"/plans":                        {"owner", "finance", "support", "viewer", "developer"}, // Developer views too (G5)
+		"/tenants/" + h.id + "/modules": {"owner", "finance", "support", "viewer", "developer"},
 		"/modules":                      {"owner", "finance", "support", "viewer", "developer"},
 		"/modules/hospitals":            {"owner", "developer"},
 	}
@@ -877,5 +877,25 @@ func TestEveryRoutesModuleIsInTheCatalogue(t *testing.T) {
 		if r.Module != "" && !slices.ContainsFunc(modules.Catalogue, func(m modules.Module) bool { return m.Key == r.Module }) {
 			t.Errorf("%s belongs to the unknown module %q", r.Path, r.Module)
 		}
+	}
+}
+
+func TestGateCountsUse(t *testing.T) {
+	w := newWorld(t)
+	sun := w.hospital(t, "Hospital Standard")
+	var mu sync.Mutex
+	used := map[string]int{}
+	w.mods.Used = func(_ context.Context, id uuid.UUID, module string) {
+		mu.Lock()
+		defer mu.Unlock()
+		used[id.String()+"/"+module]++
+	}
+	w.open(t, sun, "lab")
+	w.open(t, sun, "lab")
+	w.shut(t, sun, "radiology") // refused calls aren't use
+	mu.Lock()
+	defer mu.Unlock()
+	if len(used) != 1 || used[sun.id+"/lab"] != 2 {
+		t.Fatal(used)
 	}
 }

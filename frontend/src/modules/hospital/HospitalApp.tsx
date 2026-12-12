@@ -14,11 +14,17 @@ import { doorApi, hospital } from './api.ts'
 import { InvitePage } from './auth/InvitePage.tsx'
 import { LoginPage } from './auth/LoginPage.tsx'
 import { VerifyPage } from './auth/VerifyPage.tsx'
+import { ForgotPage } from './auth/ForgotPage.tsx'
+import { PersonaPage } from './auth/PersonaPage.tsx'
 import { RequireSession } from './HospitalShell.tsx'
 import { HospitalContext, type Hospital } from './session.ts'
 
 const HomePage = lazy(() => import('./HomePage.tsx'))
 const SubscriptionPage = lazy(() => import('./subscription/SubscriptionPage.tsx'))
+const SupportAccessPage = lazy(() => import('./account/SupportAccessPage.tsx'))
+const AuditPage = lazy(() => import('./audit/AuditPage.tsx'))
+const SettingsPage = lazy(() => import('./settings/SettingsPage.tsx'))
+const DepartmentsPage = lazy(() => import('./settings/DepartmentsPage.tsx'))
 
 export default function HospitalApp() {
   const [queries] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
@@ -34,9 +40,15 @@ export default function HospitalApp() {
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/invite" element={<InvitePage />} />
                 <Route path="/verify" element={<VerifyPage />} />
+                <Route path="/forgot" element={<ForgotPage />} />
+                <Route path="/persona" element={<PersonaPage />} />
                 <Route element={<RequireSession />}>
                   <Route path="/" element={<HomePage />} />
                   <Route path="/subscription" element={<SubscriptionPage />} />
+                  <Route path="/support-access" element={<SupportAccessPage />} />
+                  <Route path="/audit" element={<AuditPage />} />
+                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/departments" element={<DepartmentsPage />} />
                   <Route path="*" element={<NotFound />} />
                 </Route>
               </Routes>

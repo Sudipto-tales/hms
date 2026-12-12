@@ -159,6 +159,8 @@ deal). Overrides show as "Extra" on the tenant and on the invoice.
 
 ### 3.1 Platform roles (more than one team member)
 
+**Developer (G5, decided in step 10):** system map, alerts, deployments, and view (no patient data); no tenant or finance actions. Audit export: Owner only.
+
 | Permission | Owner | Finance | Support | Viewer |
 |---|---|---|---|---|
 | Create / edit tenant, theme, modules | ● | — | — | — |

@@ -2,6 +2,7 @@ package hospitalauth
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"hms/internal/access"
+	"hms/internal/audit"
 	"hms/internal/hospitalauth/hospitaldb"
 	"hms/internal/httpx"
 	"hms/internal/modules"
@@ -25,6 +27,7 @@ type Principal struct {
 	Admin    bool
 	Accepted bool // the current terms
 	Reauth   time.Time
+	Persona  *Persona // set: the HMS team acting as this user
 	token    string
 }
 
@@ -40,7 +43,6 @@ func From(ctx context.Context) Principal {
 
 var signInAgain = map[session.State]*httpx.Error{
 	session.None:    {Status: http.StatusUnauthorized, Code: "not_signed_in", Message: "Please sign in."},
-	session.Idle:    {Status: http.StatusUnauthorized, Code: "idle_timeout", Message: "Signed out after 30 minutes without activity."},
 	session.Expired: {Status: http.StatusUnauthorized, Code: "session_expired", Message: "Please sign in again."},
 	session.Evicted: {Status: http.StatusUnauthorized, Code: "signed_in_elsewhere", Message: "Signed out because this account signed in elsewhere."},
 }
@@ -57,6 +59,15 @@ func (s *Service) Guard(_ http.ResponseWriter, r *http.Request, rule access.Rule
 	p, err := s.principal(r)
 	if err != nil {
 		return r, err
+	}
+	if p.Persona != nil {
+		switch {
+		case rule.OwnOnly:
+			return r, errOwnOnly
+		case !p.Persona.Write && !rule.ReadOnlyOK && r.Method != http.MethodGet && r.Method != http.MethodHead:
+			return r, errReadOnly
+		}
+		r = r.WithContext(audit.Support(r.Context(), p.Persona.ID, p.Persona.By))
 	}
 	switch {
 	case p.Admin && !p.Accepted && !rule.BeforeTerms:
@@ -87,14 +98,28 @@ func (s *Service) principal(r *http.Request) (Principal, error) {
 	if token == "" {
 		return Principal{}, signInAgain[session.None]
 	}
-	state, sess, err := s.sessions(t).Touch(ctx, token)
+	pol, err := s.policy(ctx, t)
 	if err != nil {
 		return Principal{}, err
+	}
+	store := s.sessions(t)
+	store.Idle = time.Duration(pol.IdleMinutes) * time.Minute
+	state, sess, err := store.Touch(ctx, token)
+	if err != nil {
+		return Principal{}, err
+	}
+	if state == session.None {
+		if p, ok, err := s.personaPrincipal(ctx, t, token); err != nil || ok {
+			return p, err
+		}
 	}
 	if state == session.Idle {
 		if err := s.log(ctx, t, s.event(&sess.UserID, "session.idle_timeout", httpx.ClientOf(r), nil)); err != nil {
 			return Principal{}, err
 		}
+	}
+	if state == session.Idle {
+		return Principal{}, idleError(pol.IdleMinutes)
 	}
 	if state != session.Active {
 		return Principal{}, signInAgain[state]
@@ -107,7 +132,7 @@ func (s *Service) principal(r *http.Request) (Principal, error) {
 	if p.User.Status != "active" {
 		return Principal{}, signInAgain[session.None]
 	}
-	return Principal{p.User, p.Admin, p.Accepted, sess.Reauth, token}, nil
+	return Principal{User: p.User, Admin: p.Admin, Accepted: p.Accepted, Reauth: sess.Reauth, token: token}, nil
 }
 
 // Live, every hospital's pages call one API address: the hospital's ID keeps their cookies apart.
@@ -149,12 +174,23 @@ func (s *Service) Routes(r *access.Router) {
 	r.Handle(post, "/verify/deny", access.Public(), s.handleVerifyDeny)
 	r.Handle(post, "/invites/open", access.Public(), s.handleInviteOpen)
 	r.Handle(post, "/invites/accept", access.Public(), s.handleInviteAccept)
+	r.Handle(post, "/auth/reset/request", access.Public(), s.handleResetRequest)
+	r.Handle(post, "/auth/reset/status", access.Public(), s.handleResetStatus)
+	r.Handle(post, "/auth/reset/send", access.Public(), s.handleResetSend)
+	r.Handle(post, "/auth/reset/code", access.Public(), s.handleResetCode)
+	r.Handle(post, "/auth/reset/password", access.Public(), s.handleResetPassword)
+	r.Handle(post, "/persona/redeem", access.Public(), s.handleRedeem)
 
 	early := access.SignedIn().Early().WhenEnded()
 	r.Handle(get, "/auth/me", early, s.handleMe)
-	r.Handle(post, "/auth/logout", early, s.handleLogout)
-	r.Handle(post, "/auth/terms", early, s.handleTerms)
-	r.Handle(post, "/auth/device/forget", early, s.handleForget)
+	r.Handle(post, "/auth/logout", early.Leaving(), s.handleLogout)
+	r.Handle(post, "/auth/terms", early.Own(), s.handleTerms)
+	r.Handle(post, "/auth/reauth", access.SignedIn().Own(), s.handleReauth)
+	r.Handle(post, "/auth/device/forget", early.Own(), s.handleForget)
+	r.Handle(get, "/account/support-access", access.SignedIn().WhenEnded(), s.handleConsent)
+	r.Handle(http.MethodPut, "/account/support-access", access.SignedIn().WhenEnded().Own(), s.handleSetConsent)
+	r.Handle(get, "/audit", access.Can("audit:view"), s.handleAudit)
+	r.Handle(get, "/audit.csv", access.Can("audit:view").Own(), s.handleAuditCSV) // never under a support session: it takes the log away
 }
 
 type me struct {
@@ -170,14 +206,32 @@ type me struct {
 	Subscription any                       `json:"subscription"`
 	// Who staff should call when the subscription has ended.
 	Contact *Contact `json:"contact"`
+	// Set: the HMS team is viewing as this user.
+	Persona *personaMe `json:"persona"`
+	// The hospital's idle sign-out, for the page's own timer.
+	IdleMinutes int `json:"idleMinutes"`
+}
+
+type personaMe struct {
+	By    string    `json:"by"`
+	Write bool      `json:"write"`
+	Ends  time.Time `json:"ends"`
 }
 
 func (s *Service) me(ctx context.Context, t tenant.Tenant, p Principal, device string) (out me, err error) {
 	out.User.ID, out.User.Name, out.User.Email, out.User.Admin = p.User.ID, p.User.Name, p.User.Email, p.Admin
+	pol, err := s.policy(ctx, t)
+	if err != nil {
+		return out, err
+	}
+	out.IdleMinutes = pol.IdleMinutes
 	if p.Admin && !p.Accepted {
 		out.Terms = TermsVersion
 	}
-	if p.Admin {
+	if p.Persona != nil {
+		out.Persona = &personaMe{p.Persona.By, p.Persona.Write, p.Persona.Ends}
+	}
+	if p.Admin && p.Persona == nil {
 		if out.TrustedUntil, err = s.trustedUntil(ctx, t, p.User.ID, device); err != nil {
 			return out, err
 		}
@@ -511,8 +565,12 @@ func (s *Service) handleMe(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) error {
-	t := tenant.From(r.Context())
-	if err := s.logout(r.Context(), t, From(r.Context()), httpx.ClientOf(r)); err != nil {
+	t, p := tenant.From(r.Context()), From(r.Context())
+	if p.Persona != nil {
+		if err := s.endPersona(r.Context(), t, p.Persona.ID, "exit", httpx.ClientOf(r)); err != nil && !errors.Is(err, errNoPersona) {
+			return err
+		}
+	} else if err := s.logout(r.Context(), t, p, httpx.ClientOf(r)); err != nil {
 		return err
 	}
 	s.setCookie(w, t, sessionCookie, "", -1)
@@ -545,5 +603,171 @@ func (s *Service) handleForget(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// The reset cookie lives only on the reset routes, for as long as a request can wait.
+func (s *Service) setResetCookie(w http.ResponseWriter, t tenant.Tenant, value string, maxAge int) {
+	//nolint:gosec // Secure is off only on local http
+	http.SetCookie(w, &http.Cookie{Name: cookieName(resetCookie, t), Value: value, Path: tenant.Prefix + "/auth/reset", MaxAge: maxAge,
+		HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteStrictMode})
+}
+
+type resetBody struct {
+	Email string `json:"email"`
+}
+
+func (b *resetBody) Validate(f validate.Fields) { f.Email("email", &b.Email) }
+
+func (s *Service) handleResetRequest(w http.ResponseWriter, r *http.Request) error {
+	var b resetBody
+	if err := httpx.Decode(w, r, &b); err != nil {
+		return err
+	}
+	t := tenant.From(r.Context())
+	browser, err := s.requestReset(r.Context(), t, b.Email, httpx.ClientOf(r))
+	if err != nil {
+		return err
+	}
+	s.setResetCookie(w, t, browser, int(pendingFor.Seconds()))
+	httpx.Write(w, http.StatusOK, resetState{State: "pending"})
+	return nil
+}
+
+type emptyBody struct{}
+
+func (*emptyBody) Validate(validate.Fields) {}
+
+// Asked every few seconds while waiting, so it isn't counted.
+func (s *Service) handleResetStatus(w http.ResponseWriter, r *http.Request) error {
+	var b emptyBody
+	if err := httpx.Decode(w, r, &b); err != nil {
+		return err
+	}
+	out, err := s.resetStatus(r.Context(), tenant.From(r.Context()), cookieOf(r, resetCookie), httpx.ClientOf(r))
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, http.StatusOK, out)
+	return nil
+}
+
+func (s *Service) handleResetSend(w http.ResponseWriter, r *http.Request) error {
+	var b emptyBody
+	ctx, t, c, err := s.decode(w, r, "resetstep", 100, &b)
+	if err != nil {
+		return err
+	}
+	wait, err := s.sendResetCode(ctx, t, cookieOf(r, resetCookie), c)
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, http.StatusOK, map[string]int{"wait": wait})
+	return nil
+}
+
+type resetCodeBody struct {
+	Code string `json:"code"`
+}
+
+func (b *resetCodeBody) Validate(f validate.Fields) { checkCode(f, &b.Code) }
+
+func (s *Service) handleResetCode(w http.ResponseWriter, r *http.Request) error {
+	var b resetCodeBody
+	ctx, t, c, err := s.decode(w, r, "resetstep", 100, &b)
+	if err != nil {
+		return err
+	}
+	if err := s.resetCode(ctx, t, cookieOf(r, resetCookie), b.Code, c); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+type newPasswordBody struct {
+	Password string `json:"password"`
+	Answer   string `json:"answer"` // empty: check the password and give the sum
+}
+
+func (b *newPasswordBody) Validate(f validate.Fields) {
+	f.Secret("password", b.Password, password.MaxLength)
+	if b.Answer = strings.TrimSpace(b.Answer); len(b.Answer) > 5 {
+		f.Add("answer", "Enter a number.")
+	}
+}
+
+func (s *Service) handleResetPassword(w http.ResponseWriter, r *http.Request) error {
+	var b newPasswordBody
+	ctx, t, c, err := s.decode(w, r, "resetstep", 100, &b)
+	if err != nil {
+		return err
+	}
+	sum, done, err := s.newPassword(ctx, t, cookieOf(r, resetCookie), b.Password, b.Answer, c)
+	if err != nil {
+		return err
+	}
+	if done {
+		s.setResetCookie(w, t, "", -1)
+		s.setCookie(w, t, sessionCookie, "", -1)
+	}
+	httpx.Write(w, http.StatusOK, map[string]any{"done": done, "sum": sum})
+	return nil
+}
+
+type redeemBody struct {
+	Code string `json:"code"`
+}
+
+func (b *redeemBody) Validate(f validate.Fields) { f.Secret("code", b.Code, 100) }
+
+func (s *Service) handleRedeem(w http.ResponseWriter, r *http.Request) error {
+	var b redeemBody
+	ctx, t, c, err := s.decode(w, r, "persona", 30, &b)
+	if err != nil {
+		return err
+	}
+	in, err := s.redeem(ctx, t, b.Code, c)
+	if err != nil {
+		return err
+	}
+	s.writeSignedIn(w, t, in)
+	return nil
+}
+
+func (s *Service) handleConsent(w http.ResponseWriter, r *http.Request) error {
+	out, err := s.consent(r.Context(), tenant.From(r.Context()), From(r.Context()).User.ID)
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, http.StatusOK, out)
+	return nil
+}
+
+type consentBody struct {
+	Allow bool `json:"allow"`
+	Hours int  `json:"hours"` // 0: until turned off
+}
+
+func (b *consentBody) Validate(f validate.Fields) {
+	if b.Allow && b.Hours != 0 && b.Hours != 24 && b.Hours != 168 {
+		f.Add("hours", "Choose 24 hours, 7 days or until you turn it off.")
+	}
+}
+
+func (s *Service) handleSetConsent(w http.ResponseWriter, r *http.Request) error {
+	var b consentBody
+	if err := httpx.Decode(w, r, &b); err != nil {
+		return err
+	}
+	ctx, t, p := r.Context(), tenant.From(r.Context()), From(r.Context())
+	if err := s.setConsent(ctx, t, p, b.Allow, b.Hours, httpx.ClientOf(r)); err != nil {
+		return err
+	}
+	out, err := s.consent(ctx, t, p.User.ID)
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, http.StatusOK, out)
 	return nil
 }

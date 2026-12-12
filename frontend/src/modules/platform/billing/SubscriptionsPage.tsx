@@ -48,7 +48,10 @@ function Subscriptions() {
   const extend = useCan('subscription:extend')
   const remind = useSubmit()
   const { data, isError, refetch } = useSubscriptions()
-  const [filter, setFilter] = useState<Filter>('all')
+  const [filter, setFilter] = useState<Filter>(() => {
+    const asked = new URLSearchParams(window.location.search).get('status')
+    return FILTERS.find((f) => f === asked) ?? 'all'
+  })
   const [open, setOpen] = useState<Row | null>(null)
 
   if (!data) return <div className={CARD}>{isError ? <Failed onRetry={() => void refetch()} /> : <Loading />}</div>

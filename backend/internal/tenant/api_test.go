@@ -141,7 +141,6 @@ func TestSlugs(t *testing.T) {
 	s := apitest.New(t)
 	owner := s.As("owner")
 	taken := create(t, owner)
-	before := count(t, s, "SELECT count(*) FROM tenants")
 	bad := []string{"ab", strings.Repeat("a", 31), "1sun", "-sun", "sun-", "su--n", "xn--sun", "su_n", "su.n", "su n", "sún", "sun/",
 		taken.slug, strings.ToUpper(taken.slug)}
 	bad = append(bad, strings.Fields("www api admin app mail smtp status docs help support cdn static assets dev staging test demo Admin")...)
@@ -150,8 +149,9 @@ func TestSlugs(t *testing.T) {
 			t.Errorf("%q: %d %s", slug, r.Code, r.Raw)
 		}
 	}
-	if n := count(t, s, "SELECT count(*) FROM tenants"); n != before {
-		t.Errorf("%d created", n-before)
+	// Only the slugs tried: other packages add hospitals at the same time. The taken one stays one.
+	if n := count(t, s, "SELECT count(*) FROM tenants WHERE lower(slug) = ANY($1)", lowered(bad)); n != 1 {
+		t.Errorf("%d tenants with these slugs, want only the taken one", n)
 	}
 	slug := newSlug()
 	r := owner.Do("POST", list, add(s, body{"name": " Sun ", "slug": " " + strings.ToUpper(slug) + " "})).Want(t, 201, "")
@@ -355,7 +355,7 @@ func TestRoles(t *testing.T) {
 	h := create(t, s.As("owner"))
 	for _, role := range platformauth.Roles {
 		b := s.As(role)
-		if r := b.Do("GET", list, nil); (r.Code == 200) != (role != "developer") {
+		if r := b.Do("GET", list, nil); r.Code != 200 { // every role, Developer too (G5)
 			t.Errorf("%s list: %d", role, r.Code)
 		}
 		if role == "owner" {
@@ -399,4 +399,12 @@ func TestRealmsStayApart(t *testing.T) {
 			t.Errorf("preflight: %d %v", r.Code, r.Head)
 		}
 	}
+}
+
+func lowered(xs []string) []string {
+	out := make([]string, len(xs))
+	for i, x := range xs {
+		out[i] = strings.ToLower(strings.TrimSpace(x))
+	}
+	return out
 }

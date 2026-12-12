@@ -38,6 +38,30 @@ func (q *Queries) Fail(ctx context.Context, arg FailParams) error {
 	return err
 }
 
+const failedRuns = `-- name: FailedRuns :many
+SELECT tenant_id FROM provisioning_runs WHERE status = 'failed'
+`
+
+func (q *Queries) FailedRuns(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, failedRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var tenant_id uuid.UUID
+		if err := rows.Scan(&tenant_id); err != nil {
+			return nil, err
+		}
+		items = append(items, tenant_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const finish = `-- name: Finish :exec
 UPDATE provisioning_runs SET status = 'done', error = '', input = '{}', updated_at = now() WHERE tenant_id = $1
 `

@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 
-export type Person = { user: { id: string } }
+/** idleMinutes: the server's own idle sign-out, when it differs per hospital. */
+export type Person = { user: { id: string }; idleMinutes?: number }
 
 export type SessionState<M> =
   | { status: 'loading' }

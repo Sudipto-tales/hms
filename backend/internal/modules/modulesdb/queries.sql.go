@@ -144,6 +144,57 @@ func (q *Queries) MoveTenant(ctx context.Context, arg MoveTenantParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const offers = `-- name: Offers :many
+SELECT DISTINCT ON (p.id) p.id, p.category, p.name, p.popular, p.retired, p.sort, p.created_at, v.id, v.plan_id, v.version, v.rev, v.price_month_paise, v.price_year_paise, v.max_branches, v.max_users, v.storage_gb, v.modules, v.published_at, v.created_at FROM plans p JOIN plan_versions v ON v.plan_id = p.id
+WHERE p.category = $1 AND NOT p.retired AND v.published_at IS NOT NULL
+ORDER BY p.id, v.version DESC
+`
+
+type OffersRow struct {
+	Plan        Plan
+	PlanVersion PlanVersion
+}
+
+func (q *Queries) Offers(ctx context.Context, category string) ([]OffersRow, error) {
+	rows, err := q.db.Query(ctx, offers, category)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OffersRow
+	for rows.Next() {
+		var i OffersRow
+		if err := rows.Scan(
+			&i.Plan.ID,
+			&i.Plan.Category,
+			&i.Plan.Name,
+			&i.Plan.Popular,
+			&i.Plan.Retired,
+			&i.Plan.Sort,
+			&i.Plan.CreatedAt,
+			&i.PlanVersion.ID,
+			&i.PlanVersion.PlanID,
+			&i.PlanVersion.Version,
+			&i.PlanVersion.Rev,
+			&i.PlanVersion.PriceMonthPaise,
+			&i.PlanVersion.PriceYearPaise,
+			&i.PlanVersion.MaxBranches,
+			&i.PlanVersion.MaxUsers,
+			&i.PlanVersion.StorageGb,
+			&i.PlanVersion.Modules,
+			&i.PlanVersion.PublishedAt,
+			&i.PlanVersion.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const oneAtATime = `-- name: OneAtATime :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 `
@@ -405,6 +456,23 @@ func (q *Queries) SaveDraft(ctx context.Context, arg SaveDraftParams) error {
 	return err
 }
 
+const setCycle = `-- name: SetCycle :execrows
+UPDATE tenant_plans SET cycle = $2, changed_at = now() WHERE tenant_id = $1 AND cycle IS DISTINCT FROM $2
+`
+
+type SetCycleParams struct {
+	TenantID uuid.UUID
+	Cycle    *string
+}
+
+func (q *Queries) SetCycle(ctx context.Context, arg SetCycleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setCycle, arg.TenantID, arg.Cycle)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setOverride = `-- name: SetOverride :exec
 INSERT INTO tenant_module_overrides (tenant_id, module_key, enabled, billed, reason, by_name) VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (tenant_id, module_key) DO UPDATE SET enabled = excluded.enabled, billed = excluded.billed,
@@ -595,6 +663,42 @@ func (q *Queries) UpdatePlan(ctx context.Context, arg UpdatePlanParams) error {
 		arg.Retired,
 	)
 	return err
+}
+
+const version = `-- name: Version :one
+SELECT p.id, p.category, p.name, p.popular, p.retired, p.sort, p.created_at, v.id, v.plan_id, v.version, v.rev, v.price_month_paise, v.price_year_paise, v.max_branches, v.max_users, v.storage_gb, v.modules, v.published_at, v.created_at FROM plan_versions v JOIN plans p ON p.id = v.plan_id WHERE v.id = $1
+`
+
+type VersionRow struct {
+	Plan        Plan
+	PlanVersion PlanVersion
+}
+
+func (q *Queries) Version(ctx context.Context, id uuid.UUID) (VersionRow, error) {
+	row := q.db.QueryRow(ctx, version, id)
+	var i VersionRow
+	err := row.Scan(
+		&i.Plan.ID,
+		&i.Plan.Category,
+		&i.Plan.Name,
+		&i.Plan.Popular,
+		&i.Plan.Retired,
+		&i.Plan.Sort,
+		&i.Plan.CreatedAt,
+		&i.PlanVersion.ID,
+		&i.PlanVersion.PlanID,
+		&i.PlanVersion.Version,
+		&i.PlanVersion.Rev,
+		&i.PlanVersion.PriceMonthPaise,
+		&i.PlanVersion.PriceYearPaise,
+		&i.PlanVersion.MaxBranches,
+		&i.PlanVersion.MaxUsers,
+		&i.PlanVersion.StorageGb,
+		&i.PlanVersion.Modules,
+		&i.PlanVersion.PublishedAt,
+		&i.PlanVersion.CreatedAt,
+	)
+	return i, err
 }
 
 const versions = `-- name: Versions :many

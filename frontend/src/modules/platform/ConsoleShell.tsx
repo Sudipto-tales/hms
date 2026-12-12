@@ -1,14 +1,15 @@
-import { Building2, ChevronDown, Gem, Globe, Layers, LayoutDashboard, LogOut, Settings, ShieldHalf, type LucideIcon } from 'lucide-react'
+import { Activity, BadgeIndianRupee, Bell as BellIcon, Building2, ChevronDown, Gem, Globe, KeyRound, Landmark, Layers, LayoutDashboard, LogOut, Rocket, ScrollText, Settings, ShieldHalf, UsersRound, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, Outlet, useLocation } from 'react-router'
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { AppShell, type NavGroup } from '../../ui/AppShell.tsx'
 import { Menu, MenuItem } from '../../ui/Menu.tsx'
 import { Failed, Loading } from '../../ui/states.tsx'
-import { initials, TONES, type Tone } from '../../ui/styles.ts'
+import { initials, TONES } from '../../ui/styles.ts'
+import { ROLE_TONE } from './roles.ts'
 import { ReauthDialog } from './ReauthDialog.tsx'
-import { useMe, useSession, type Role } from './session.ts'
+import { useBoard } from './board.ts'
+import { useMe, useSession } from './session.ts'
 
-const ROLE_TONE: Record<Role, Tone> = { owner: 'teal', finance: 'amber', support: 'sky', developer: 'violet', viewer: 'slate' }
 
 export function RequireSession() {
   const { state, retry } = useSession()
@@ -32,8 +33,9 @@ function Shell() {
   const all: { group: string; items: Entry[] }[] = [
     { group: t('shell.overview'), items: [{ to: '/', label: t('shell.dashboard'), icon: LayoutDashboard }] },
     { group: t('shell.tenants'), items: [{ to: '/tenants', label: t('shell.allTenants'), icon: Building2, needs: 'console:view' }] },
-    { group: t('shell.billing'), items: [{ to: '/subscriptions', label: t('subs.title'), icon: Gem, needs: 'console:view' }, { to: '/plans', label: t('plans.title'), icon: Layers, needs: 'module:view' }] },
-    { group: t('shell.system'), items: [{ to: '/settings', label: t('invoicing.title'), icon: Settings, needs: 'console:view' }] },
+    { group: t('shell.billing'), items: [{ to: '/subscriptions', label: t('subs.title'), icon: Gem, needs: 'console:view' }, { to: '/payments', label: t('shell.payments'), icon: BadgeIndianRupee, needs: 'account:view' }, { to: '/accounts', label: t('shell.accounts'), icon: Landmark, needs: 'account:view' }, { to: '/plans', label: t('plans.title'), icon: Layers, needs: 'module:view' }] },
+    { group: t('shell.support'), items: [{ to: '/requests', label: t('access.title'), icon: KeyRound, needs: 'reset:approve' }, { to: '/team', label: t('team.title'), icon: UsersRound, needs: 'team:manage' }, { to: '/audit', label: t('audit.title'), icon: ScrollText, needs: 'console:view' }] },
+    { group: t('shell.system'), items: [{ to: '/system', label: t('sys.title'), icon: Activity, needs: 'health:view' }, { to: '/deployments', label: t('deploys.title'), icon: Rocket, needs: 'deployment:view' }, { to: '/settings', label: t('invoicing.title'), icon: Settings, needs: 'console:view' }] },
   ]
   const nav: NavGroup[] = all
     .map((g) => ({ ...g, items: g.items.filter((i) => !i.needs || me.permissions.includes(i.needs)) }))
@@ -84,10 +86,24 @@ function Shell() {
       place={place}
       nav={nav}
       account={account}
-      tools={<button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800" aria-label={t('shell.signOut')} title={t('shell.signOut')} onClick={() => void signOut()}><LogOut className="h-5 w-5" /></button>}
+      tools={<><Bell /><button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800" aria-label={t('shell.signOut')} title={t('shell.signOut')} onClick={() => void signOut()}><LogOut className="h-5 w-5" /></button></>}
     >
       <Outlet />
       <ReauthDialog />
     </AppShell>
+  )
+}
+
+// The demo's bell: open alerts and waiting requests, a click opens the dashboard.
+function Bell() {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const { data } = useBoard()
+  const n = (data?.tiles.alerts ?? 0) + (data?.tiles.requests ?? 0)
+  return (
+    <button type="button" className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white" aria-label={n ? `${t('dashboard.bell')} (${n})` : t('dashboard.bell')} title={t('dashboard.bell')} onClick={() => void navigate('/')}>
+      <BellIcon className="h-5 w-5" />
+      {n > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white ring-2 ring-white dark:ring-slate-900">{n}</span>}
+    </button>
   )
 }

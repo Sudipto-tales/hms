@@ -43,6 +43,7 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	s := apitest.New(t)
 	w := &world{s: s, owner: s.As("owner")}
+	s.Subs.Team = &team{} // the shared test database has many members; a test that wants approvers adds them
 	w.owner.Do("PUT", console+"/settings/invoicing", seller).Want(t, 200, "")
 	w.id, w.slug = w.hospital(t, "West Bengal", "", "Hospital Pro")
 	w.base = console + "/tenants/" + w.id
@@ -445,7 +446,7 @@ func TestSwitchRefusals(t *testing.T) {
 	}{
 		{"support", "/subscription/off", body{"reason": "x"}, 403, "forbidden"},
 		{"viewer", "/subscription/off", body{"reason": "x"}, 403, "forbidden"},
-		{"finance", "/subscription/on", body{"reason": "x", "renewsOn": future}, 403, "forbidden"}, // needs a second approval: 08b
+		{"finance", "/subscription/on", body{"reason": "x", "renewsOn": future}, 403, "needs_owner"}, // alone: maker–checker can't work
 		{"support", "/subscription/remind", nil, 403, "forbidden"},
 		{"finance", "/subscription/archive", body{"reason": "x"}, 403, "forbidden"},
 		{"owner", "/subscription/off", body{"reason": ""}, 422, "invalid_input"},
@@ -498,7 +499,8 @@ func TestConsoleLists(t *testing.T) {
 	if mine == nil || mine["status"] != "due" || mine["daysLeft"] != 3.0 || obj(mine["invoice"])["totalPaise"] != 11798800.0 || obj(mine["plan"])["cycle"] != "yearly" {
 		t.Errorf("list: %v", mine)
 	}
-	w.s.As("developer").Do("GET", console+"/subscriptions", nil).Want(t, 403, "forbidden")
+	w.s.As("developer").Do("GET", console+"/subscriptions", nil).Want(t, 200, "") // view, like Viewer (G5, demo P_PERMS)
+	w.s.As("developer").Do("POST", w.base+"/invoices", nil).Want(t, 403, "forbidden")
 	w.s.As("viewer").Do("GET", console+"/tenants/"+uuid.NewString()+"/subscription", nil).Want(t, 404, "not_found")
 }
 

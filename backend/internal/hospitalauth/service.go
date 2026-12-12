@@ -61,6 +61,8 @@ type Service struct {
 	Now     func() time.Time
 	// Set, a hospital whose subscription has ended is closed to all but its admins' Renew screen.
 	Subscriptions Subscriptions
+	Team          Team     // told of password reset requests
+	Policies      Policies // nil: DefaultPolicy
 }
 
 func (s *Service) sessions(t tenant.Tenant) *session.Store {
@@ -217,7 +219,11 @@ func (s *Service) admit(ctx context.Context, t tenant.Tenant, u hospitaldb.User,
 	if err != nil {
 		return nil, nil, err
 	}
-	if p.Admin {
+	pol, err := s.policy(ctx, t)
+	if err != nil {
+		return nil, nil, err
+	}
+	if p.Admin || pol.StaffSecondCheck {
 		until, err := s.trustedUntil(ctx, t, u.ID, device)
 		if err != nil {
 			return nil, nil, err

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"time"
 
 	"github.com/google/uuid"
@@ -89,8 +90,24 @@ func Platform(ctx context.Context, tx pgx.Tx, e Event) error {
 	return nil
 }
 
+type supportKey struct{}
+
+// Support marks everything a request writes to a hospital's log as done by the HMS team acting as
+// that user (persona access), so the hospital can tell it apart from the user's own work.
+func Support(ctx context.Context, session uuid.UUID, by string) context.Context {
+	return context.WithValue(ctx, supportKey{}, [2]string{session.String(), by})
+}
+
 // Tenant writes one row to a hospital's own log, the same way. Works inside InTenant and AsPlatform.
 func Tenant(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, e Event) error {
+	if v, ok := ctx.Value(supportKey{}).([2]string); ok {
+		d := maps.Clone(e.Details)
+		if d == nil {
+			d = map[string]string{}
+		}
+		d["supportSession"], d["supportBy"] = v[0], v[1]
+		e.Details = d
+	}
 	q := auditdb.New(tx)
 	// The chain starts from the hospital's ID, so one hospital's rows can't pass as another's.
 	if err := q.StartTenant(ctx, auditdb.StartTenantParams{TenantID: tenant, Hash: tenant[:]}); err != nil {

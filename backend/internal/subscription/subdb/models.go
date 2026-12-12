@@ -10,6 +10,95 @@ import (
 	"github.com/google/uuid"
 )
 
+type PaymentAccount struct {
+	ID        uuid.UUID
+	Kind      string
+	Label     string
+	Masked    string
+	Details   []byte
+	KeyID     string
+	Active    bool
+	IsDefault bool
+	ByUser    uuid.UUID
+	ByName    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type PaymentApproval struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	Kind          string
+	SubmissionID  *uuid.UUID
+	RenewsAt      *time.Time
+	Reason        string
+	RequestedBy   uuid.UUID
+	RequestedName string
+	RequestedAt   time.Time
+	Status        string
+	DecidedBy     *uuid.UUID
+	DecidedName   *string
+	DecidedAt     *time.Time
+}
+
+type PaymentRule struct {
+	ID           bool
+	MakerChecker bool
+	ByName       string
+	UpdatedAt    time.Time
+}
+
+type PaymentSubmission struct {
+	ID            uuid.UUID
+	Number        int64
+	TenantID      uuid.UUID
+	InvoiceID     uuid.UUID
+	Source        string
+	Method        string
+	Utr           *string
+	AmountPaise   int64
+	PaidOn        time.Time
+	AccountID     *uuid.UUID
+	ProofKey      *string
+	ByUser        *uuid.UUID
+	ByName        string
+	SubmittedAt   time.Time
+	Status        string
+	ReceivedPaise *int64
+	CreditedOn    *time.Time
+	VerifiedBy    *uuid.UUID
+	VerifiedName  *string
+	VerifiedAt    *time.Time
+	ApprovedBy    *uuid.UUID
+	ApprovedName  *string
+	RejectReason  *string
+	DecidedByName *string
+	DecidedAt     *time.Time
+	ReceiptNumber *string
+	PdfKey        *string
+}
+
+type PlanChange struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	Kind             string
+	Status           string
+	FromVersionID    uuid.UUID
+	ToVersionID      uuid.UUID
+	FromCycle        string
+	ToCycle          string
+	FromName         string
+	ToName           string
+	UpgradeInvoiceID *uuid.UUID
+	RenewalInvoiceID *uuid.UUID
+	Source           string
+	ByUser           uuid.UUID
+	ByName           string
+	RequestedAt      time.Time
+	DecidedAt        *time.Time
+	Note             string
+}
+
 type PlatformInvoice struct {
 	ID            uuid.UUID
 	TenantID      uuid.UUID
@@ -32,6 +121,7 @@ type PlatformInvoice struct {
 	PdfKey        *string
 	ByUser        *uuid.UUID
 	ByName        string
+	Kind          string
 }
 
 type PlatformInvoiceLine struct {

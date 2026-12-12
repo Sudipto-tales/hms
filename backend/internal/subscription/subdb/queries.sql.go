@@ -12,6 +12,250 @@ import (
 	"github.com/google/uuid"
 )
 
+const account = `-- name: Account :one
+SELECT id, kind, label, masked, details, key_id, active, is_default, by_user, by_name, created_at, updated_at FROM payment_accounts WHERE id = $1
+`
+
+func (q *Queries) Account(ctx context.Context, id uuid.UUID) (PaymentAccount, error) {
+	row := q.db.QueryRow(ctx, account, id)
+	var i PaymentAccount
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Label,
+		&i.Masked,
+		&i.Details,
+		&i.KeyID,
+		&i.Active,
+		&i.IsDefault,
+		&i.ByUser,
+		&i.ByName,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const accounts = `-- name: Accounts :many
+
+SELECT id, kind, label, masked, details, key_id, active, is_default, by_user, by_name, created_at, updated_at FROM payment_accounts ORDER BY is_default DESC, active DESC, created_at, id
+`
+
+// Receiving accounts
+func (q *Queries) Accounts(ctx context.Context) ([]PaymentAccount, error) {
+	rows, err := q.db.Query(ctx, accounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PaymentAccount
+	for rows.Next() {
+		var i PaymentAccount
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Label,
+			&i.Masked,
+			&i.Details,
+			&i.KeyID,
+			&i.Active,
+			&i.IsDefault,
+			&i.ByUser,
+			&i.ByName,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const addAccount = `-- name: AddAccount :one
+INSERT INTO payment_accounts (id, kind, label, masked, details, key_id, is_default, by_user, by_name)
+VALUES ($1, $2, $3, $4, $5, $6, NOT EXISTS (SELECT FROM payment_accounts WHERE is_default), $7, $8)
+RETURNING id, kind, label, masked, details, key_id, active, is_default, by_user, by_name, created_at, updated_at
+`
+
+type AddAccountParams struct {
+	ID      uuid.UUID
+	Kind    string
+	Label   string
+	Masked  string
+	Details []byte
+	KeyID   string
+	ByUser  uuid.UUID
+	ByName  string
+}
+
+func (q *Queries) AddAccount(ctx context.Context, arg AddAccountParams) (PaymentAccount, error) {
+	row := q.db.QueryRow(ctx, addAccount,
+		arg.ID,
+		arg.Kind,
+		arg.Label,
+		arg.Masked,
+		arg.Details,
+		arg.KeyID,
+		arg.ByUser,
+		arg.ByName,
+	)
+	var i PaymentAccount
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Label,
+		&i.Masked,
+		&i.Details,
+		&i.KeyID,
+		&i.Active,
+		&i.IsDefault,
+		&i.ByUser,
+		&i.ByName,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const addApproval = `-- name: AddApproval :one
+
+INSERT INTO payment_approvals (tenant_id, kind, submission_id, renews_at, reason, requested_by, requested_name, requested_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, tenant_id, kind, submission_id, renews_at, reason, requested_by, requested_name, requested_at, status, decided_by, decided_name, decided_at
+`
+
+type AddApprovalParams struct {
+	TenantID      uuid.UUID
+	Kind          string
+	SubmissionID  *uuid.UUID
+	RenewsAt      *time.Time
+	Reason        string
+	RequestedBy   uuid.UUID
+	RequestedName string
+	RequestedAt   time.Time
+}
+
+// Second approvals
+func (q *Queries) AddApproval(ctx context.Context, arg AddApprovalParams) (PaymentApproval, error) {
+	row := q.db.QueryRow(ctx, addApproval,
+		arg.TenantID,
+		arg.Kind,
+		arg.SubmissionID,
+		arg.RenewsAt,
+		arg.Reason,
+		arg.RequestedBy,
+		arg.RequestedName,
+		arg.RequestedAt,
+	)
+	var i PaymentApproval
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Kind,
+		&i.SubmissionID,
+		&i.RenewsAt,
+		&i.Reason,
+		&i.RequestedBy,
+		&i.RequestedName,
+		&i.RequestedAt,
+		&i.Status,
+		&i.DecidedBy,
+		&i.DecidedName,
+		&i.DecidedAt,
+	)
+	return i, err
+}
+
+const addChange = `-- name: AddChange :one
+INSERT INTO plan_changes (tenant_id, kind, from_version_id, to_version_id, from_cycle, to_cycle, from_name, to_name,
+    upgrade_invoice_id, source, by_user, by_name, requested_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+RETURNING id, tenant_id, kind, status, from_version_id, to_version_id, from_cycle, to_cycle, from_name, to_name, upgrade_invoice_id, renewal_invoice_id, source, by_user, by_name, requested_at, decided_at, note
+`
+
+type AddChangeParams struct {
+	TenantID         uuid.UUID
+	Kind             string
+	FromVersionID    uuid.UUID
+	ToVersionID      uuid.UUID
+	FromCycle        string
+	ToCycle          string
+	FromName         string
+	ToName           string
+	UpgradeInvoiceID *uuid.UUID
+	Source           string
+	ByUser           uuid.UUID
+	ByName           string
+	RequestedAt      time.Time
+}
+
+func (q *Queries) AddChange(ctx context.Context, arg AddChangeParams) (PlanChange, error) {
+	row := q.db.QueryRow(ctx, addChange,
+		arg.TenantID,
+		arg.Kind,
+		arg.FromVersionID,
+		arg.ToVersionID,
+		arg.FromCycle,
+		arg.ToCycle,
+		arg.FromName,
+		arg.ToName,
+		arg.UpgradeInvoiceID,
+		arg.Source,
+		arg.ByUser,
+		arg.ByName,
+		arg.RequestedAt,
+	)
+	var i PlanChange
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Kind,
+		&i.Status,
+		&i.FromVersionID,
+		&i.ToVersionID,
+		&i.FromCycle,
+		&i.ToCycle,
+		&i.FromName,
+		&i.ToName,
+		&i.UpgradeInvoiceID,
+		&i.RenewalInvoiceID,
+		&i.Source,
+		&i.ByUser,
+		&i.ByName,
+		&i.RequestedAt,
+		&i.DecidedAt,
+		&i.Note,
+	)
+	return i, err
+}
+
+const addCredit = `-- name: AddCredit :exec
+INSERT INTO tenant_credits (tenant_id, amount_paise, submission_id, note, at) VALUES ($1, $2, $3, $4, $5)
+`
+
+type AddCreditParams struct {
+	TenantID     uuid.UUID
+	AmountPaise  int64
+	SubmissionID uuid.UUID
+	Note         string
+	At           time.Time
+}
+
+func (q *Queries) AddCredit(ctx context.Context, arg AddCreditParams) error {
+	_, err := q.db.Exec(ctx, addCredit,
+		arg.TenantID,
+		arg.AmountPaise,
+		arg.SubmissionID,
+		arg.Note,
+		arg.At,
+	)
+	return err
+}
+
 const addEvent = `-- name: AddEvent :exec
 INSERT INTO subscription_events (tenant_id, from_status, to_status, event, reason, renews_at, by_user, by_name, at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -46,9 +290,9 @@ func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
 
 const addInvoice = `-- name: AddInvoice :one
 INSERT INTO platform_invoices (tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply,
-    taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, by_user, by_name)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-RETURNING id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name
+    taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, by_user, by_name, kind)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+RETURNING id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name, kind
 `
 
 type AddInvoiceParams struct {
@@ -69,6 +313,7 @@ type AddInvoiceParams struct {
 	TotalPaise    int64
 	ByUser        *uuid.UUID
 	ByName        string
+	Kind          string
 }
 
 func (q *Queries) AddInvoice(ctx context.Context, arg AddInvoiceParams) (PlatformInvoice, error) {
@@ -90,6 +335,7 @@ func (q *Queries) AddInvoice(ctx context.Context, arg AddInvoiceParams) (Platfor
 		arg.TotalPaise,
 		arg.ByUser,
 		arg.ByName,
+		arg.Kind,
 	)
 	var i PlatformInvoice
 	err := row.Scan(
@@ -114,6 +360,7 @@ func (q *Queries) AddInvoice(ctx context.Context, arg AddInvoiceParams) (Platfor
 		&i.PdfKey,
 		&i.ByUser,
 		&i.ByName,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -148,6 +395,75 @@ func (q *Queries) AddLine(ctx context.Context, arg AddLineParams) error {
 	return err
 }
 
+const addSubmission = `-- name: AddSubmission :one
+
+INSERT INTO payment_submissions (tenant_id, invoice_id, source, method, utr, amount_paise, paid_on, account_id, by_user, by_name, submitted_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, number, tenant_id, invoice_id, source, method, utr, amount_paise, paid_on, account_id, proof_key, by_user, by_name, submitted_at, status, received_paise, credited_on, verified_by, verified_name, verified_at, approved_by, approved_name, reject_reason, decided_by_name, decided_at, receipt_number, pdf_key
+`
+
+type AddSubmissionParams struct {
+	TenantID    uuid.UUID
+	InvoiceID   uuid.UUID
+	Source      string
+	Method      string
+	Utr         *string
+	AmountPaise int64
+	PaidOn      time.Time
+	AccountID   *uuid.UUID
+	ByUser      *uuid.UUID
+	ByName      string
+	SubmittedAt time.Time
+}
+
+// Payments
+func (q *Queries) AddSubmission(ctx context.Context, arg AddSubmissionParams) (PaymentSubmission, error) {
+	row := q.db.QueryRow(ctx, addSubmission,
+		arg.TenantID,
+		arg.InvoiceID,
+		arg.Source,
+		arg.Method,
+		arg.Utr,
+		arg.AmountPaise,
+		arg.PaidOn,
+		arg.AccountID,
+		arg.ByUser,
+		arg.ByName,
+		arg.SubmittedAt,
+	)
+	var i PaymentSubmission
+	err := row.Scan(
+		&i.ID,
+		&i.Number,
+		&i.TenantID,
+		&i.InvoiceID,
+		&i.Source,
+		&i.Method,
+		&i.Utr,
+		&i.AmountPaise,
+		&i.PaidOn,
+		&i.AccountID,
+		&i.ProofKey,
+		&i.ByUser,
+		&i.ByName,
+		&i.SubmittedAt,
+		&i.Status,
+		&i.ReceivedPaise,
+		&i.CreditedOn,
+		&i.VerifiedBy,
+		&i.VerifiedName,
+		&i.VerifiedAt,
+		&i.ApprovedBy,
+		&i.ApprovedName,
+		&i.RejectReason,
+		&i.DecidedByName,
+		&i.DecidedAt,
+		&i.ReceiptNumber,
+		&i.PdfKey,
+	)
+	return i, err
+}
+
 const all = `-- name: All :many
 SELECT tenant_id, status, started_at, renews_at, updated_at FROM subscriptions ORDER BY renews_at, tenant_id
 `
@@ -176,6 +492,158 @@ func (q *Queries) All(ctx context.Context) ([]Subscription, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const apply = `-- name: Apply :exec
+UPDATE payment_submissions SET status = $2, received_paise = $3, credited_on = $4, account_id = $5,
+    verified_by = $6, verified_name = $7, verified_at = $8, approved_by = $9, approved_name = $10,
+    receipt_number = $11, decided_by_name = $12, decided_at = $13
+WHERE id = $1 AND status IN ('pending', 'approval')
+`
+
+type ApplyParams struct {
+	ID            uuid.UUID
+	Status        string
+	ReceivedPaise *int64
+	CreditedOn    *time.Time
+	AccountID     *uuid.UUID
+	VerifiedBy    *uuid.UUID
+	VerifiedName  *string
+	VerifiedAt    *time.Time
+	ApprovedBy    *uuid.UUID
+	ApprovedName  *string
+	ReceiptNumber *string
+	DecidedByName *string
+	DecidedAt     *time.Time
+}
+
+func (q *Queries) Apply(ctx context.Context, arg ApplyParams) error {
+	_, err := q.db.Exec(ctx, apply,
+		arg.ID,
+		arg.Status,
+		arg.ReceivedPaise,
+		arg.CreditedOn,
+		arg.AccountID,
+		arg.VerifiedBy,
+		arg.VerifiedName,
+		arg.VerifiedAt,
+		arg.ApprovedBy,
+		arg.ApprovedName,
+		arg.ReceiptNumber,
+		arg.DecidedByName,
+		arg.DecidedAt,
+	)
+	return err
+}
+
+const backToPending = `-- name: BackToPending :exec
+UPDATE payment_submissions SET status = 'pending', received_paise = NULL, credited_on = NULL,
+    verified_by = NULL, verified_name = NULL, verified_at = NULL
+WHERE id = $1 AND status = 'approval'
+`
+
+func (q *Queries) BackToPending(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, backToPending, id)
+	return err
+}
+
+const changeForInvoice = `-- name: ChangeForInvoice :one
+SELECT id, tenant_id, kind, status, from_version_id, to_version_id, from_cycle, to_cycle, from_name, to_name, upgrade_invoice_id, renewal_invoice_id, source, by_user, by_name, requested_at, decided_at, note FROM plan_changes WHERE tenant_id = $1 AND status = 'pending' AND (upgrade_invoice_id = $2 OR renewal_invoice_id = $2) FOR UPDATE
+`
+
+type ChangeForInvoiceParams struct {
+	TenantID         uuid.UUID
+	UpgradeInvoiceID *uuid.UUID
+}
+
+func (q *Queries) ChangeForInvoice(ctx context.Context, arg ChangeForInvoiceParams) (PlanChange, error) {
+	row := q.db.QueryRow(ctx, changeForInvoice, arg.TenantID, arg.UpgradeInvoiceID)
+	var i PlanChange
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Kind,
+		&i.Status,
+		&i.FromVersionID,
+		&i.ToVersionID,
+		&i.FromCycle,
+		&i.ToCycle,
+		&i.FromName,
+		&i.ToName,
+		&i.UpgradeInvoiceID,
+		&i.RenewalInvoiceID,
+		&i.Source,
+		&i.ByUser,
+		&i.ByName,
+		&i.RequestedAt,
+		&i.DecidedAt,
+		&i.Note,
+	)
+	return i, err
+}
+
+const clearDefault = `-- name: ClearDefault :exec
+UPDATE payment_accounts SET is_default = false, updated_at = now() WHERE is_default
+`
+
+func (q *Queries) ClearDefault(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, clearDefault)
+	return err
+}
+
+const creditBalance = `-- name: CreditBalance :one
+SELECT COALESCE(sum(amount_paise), 0)::bigint FROM tenant_credits WHERE tenant_id = $1
+`
+
+func (q *Queries) CreditBalance(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, creditBalance, tenantID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const decideApproval = `-- name: DecideApproval :exec
+UPDATE payment_approvals SET status = $2, decided_by = $3, decided_name = $4, decided_at = $5 WHERE id = $1 AND status = 'pending'
+`
+
+type DecideApprovalParams struct {
+	ID          uuid.UUID
+	Status      string
+	DecidedBy   *uuid.UUID
+	DecidedName *string
+	DecidedAt   *time.Time
+}
+
+func (q *Queries) DecideApproval(ctx context.Context, arg DecideApprovalParams) error {
+	_, err := q.db.Exec(ctx, decideApproval,
+		arg.ID,
+		arg.Status,
+		arg.DecidedBy,
+		arg.DecidedName,
+		arg.DecidedAt,
+	)
+	return err
+}
+
+const decideChange = `-- name: DecideChange :exec
+UPDATE plan_changes SET status = $2, decided_at = $3, note = $4 WHERE id = $1 AND status = 'pending'
+`
+
+type DecideChangeParams struct {
+	ID        uuid.UUID
+	Status    string
+	DecidedAt *time.Time
+	Note      string
+}
+
+func (q *Queries) DecideChange(ctx context.Context, arg DecideChangeParams) error {
+	_, err := q.db.Exec(ctx, decideChange,
+		arg.ID,
+		arg.Status,
+		arg.DecidedAt,
+		arg.Note,
+	)
+	return err
 }
 
 const events = `-- name: Events :many
@@ -214,7 +682,7 @@ func (q *Queries) Events(ctx context.Context, tenantID uuid.UUID) ([]Subscriptio
 }
 
 const forPeriod = `-- name: ForPeriod :one
-SELECT id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name FROM platform_invoices WHERE tenant_id = $1 AND period_start = $2 AND status <> 'cancelled'
+SELECT id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name, kind FROM platform_invoices WHERE tenant_id = $1 AND period_start = $2 AND status <> 'cancelled' AND kind = 'renewal'
 `
 
 type ForPeriodParams struct {
@@ -247,6 +715,7 @@ func (q *Queries) ForPeriod(ctx context.Context, arg ForPeriodParams) (PlatformI
 		&i.PdfKey,
 		&i.ByUser,
 		&i.ByName,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -269,7 +738,7 @@ func (q *Queries) Get(ctx context.Context, tenantID uuid.UUID) (Subscription, er
 }
 
 const invoice = `-- name: Invoice :one
-SELECT id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name FROM platform_invoices WHERE tenant_id = $1 AND id = $2
+SELECT id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name, kind FROM platform_invoices WHERE tenant_id = $1 AND id = $2
 `
 
 type InvoiceParams struct {
@@ -302,12 +771,13 @@ func (q *Queries) Invoice(ctx context.Context, arg InvoiceParams) (PlatformInvoi
 		&i.PdfKey,
 		&i.ByUser,
 		&i.ByName,
+		&i.Kind,
 	)
 	return i, err
 }
 
 const invoices = `-- name: Invoices :many
-SELECT id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name FROM platform_invoices WHERE tenant_id = $1 ORDER BY issued_at DESC, number DESC
+SELECT id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name, kind FROM platform_invoices WHERE tenant_id = $1 ORDER BY issued_at DESC, number DESC
 `
 
 func (q *Queries) Invoices(ctx context.Context, tenantID uuid.UUID) ([]PlatformInvoice, error) {
@@ -341,6 +811,54 @@ func (q *Queries) Invoices(ctx context.Context, tenantID uuid.UUID) ([]PlatformI
 			&i.PdfKey,
 			&i.ByUser,
 			&i.ByName,
+			&i.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const invoicesByID = `-- name: InvoicesByID :many
+SELECT id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name, kind FROM platform_invoices WHERE id = ANY($1::uuid[])
+`
+
+func (q *Queries) InvoicesByID(ctx context.Context, ids []uuid.UUID) ([]PlatformInvoice, error) {
+	rows, err := q.db.Query(ctx, invoicesByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlatformInvoice
+	for rows.Next() {
+		var i PlatformInvoice
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Number,
+			&i.IssuedAt,
+			&i.DueAt,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.Seller,
+			&i.Buyer,
+			&i.PlaceOfSupply,
+			&i.TaxablePaise,
+			&i.CgstPaise,
+			&i.SgstPaise,
+			&i.IgstPaise,
+			&i.RoundOffPaise,
+			&i.TotalPaise,
+			&i.PaidPaise,
+			&i.Status,
+			&i.PdfKey,
+			&i.ByUser,
+			&i.ByName,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -353,7 +871,7 @@ func (q *Queries) Invoices(ctx context.Context, tenantID uuid.UUID) ([]PlatformI
 }
 
 const latestInvoices = `-- name: LatestInvoices :many
-SELECT DISTINCT ON (tenant_id) id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name FROM platform_invoices WHERE status <> 'cancelled' ORDER BY tenant_id, issued_at DESC, number DESC
+SELECT DISTINCT ON (tenant_id) id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name, kind FROM platform_invoices WHERE status <> 'cancelled' ORDER BY tenant_id, issued_at DESC, number DESC
 `
 
 func (q *Queries) LatestInvoices(ctx context.Context) ([]PlatformInvoice, error) {
@@ -387,6 +905,7 @@ func (q *Queries) LatestInvoices(ctx context.Context) ([]PlatformInvoice, error)
 			&i.PdfKey,
 			&i.ByUser,
 			&i.ByName,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -436,6 +955,20 @@ func (q *Queries) Lines(ctx context.Context, arg LinesParams) ([]PlatformInvoice
 	return items, nil
 }
 
+const linkRenewal = `-- name: LinkRenewal :exec
+UPDATE plan_changes SET renewal_invoice_id = $2 WHERE id = $1 AND status = 'pending'
+`
+
+type LinkRenewalParams struct {
+	ID               uuid.UUID
+	RenewalInvoiceID *uuid.UUID
+}
+
+func (q *Queries) LinkRenewal(ctx context.Context, arg LinkRenewalParams) error {
+	_, err := q.db.Exec(ctx, linkRenewal, arg.ID, arg.RenewalInvoiceID)
+	return err
+}
+
 const lock = `-- name: Lock :one
 SELECT tenant_id, status, started_at, renews_at, updated_at FROM subscriptions WHERE tenant_id = $1 FOR UPDATE
 `
@@ -451,6 +984,160 @@ func (q *Queries) Lock(ctx context.Context, tenantID uuid.UUID) (Subscription, e
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const lockAccounts = `-- name: LockAccounts :exec
+LOCK TABLE payment_accounts IN SHARE ROW EXCLUSIVE MODE
+`
+
+func (q *Queries) LockAccounts(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockAccounts)
+	return err
+}
+
+const lockApproval = `-- name: LockApproval :one
+SELECT id, tenant_id, kind, submission_id, renews_at, reason, requested_by, requested_name, requested_at, status, decided_by, decided_name, decided_at FROM payment_approvals WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockApproval(ctx context.Context, id uuid.UUID) (PaymentApproval, error) {
+	row := q.db.QueryRow(ctx, lockApproval, id)
+	var i PaymentApproval
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Kind,
+		&i.SubmissionID,
+		&i.RenewsAt,
+		&i.Reason,
+		&i.RequestedBy,
+		&i.RequestedName,
+		&i.RequestedAt,
+		&i.Status,
+		&i.DecidedBy,
+		&i.DecidedName,
+		&i.DecidedAt,
+	)
+	return i, err
+}
+
+const lockInvoice = `-- name: LockInvoice :one
+SELECT id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name, kind FROM platform_invoices WHERE tenant_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockInvoiceParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) LockInvoice(ctx context.Context, arg LockInvoiceParams) (PlatformInvoice, error) {
+	row := q.db.QueryRow(ctx, lockInvoice, arg.TenantID, arg.ID)
+	var i PlatformInvoice
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Number,
+		&i.IssuedAt,
+		&i.DueAt,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.Seller,
+		&i.Buyer,
+		&i.PlaceOfSupply,
+		&i.TaxablePaise,
+		&i.CgstPaise,
+		&i.SgstPaise,
+		&i.IgstPaise,
+		&i.RoundOffPaise,
+		&i.TotalPaise,
+		&i.PaidPaise,
+		&i.Status,
+		&i.PdfKey,
+		&i.ByUser,
+		&i.ByName,
+		&i.Kind,
+	)
+	return i, err
+}
+
+const lockPendingChange = `-- name: LockPendingChange :one
+SELECT id, tenant_id, kind, status, from_version_id, to_version_id, from_cycle, to_cycle, from_name, to_name, upgrade_invoice_id, renewal_invoice_id, source, by_user, by_name, requested_at, decided_at, note FROM plan_changes WHERE tenant_id = $1 AND status = 'pending' FOR UPDATE
+`
+
+func (q *Queries) LockPendingChange(ctx context.Context, tenantID uuid.UUID) (PlanChange, error) {
+	row := q.db.QueryRow(ctx, lockPendingChange, tenantID)
+	var i PlanChange
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Kind,
+		&i.Status,
+		&i.FromVersionID,
+		&i.ToVersionID,
+		&i.FromCycle,
+		&i.ToCycle,
+		&i.FromName,
+		&i.ToName,
+		&i.UpgradeInvoiceID,
+		&i.RenewalInvoiceID,
+		&i.Source,
+		&i.ByUser,
+		&i.ByName,
+		&i.RequestedAt,
+		&i.DecidedAt,
+		&i.Note,
+	)
+	return i, err
+}
+
+const lockSubmission = `-- name: LockSubmission :one
+SELECT id, number, tenant_id, invoice_id, source, method, utr, amount_paise, paid_on, account_id, proof_key, by_user, by_name, submitted_at, status, received_paise, credited_on, verified_by, verified_name, verified_at, approved_by, approved_name, reject_reason, decided_by_name, decided_at, receipt_number, pdf_key FROM payment_submissions WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockSubmission(ctx context.Context, id uuid.UUID) (PaymentSubmission, error) {
+	row := q.db.QueryRow(ctx, lockSubmission, id)
+	var i PaymentSubmission
+	err := row.Scan(
+		&i.ID,
+		&i.Number,
+		&i.TenantID,
+		&i.InvoiceID,
+		&i.Source,
+		&i.Method,
+		&i.Utr,
+		&i.AmountPaise,
+		&i.PaidOn,
+		&i.AccountID,
+		&i.ProofKey,
+		&i.ByUser,
+		&i.ByName,
+		&i.SubmittedAt,
+		&i.Status,
+		&i.ReceivedPaise,
+		&i.CreditedOn,
+		&i.VerifiedBy,
+		&i.VerifiedName,
+		&i.VerifiedAt,
+		&i.ApprovedBy,
+		&i.ApprovedName,
+		&i.RejectReason,
+		&i.DecidedByName,
+		&i.DecidedAt,
+		&i.ReceiptNumber,
+		&i.PdfKey,
+	)
+	return i, err
+}
+
+const makeDefault = `-- name: MakeDefault :execrows
+UPDATE payment_accounts SET is_default = true, updated_at = now() WHERE id = $1 AND active
+`
+
+func (q *Queries) MakeDefault(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, makeDefault, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const nextNumber = `-- name: NextNumber :one
@@ -493,6 +1180,195 @@ func (q *Queries) Notice(ctx context.Context, arg NoticeParams) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const openApprovals = `-- name: OpenApprovals :many
+SELECT id, tenant_id, kind, submission_id, renews_at, reason, requested_by, requested_name, requested_at, status, decided_by, decided_name, decided_at FROM payment_approvals WHERE status = 'pending' ORDER BY requested_at
+`
+
+func (q *Queries) OpenApprovals(ctx context.Context) ([]PaymentApproval, error) {
+	rows, err := q.db.Query(ctx, openApprovals)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PaymentApproval
+	for rows.Next() {
+		var i PaymentApproval
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Kind,
+			&i.SubmissionID,
+			&i.RenewsAt,
+			&i.Reason,
+			&i.RequestedBy,
+			&i.RequestedName,
+			&i.RequestedAt,
+			&i.Status,
+			&i.DecidedBy,
+			&i.DecidedName,
+			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openInvoices = `-- name: OpenInvoices :many
+SELECT id, tenant_id, number, issued_at, due_at, period_start, period_end, seller, buyer, place_of_supply, taxable_paise, cgst_paise, sgst_paise, igst_paise, round_off_paise, total_paise, paid_paise, status, pdf_key, by_user, by_name, kind FROM platform_invoices WHERE tenant_id = $1 AND status IN ('issued', 'partially_paid') ORDER BY issued_at, number
+`
+
+func (q *Queries) OpenInvoices(ctx context.Context, tenantID uuid.UUID) ([]PlatformInvoice, error) {
+	rows, err := q.db.Query(ctx, openInvoices, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlatformInvoice
+	for rows.Next() {
+		var i PlatformInvoice
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Number,
+			&i.IssuedAt,
+			&i.DueAt,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.Seller,
+			&i.Buyer,
+			&i.PlaceOfSupply,
+			&i.TaxablePaise,
+			&i.CgstPaise,
+			&i.SgstPaise,
+			&i.IgstPaise,
+			&i.RoundOffPaise,
+			&i.TotalPaise,
+			&i.PaidPaise,
+			&i.Status,
+			&i.PdfKey,
+			&i.ByUser,
+			&i.ByName,
+			&i.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pendingChange = `-- name: PendingChange :one
+SELECT id, tenant_id, kind, status, from_version_id, to_version_id, from_cycle, to_cycle, from_name, to_name, upgrade_invoice_id, renewal_invoice_id, source, by_user, by_name, requested_at, decided_at, note FROM plan_changes WHERE tenant_id = $1 AND status = 'pending'
+`
+
+func (q *Queries) PendingChange(ctx context.Context, tenantID uuid.UUID) (PlanChange, error) {
+	row := q.db.QueryRow(ctx, pendingChange, tenantID)
+	var i PlanChange
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Kind,
+		&i.Status,
+		&i.FromVersionID,
+		&i.ToVersionID,
+		&i.FromCycle,
+		&i.ToCycle,
+		&i.FromName,
+		&i.ToName,
+		&i.UpgradeInvoiceID,
+		&i.RenewalInvoiceID,
+		&i.Source,
+		&i.ByUser,
+		&i.ByName,
+		&i.RequestedAt,
+		&i.DecidedAt,
+		&i.Note,
+	)
+	return i, err
+}
+
+const reject = `-- name: Reject :exec
+UPDATE payment_submissions SET status = 'rejected', reject_reason = $2, decided_by_name = $3, decided_at = $4
+WHERE id = $1 AND status = 'pending'
+`
+
+type RejectParams struct {
+	ID            uuid.UUID
+	RejectReason  *string
+	DecidedByName *string
+	DecidedAt     *time.Time
+}
+
+func (q *Queries) Reject(ctx context.Context, arg RejectParams) error {
+	_, err := q.db.Exec(ctx, reject,
+		arg.ID,
+		arg.RejectReason,
+		arg.DecidedByName,
+		arg.DecidedAt,
+	)
+	return err
+}
+
+const rules = `-- name: Rules :one
+SELECT id, maker_checker, by_name, updated_at FROM payment_rules
+`
+
+func (q *Queries) Rules(ctx context.Context) (PaymentRule, error) {
+	row := q.db.QueryRow(ctx, rules)
+	var i PaymentRule
+	err := row.Scan(
+		&i.ID,
+		&i.MakerChecker,
+		&i.ByName,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const sameUTR = `-- name: SameUTR :many
+SELECT id, tenant_id, utr, status FROM payment_submissions WHERE utr = ANY($1::text[]) AND status <> 'rejected'
+`
+
+type SameUTRRow struct {
+	ID       uuid.UUID
+	TenantID uuid.UUID
+	Utr      *string
+	Status   string
+}
+
+func (q *Queries) SameUTR(ctx context.Context, utrs []string) ([]SameUTRRow, error) {
+	rows, err := q.db.Query(ctx, sameUTR, utrs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SameUTRRow
+	for rows.Next() {
+		var i SameUTRRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Utr,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const saveSettings = `-- name: SaveSettings :one
@@ -563,6 +1439,44 @@ func (q *Queries) Set(ctx context.Context, arg SetParams) error {
 	return err
 }
 
+const setAccountActive = `-- name: SetAccountActive :execrows
+UPDATE payment_accounts SET active = $2, updated_at = now() WHERE id = $1 AND NOT is_default
+`
+
+type SetAccountActiveParams struct {
+	ID     uuid.UUID
+	Active bool
+}
+
+func (q *Queries) SetAccountActive(ctx context.Context, arg SetAccountActiveParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setAccountActive, arg.ID, arg.Active)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setInvoicePaid = `-- name: SetInvoicePaid :exec
+UPDATE platform_invoices SET status = $3, paid_paise = $4 WHERE tenant_id = $1 AND id = $2
+`
+
+type SetInvoicePaidParams struct {
+	TenantID  uuid.UUID
+	ID        uuid.UUID
+	Status    string
+	PaidPaise int64
+}
+
+func (q *Queries) SetInvoicePaid(ctx context.Context, arg SetInvoicePaidParams) error {
+	_, err := q.db.Exec(ctx, setInvoicePaid,
+		arg.TenantID,
+		arg.ID,
+		arg.Status,
+		arg.PaidPaise,
+	)
+	return err
+}
+
 const setPDF = `-- name: SetPDF :execrows
 UPDATE platform_invoices SET pdf_key = $3 WHERE tenant_id = $1 AND id = $2 AND pdf_key IS NULL
 `
@@ -579,6 +1493,56 @@ func (q *Queries) SetPDF(ctx context.Context, arg SetPDFParams) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setProof = `-- name: SetProof :execrows
+UPDATE payment_submissions SET proof_key = $3 WHERE tenant_id = $1 AND id = $2 AND proof_key IS NULL AND status = 'pending'
+`
+
+type SetProofParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	ProofKey *string
+}
+
+func (q *Queries) SetProof(ctx context.Context, arg SetProofParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setProof, arg.TenantID, arg.ID, arg.ProofKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setReceiptPDF = `-- name: SetReceiptPDF :execrows
+UPDATE payment_submissions SET pdf_key = $3 WHERE tenant_id = $1 AND id = $2 AND pdf_key IS NULL AND receipt_number IS NOT NULL
+`
+
+type SetReceiptPDFParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	PdfKey   *string
+}
+
+func (q *Queries) SetReceiptPDF(ctx context.Context, arg SetReceiptPDFParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setReceiptPDF, arg.TenantID, arg.ID, arg.PdfKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRules = `-- name: SetRules :exec
+UPDATE payment_rules SET maker_checker = $1, by_name = $2, updated_at = now()
+`
+
+type SetRulesParams struct {
+	MakerChecker bool
+	ByName       string
+}
+
+func (q *Queries) SetRules(ctx context.Context, arg SetRulesParams) error {
+	_, err := q.db.Exec(ctx, setRules, arg.MakerChecker, arg.ByName)
+	return err
 }
 
 const settings = `-- name: Settings :one
@@ -631,4 +1595,220 @@ func (q *Queries) Start(ctx context.Context, arg StartParams) (Subscription, err
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const submission = `-- name: Submission :one
+SELECT id, number, tenant_id, invoice_id, source, method, utr, amount_paise, paid_on, account_id, proof_key, by_user, by_name, submitted_at, status, received_paise, credited_on, verified_by, verified_name, verified_at, approved_by, approved_name, reject_reason, decided_by_name, decided_at, receipt_number, pdf_key FROM payment_submissions WHERE tenant_id = $1 AND id = $2
+`
+
+type SubmissionParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) Submission(ctx context.Context, arg SubmissionParams) (PaymentSubmission, error) {
+	row := q.db.QueryRow(ctx, submission, arg.TenantID, arg.ID)
+	var i PaymentSubmission
+	err := row.Scan(
+		&i.ID,
+		&i.Number,
+		&i.TenantID,
+		&i.InvoiceID,
+		&i.Source,
+		&i.Method,
+		&i.Utr,
+		&i.AmountPaise,
+		&i.PaidOn,
+		&i.AccountID,
+		&i.ProofKey,
+		&i.ByUser,
+		&i.ByName,
+		&i.SubmittedAt,
+		&i.Status,
+		&i.ReceivedPaise,
+		&i.CreditedOn,
+		&i.VerifiedBy,
+		&i.VerifiedName,
+		&i.VerifiedAt,
+		&i.ApprovedBy,
+		&i.ApprovedName,
+		&i.RejectReason,
+		&i.DecidedByName,
+		&i.DecidedAt,
+		&i.ReceiptNumber,
+		&i.PdfKey,
+	)
+	return i, err
+}
+
+const submissionByID = `-- name: SubmissionByID :one
+SELECT id, number, tenant_id, invoice_id, source, method, utr, amount_paise, paid_on, account_id, proof_key, by_user, by_name, submitted_at, status, received_paise, credited_on, verified_by, verified_name, verified_at, approved_by, approved_name, reject_reason, decided_by_name, decided_at, receipt_number, pdf_key FROM payment_submissions WHERE id = $1
+`
+
+func (q *Queries) SubmissionByID(ctx context.Context, id uuid.UUID) (PaymentSubmission, error) {
+	row := q.db.QueryRow(ctx, submissionByID, id)
+	var i PaymentSubmission
+	err := row.Scan(
+		&i.ID,
+		&i.Number,
+		&i.TenantID,
+		&i.InvoiceID,
+		&i.Source,
+		&i.Method,
+		&i.Utr,
+		&i.AmountPaise,
+		&i.PaidOn,
+		&i.AccountID,
+		&i.ProofKey,
+		&i.ByUser,
+		&i.ByName,
+		&i.SubmittedAt,
+		&i.Status,
+		&i.ReceivedPaise,
+		&i.CreditedOn,
+		&i.VerifiedBy,
+		&i.VerifiedName,
+		&i.VerifiedAt,
+		&i.ApprovedBy,
+		&i.ApprovedName,
+		&i.RejectReason,
+		&i.DecidedByName,
+		&i.DecidedAt,
+		&i.ReceiptNumber,
+		&i.PdfKey,
+	)
+	return i, err
+}
+
+const submissions = `-- name: Submissions :many
+SELECT id, number, tenant_id, invoice_id, source, method, utr, amount_paise, paid_on, account_id, proof_key, by_user, by_name, submitted_at, status, received_paise, credited_on, verified_by, verified_name, verified_at, approved_by, approved_name, reject_reason, decided_by_name, decided_at, receipt_number, pdf_key FROM payment_submissions ORDER BY submitted_at DESC, number DESC LIMIT 500
+`
+
+func (q *Queries) Submissions(ctx context.Context) ([]PaymentSubmission, error) {
+	rows, err := q.db.Query(ctx, submissions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PaymentSubmission
+	for rows.Next() {
+		var i PaymentSubmission
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.TenantID,
+			&i.InvoiceID,
+			&i.Source,
+			&i.Method,
+			&i.Utr,
+			&i.AmountPaise,
+			&i.PaidOn,
+			&i.AccountID,
+			&i.ProofKey,
+			&i.ByUser,
+			&i.ByName,
+			&i.SubmittedAt,
+			&i.Status,
+			&i.ReceivedPaise,
+			&i.CreditedOn,
+			&i.VerifiedBy,
+			&i.VerifiedName,
+			&i.VerifiedAt,
+			&i.ApprovedBy,
+			&i.ApprovedName,
+			&i.RejectReason,
+			&i.DecidedByName,
+			&i.DecidedAt,
+			&i.ReceiptNumber,
+			&i.PdfKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const tenantSubmissions = `-- name: TenantSubmissions :many
+SELECT id, number, tenant_id, invoice_id, source, method, utr, amount_paise, paid_on, account_id, proof_key, by_user, by_name, submitted_at, status, received_paise, credited_on, verified_by, verified_name, verified_at, approved_by, approved_name, reject_reason, decided_by_name, decided_at, receipt_number, pdf_key FROM payment_submissions WHERE tenant_id = $1 ORDER BY submitted_at DESC, number DESC LIMIT 100
+`
+
+func (q *Queries) TenantSubmissions(ctx context.Context, tenantID uuid.UUID) ([]PaymentSubmission, error) {
+	rows, err := q.db.Query(ctx, tenantSubmissions, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PaymentSubmission
+	for rows.Next() {
+		var i PaymentSubmission
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.TenantID,
+			&i.InvoiceID,
+			&i.Source,
+			&i.Method,
+			&i.Utr,
+			&i.AmountPaise,
+			&i.PaidOn,
+			&i.AccountID,
+			&i.ProofKey,
+			&i.ByUser,
+			&i.ByName,
+			&i.SubmittedAt,
+			&i.Status,
+			&i.ReceivedPaise,
+			&i.CreditedOn,
+			&i.VerifiedBy,
+			&i.VerifiedName,
+			&i.VerifiedAt,
+			&i.ApprovedBy,
+			&i.ApprovedName,
+			&i.RejectReason,
+			&i.DecidedByName,
+			&i.DecidedAt,
+			&i.ReceiptNumber,
+			&i.PdfKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const toApproval = `-- name: ToApproval :exec
+UPDATE payment_submissions SET status = 'approval', received_paise = $2, credited_on = $3, account_id = $4,
+    verified_by = $5, verified_name = $6, verified_at = $7
+WHERE id = $1 AND status = 'pending'
+`
+
+type ToApprovalParams struct {
+	ID            uuid.UUID
+	ReceivedPaise *int64
+	CreditedOn    *time.Time
+	AccountID     *uuid.UUID
+	VerifiedBy    *uuid.UUID
+	VerifiedName  *string
+	VerifiedAt    *time.Time
+}
+
+func (q *Queries) ToApproval(ctx context.Context, arg ToApprovalParams) error {
+	_, err := q.db.Exec(ctx, toApproval,
+		arg.ID,
+		arg.ReceivedPaise,
+		arg.CreditedOn,
+		arg.AccountID,
+		arg.VerifiedBy,
+		arg.VerifiedName,
+		arg.VerifiedAt,
+	)
+	return err
 }

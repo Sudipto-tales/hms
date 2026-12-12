@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -91,6 +92,17 @@ func (f Fields) GSTIN(field string, s *string) {
 	}
 }
 
+// StateCodes are the GST state codes; a GSTIN starts with one.
+var StateCodes = map[string]string{
+	"Jammu and Kashmir": "01", "Himachal Pradesh": "02", "Punjab": "03", "Chandigarh": "04", "Uttarakhand": "05",
+	"Haryana": "06", "Delhi": "07", "Rajasthan": "08", "Uttar Pradesh": "09", "Bihar": "10", "Sikkim": "11",
+	"Arunachal Pradesh": "12", "Nagaland": "13", "Manipur": "14", "Mizoram": "15", "Tripura": "16", "Meghalaya": "17",
+	"Assam": "18", "West Bengal": "19", "Jharkhand": "20", "Odisha": "21", "Chhattisgarh": "22", "Madhya Pradesh": "23",
+	"Gujarat": "24", "Dadra and Nagar Haveli and Daman and Diu": "26", "Maharashtra": "27", "Karnataka": "29",
+	"Goa": "30", "Lakshadweep": "31", "Kerala": "32", "Tamil Nadu": "33", "Puducherry": "34",
+	"Andaman and Nicobar Islands": "35", "Telangana": "36", "Andhra Pradesh": "37", "Ladakh": "38",
+}
+
 // States of India, and union territories.
 var States = []string{"Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh", "Chhattisgarh",
 	"Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand",
@@ -117,4 +129,57 @@ func (f Fields) Secret(field, s string, limit int) {
 func hasControl(s string) bool {
 	// Bidi and zero-width characters can disguise a name.
 	return strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
+}
+
+// Paise requires an amount above zero and at most limit, in paise (never a float).
+func (f Fields) Paise(field string, n int64, limit int64) {
+	switch {
+	case n <= 0:
+		f.Add(field, "Enter an amount above zero.")
+	case n > limit:
+		f.Add(field, fmt.Sprintf("Enter at most ₹%d.", limit/100))
+	}
+}
+
+// Date reads a YYYY-MM-DD day in loc that must lie between from and to, both days included.
+func (f Fields) Date(field, s string, loc *time.Location, from, to time.Time) time.Time {
+	d, err := time.ParseInLocation(time.DateOnly, strings.TrimSpace(s), loc)
+	switch {
+	case err != nil:
+		f.Add(field, "Enter a date.")
+	case d.Before(from) || d.After(to):
+		f.Add(field, fmt.Sprintf("Choose a date from %s to %s.", from.Format("2 Jan 2006"), to.Format("2 Jan 2006")))
+	}
+	return d
+}
+
+var pan = regexp.MustCompile(`^[A-Z]{5}[0-9]{4}[A-Z]$`)
+
+// PAN is required: 10 characters, AAAAA9999A.
+func (f Fields) PAN(field string, s *string) {
+	*s = strings.ToUpper(strings.TrimSpace(*s))
+	if !pan.MatchString(*s) {
+		f.Add(field, "Enter the 10-character PAN, like AAACS1234F.")
+	}
+}
+
+const gstAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+// GSTINChecks reports why a well-formed GSTIN can't be right: its last character, its state, or
+// the PAN inside it. Empty: it can be.
+func GSTINChecks(g, pan, state string) string {
+	sum := 0
+	for i, c := range g[:14] {
+		v := strings.IndexRune(gstAlphabet, c) * (1 + i%2)
+		sum += v/36 + v%36
+	}
+	switch {
+	case gstAlphabet[(36-sum%36)%36] != g[14]:
+		return "This GSTIN has a typing mistake: its last character doesn't match."
+	case pan != "" && g[2:12] != pan:
+		return "A GSTIN contains the PAN: characters 3–12 must be " + pan + "."
+	case state != "" && StateCodes[state] != g[:2]:
+		return "A GSTIN starts with the state's code: " + state + " is " + StateCodes[state] + "."
+	}
+	return ""
 }

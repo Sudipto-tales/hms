@@ -10,7 +10,14 @@ import { LoginPage } from './auth/LoginPage.tsx'
 import { RequireSession } from './ConsoleShell.tsx'
 
 const DashboardPage = lazy(() => import('./DashboardPage.tsx'))
+const AccessPage = lazy(() => import('./access/AccessPage.tsx'))
+const TeamPage = lazy(() => import('./team/TeamPage.tsx'))
+const AuditPage = lazy(() => import('./audit/AuditPage.tsx'))
+const SystemPage = lazy(() => import('./system/SystemPage.tsx'))
+const DeploysPage = lazy(() => import('./deploys/DeploysPage.tsx'))
 const PlansPage = lazy(() => import('./plans/PlansPage.tsx'))
+const AccountsPage = lazy(() => import('./billing/AccountsPage.tsx'))
+const PaymentsPage = lazy(() => import('./billing/PaymentsPage.tsx'))
 const SettingsPage = lazy(() => import('./billing/SettingsPage.tsx'))
 const SubscriptionsPage = lazy(() => import('./billing/SubscriptionsPage.tsx'))
 const NewTenantPage = lazy(() => import('./tenants/NewTenantPage.tsx'))
@@ -35,7 +42,14 @@ export default function ConsoleApp() {
               <Route path="/tenants/:id/:tab?" element={<TenantPage />} />
               <Route path="/plans" element={<PlansPage />} />
               <Route path="/subscriptions" element={<SubscriptionsPage />} />
+              <Route path="/payments" element={<PaymentsPage />} />
+              <Route path="/accounts" element={<AccountsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/requests" element={<AccessPage />} />
+              <Route path="/team" element={<TeamPage />} />
+              <Route path="/audit" element={<AuditPage />} />
+              <Route path="/system" element={<SystemPage />} />
+              <Route path="/deployments" element={<DeploysPage />} />
               {KitPage && <Route path="/kit" element={<KitPage />} />}
               <Route path="*" element={<NotFound />} />
             </Route>

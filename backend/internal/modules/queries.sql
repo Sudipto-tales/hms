@@ -94,3 +94,14 @@ WHERE tenant_id = $1;
 
 -- name: TenantsWithPlan :many
 SELECT tenant_id FROM tenant_plans ORDER BY tenant_id;
+
+-- name: SetCycle :execrows
+UPDATE tenant_plans SET cycle = $2, changed_at = now() WHERE tenant_id = $1 AND cycle IS DISTINCT FROM $2;
+
+-- name: Version :one
+SELECT sqlc.embed(p), sqlc.embed(v) FROM plan_versions v JOIN plans p ON p.id = v.plan_id WHERE v.id = $1;
+
+-- name: Offers :many
+SELECT DISTINCT ON (p.id) sqlc.embed(p), sqlc.embed(v) FROM plans p JOIN plan_versions v ON v.plan_id = p.id
+WHERE p.category = $1 AND NOT p.retired AND v.published_at IS NOT NULL
+ORDER BY p.id, v.version DESC;

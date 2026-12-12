@@ -1,4 +1,4 @@
-import { CalendarCheck, CalendarX, CircleX } from 'lucide-react'
+import { CalendarCheck, CalendarX, CircleX, UserCheck } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Note } from '../../../ui/display.tsx'
@@ -7,7 +7,7 @@ import { Modal } from '../../../ui/Modal.tsx'
 import { toast } from '../../../ui/toast.ts'
 import { useSubmit } from '../../../ui/useSubmit.ts'
 import { platform } from '../api.ts'
-import { useReloadBilling } from './billing.ts'
+import { useReloadPayments as useReloadBilling } from './payments.ts'
 
 const OFF = ['non_payment', 'cancel', 'migration', 'fraud', 'other'] as const
 const ON = ['offline', 'goodwill', 'contract', 'other'] as const
@@ -37,8 +37,9 @@ export function SwitchDialog({ tenant, off, cycle, onClose }: { tenant: { id: st
     if (Object.keys(bad).length) return submit.fail(bad)
     const text = [reason && t(`subs.reasons.${reason}`), note.trim()].filter(Boolean).join(': ').slice(0, 200)
     void submit.run(async () => {
-      await platform.post(`/tenants/${tenant.id}/subscription/${off ? 'off' : 'on'}`, off ? { reason: text } : { reason: text, renewsOn: until })
+      const r = await platform.post<{ approval?: boolean } | undefined>(`/tenants/${tenant.id}/subscription/${off ? 'off' : 'on'}`, off ? { reason: text } : { reason: text, renewsOn: until })
       if (off) toast(t('subs.offDone'), tenant.name, 'rose', CalendarX)
+      else if (r?.approval) toast(t('pay.askedTitle'), t('pay.askedText', { name: tenant.name }), 'violet', UserCheck)
       else toast(t('subs.onDone'), tenant.name, 'emerald', CalendarCheck)
       reload()
       onClose()

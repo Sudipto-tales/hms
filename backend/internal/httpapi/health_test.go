@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"hms/internal/config"
+	"hms/internal/dashboard"
 	"hms/internal/hospitalauth"
 	"hms/internal/httpapi"
 	"hms/internal/modules"
@@ -19,6 +20,7 @@ import (
 	"hms/internal/subscription"
 	"hms/internal/tenant"
 	"hms/internal/testenv"
+	"hms/internal/usage"
 )
 
 type healthBody struct {
@@ -40,7 +42,7 @@ func router(t *testing.T, cfg config.Config, deps *platform.Deps) http.Handler {
 	}
 	mods := modules.Open(deps, tenants)
 	people := &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: auth.Mail, Tenants: tenants, Modules: mods, Now: time.Now}
-	r, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, &provision.Service{}, &notify.Service{}, &subscription.Service{})
+	r, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, &provision.Service{}, &notify.Service{}, &subscription.Service{}, &usage.Service{}, &dashboard.Service{})
 	return r
 }
 

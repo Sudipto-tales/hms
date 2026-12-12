@@ -1,6 +1,6 @@
 # Status
 
-**Current step:** 06, 07 and 08a built, not user-tested. Next: 08b Payments, receiving accounts. **Mode:** building. **Auto mode:** ON since 2026-12-11.
+**Current step:** 06–11 and 26a built, not user-tested: **Phase A (platform) is complete** pending the user's tests. 12a and 12b built, not user-tested; 12c Account details next (user said keep going, 2026-12-12; G30 decided). **Mode:** building. **Auto mode:** ON since 2026-12-11.
 **Before anything:** read [DEFERRED](./DEFERRED.md). Frontend notes: end of i02.
 **Demo copied from:** commit `08b07fc`. If the demo changes, say which screens to update.
 
@@ -22,6 +22,7 @@ Start with what is listed; `CLAUDE.md` says when to read more. **Docs:** `i02` i
 | 07 | Channels | i07 · 07 | pages-ops: `renderChannels` | Test message sent |
 | 08a | Subscriptions, invoices | i08 · 08 §6 | platform: `subs`; pages-admin: `renderSubscription`, `openRenew` | Expired → Renew screen only |
 | 08b | Payments, receiving accounts | i08 · 08 §7 | platform: `payments`, `verifyPayment`, `accounts` | Proof → verify → extended |
+| 08c | Plan change billing (upgrade once paid, downgrade at renewal) | i08 (end) · 11 G11 | platform: `change-plan`; pages-admin: `changePlan` | Upgrade applies only after the difference is paid |
 | 09 | Password reset, persona | i09 | platform: `requests`, `personaDialog` | Reset in 5 min; persona read-only |
 | 10a | Usage | 14 §5 | platform: `tenant` (meters) | Upload raises storage used |
 | 10 | Dashboard, team, audit | i10 | platform: `dashboard`, `team`, `audit` | Each role sees its own menu |
@@ -45,6 +46,15 @@ Start with what is listed; `CLAUDE.md` says when to read more. **Docs:** `i02` i
 ## Done
 | Step | Date | Auto checks | User tested | Notes |
 |---|---|---|---|---|
+| 12b | 2026-12-12 | 8 of 8 (258 frontend tests) | not yet | Prices: `settings_tariffs`; bills (17) copy price and tax per line |
+| 12a | 2026-12-12 | 8 of 8 (248 frontend tests) | not yet | Read "As built (12a)" in i12 before 12b/12c; checklist steps via `settings.Register` |
+| 26a | 2026-12-12 | 8 of 8 (242 frontend tests) | not yet | Deploy script must set `APP_VERSION`, `APP_COMMIT`, `DEPLOYED_BY` (step 18) |
+| 11 | 2026-12-12 | 8 of 8 (238 frontend tests) | not yet | New module checks: `sys.Register` in the module's own code; scheduled jobs wrap in `syscheck.Job` |
+| 10 | 2026-12-12 | 8 of 8 (222 frontend tests) | not yet | Never add `refetchInterval` to a signed-in page (`lib/polling.test.ts`) |
+| 10a | 2026-12-12 | 8 of 8 (201 frontend tests) | not yet | `usage.Room` before recording any hospital upload; `modules.Gate` counts feature use |
+| 09 | 2026-12-12 | 8 of 8 (195 frontend tests) | not yet | Read the end of i09 before adding any hospital write route (`.Own()`?) |
+| 08c | 2026-12-12 | 8 of 8 (180 frontend tests) | not yet | Read the end of i08 before any plan or money change |
+| 08b | 2026-12-12 | 8 of 8 (176 frontend tests) | not yet | Read the end of i08 before 08c or any money change |
 | 08a | 2026-12-12 | 8 of 8 (164 frontend tests) | not yet | Seller details: console Settings → Invoicing (user, 2026-12-12). Read the end of i08 before 08b |
 | 07 | 2026-12-12 | 8 of 8 (147 frontend tests; one older test flaky, see DEFERRED) | not yet | Read the end of i07 before sending any message |
 | 06 | 2026-12-12 | 8 of 8 (140 frontend tests) | not yet | Files: Amazon S3 Mumbai (RustFS locally). Read the end of i06 before storing any file |

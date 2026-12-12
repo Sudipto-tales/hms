@@ -8,7 +8,68 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type AccessRequest struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	UserID          uuid.UUID
+	Status          string
+	BrowserHash     []byte
+	Attempt         int32
+	Ip              string
+	UserAgent       string
+	RequestedAt     time.Time
+	PendingUntil    time.Time
+	DecidedBy       *uuid.UUID
+	DecidedByName   *string
+	DecidedAt       *time.Time
+	Reason          *string
+	WindowExpiresAt *time.Time
+	OtpHash         []byte
+	OtpExpiresAt    *time.Time
+	OtpSentAt       *time.Time
+	OtpTries        int32
+	SumAnswer       *int32
+	FinishedAt      *time.Time
+}
+
+type PersonaConsent struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	UserID    uuid.UUID
+	GrantedBy uuid.UUID
+	CreatedAt time.Time
+	ExpiresAt *time.Time
+	RevokedAt *time.Time
+}
+
+type PersonaSession struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	UserID           uuid.UUID
+	PlatformUserID   uuid.UUID
+	PlatformUserName string
+	Reason           string
+	CanWrite         bool
+	CodeHash         []byte
+	SessionHash      []byte
+	CodeExpiresAt    time.Time
+	CreatedAt        time.Time
+	RedeemedAt       *time.Time
+	ExpiresAt        time.Time
+	EndedAt          *time.Time
+	EndedHow         *string
+}
+
+type ResetBackoff struct {
+	TenantID      uuid.UUID
+	EmailHash     []byte
+	DayKey        pgtype.Date
+	Attempts      int32
+	NextAllowedAt time.Time
+}
 
 type User struct {
 	ID           uuid.UUID

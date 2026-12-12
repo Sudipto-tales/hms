@@ -112,6 +112,9 @@ func (s *Service) Gate(r *http.Request, module string) (leave func(), err error)
 	defer timer.Stop()
 	select {
 	case turns <- struct{}{}:
+		if s.Used != nil {
+			s.Used(r.Context(), tenant.From(r.Context()).ID, module)
+		}
 		return func() { <-turns }, nil
 	case <-timer.C:
 	case <-r.Context().Done():

@@ -228,3 +228,12 @@ func (s *Service) retry(ctx context.Context, id uuid.UUID) error {
 	s.handOver(context.WithoutCancel(ctx), id)
 	return nil
 }
+
+// FailedRuns: hospitals whose creation stopped with an error, for the System Check.
+func (s *Service) FailedRuns(ctx context.Context) (ids []uuid.UUID, err error) {
+	err = s.tx(ctx, func(_ pgx.Tx, q *provisiondb.Queries) error {
+		ids, err = q.FailedRuns(ctx)
+		return err
+	})
+	return ids, err
+}

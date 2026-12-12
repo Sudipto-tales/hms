@@ -1,10 +1,10 @@
-import { CircleX, Info, Receipt, Save } from 'lucide-react'
+import { CircleX, Info, Receipt, Save, UserCheck } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fmtDate } from '../../../lib/date.ts'
 import { Button } from '../../../ui/Button.tsx'
 import { CardHead, Note } from '../../../ui/display.tsx'
-import { Field, Select, TextArea } from '../../../ui/form.tsx'
+import { Field, Select, Switch, TextArea } from '../../../ui/form.tsx'
 import { Page } from '../../../ui/Page.tsx'
 import { Failed, Loading, NoAccess } from '../../../ui/states.tsx'
 import { CARD } from '../../../ui/styles.ts'
@@ -14,6 +14,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { platform } from '../api.ts'
 import { useCan } from '../session.ts'
 import { useSettings, type Settings } from './billing.ts'
+import type { Checker } from './payments.ts'
+import { inr } from '../../../lib/money.ts'
 
 const blank: Settings = { legalName: '', gstin: '', state: '', address: '', email: '', invoicePrefix: 'HMS' }
 
@@ -27,6 +29,7 @@ export default function SettingsPage() {
       <div className={`${CARD} max-w-3xl`}>
         {!view ? <NoAccess /> : !data ? (isError ? <Failed onRetry={() => void refetch()} /> : <Loading />) : <Form saved={data.settings} states={data.states} />}
       </div>
+      {view && data && <div className={`${CARD} mt-5 max-w-3xl`}><MakerChecker checker={data.makerChecker} limit={data.approvalAbovePaise} /></div>}
     </Page>
   )
 }
@@ -51,7 +54,7 @@ function Form({ saved, states }: { saved: Settings | null; states: string[] }) {
     const { settings } = await platform.put<{ settings: Settings }>('/settings/invoicing', {
       legalName: v.legalName, gstin: v.gstin, state: v.state, address: v.address, email: v.email, invoicePrefix: v.invoicePrefix,
     })
-    queries.setQueryData(['settings', 'invoicing'], { settings, states })
+    void queries.invalidateQueries({ queryKey: ['settings', 'invoicing'] })
     setV(settings)
     toast(t('invoicing.saved'), t('invoicing.savedText'), 'teal', Save)
   })
@@ -77,5 +80,31 @@ function Form({ saved, states }: { saved: Settings | null; states: string[] }) {
         </div>
       </div>
     </form>
+  )
+}
+
+/** G14: on unless an Owner switches it off; it works only with two people who can approve. */
+function MakerChecker({ checker, limit }: { checker: Checker; limit: number }) {
+  const { t } = useTranslation()
+  const edit = useCan('settings:manage')
+  const queries = useQueryClient()
+  const submit = useSubmit()
+  const flip = (on: boolean) => void submit.run(async () => {
+    await platform.put('/settings/payments', { makerChecker: on })
+    void queries.invalidateQueries({ queryKey: ['settings', 'invoicing'] })
+    void queries.invalidateQueries({ queryKey: ['payments'] })
+    toast(t('pay.makerCheckerSaved'), t('pay.makerCheckerOwners'), 'amber', UserCheck)
+  })
+  return (
+    <>
+      <CardHead title={t('pay.makerChecker')} sub={t('pay.makerCheckerText', { limit: inr(limit) })} />
+      <div className="space-y-3 p-5">
+        <div className="flex items-center justify-between rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <span className="text-sm font-medium">{t('pay.makerCheckerOn')}<span className="block text-xs font-normal text-slate-500">{t(checker.works ? 'pay.makerCheckerWorks' : 'pay.makerCheckerIdle', { n: checker.eligible })}</span></span>
+          <Switch on={checker.wanted} disabled={!edit || submit.busy} label={t('pay.makerCheckerOn')} onChange={flip} />
+        </div>
+        {submit.error && <Note tone="rose" icon={CircleX}>{submit.error}</Note>}
+      </div>
+    </>
   )
 }

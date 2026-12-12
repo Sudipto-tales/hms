@@ -14,6 +14,8 @@ import (
 	"github.com/hibiken/asynq"
 
 	"hms/internal/config"
+	"hms/internal/dashboard"
+	"hms/internal/deploys"
 	"hms/internal/files"
 	"hms/internal/hospitalauth"
 	"hms/internal/httpapi"
@@ -22,8 +24,11 @@ import (
 	"hms/internal/platform"
 	"hms/internal/platformauth"
 	"hms/internal/provision"
+	"hms/internal/settings"
 	"hms/internal/subscription"
+	"hms/internal/syscheck"
 	"hms/internal/tenant"
+	"hms/internal/usage"
 )
 
 func main() {
@@ -59,7 +64,7 @@ func main() {
 		os.Exit(1)
 	}
 	mods := modules.Open(deps, tenants)
-	people := &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: auth.Mail, Tenants: tenants, Modules: mods, Secure: !cfg.Local(), Now: time.Now}
+	people := &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: auth.Mail, Tenants: tenants, Modules: mods, Secure: !cfg.Local(), Now: time.Now, Team: auth}
 	makes := &provision.Service{DB: deps.Data, Redis: deps.Redis, Tenants: tenants, Modules: mods, People: people,
 		Enqueue: provision.Queue(asynq.NewClientFromRedisClient(deps.Redis))}
 	channels, err := notify.Open(deps.Data, cfg.MasterKeys, notify.LiveProviders(cfg.Local()), notify.Queue(asynq.NewClientFromRedisClient(deps.Redis)))
@@ -67,9 +72,25 @@ func main() {
 		slog.Error("startup", "err", err)
 		os.Exit(1)
 	}
-	subs := &subscription.Service{DB: deps.Data, Redis: deps.Redis, Files: store, Mail: auth.Mail, Plans: mods, Tenants: tenants, People: people, Now: time.Now}
+	subs := &subscription.Service{DB: deps.Data, Redis: deps.Redis, Files: store, Mail: auth.Mail, Plans: mods, Tenants: tenants, People: people, Box: auth.Box, Team: auth, Now: time.Now}
 	people.Subscriptions, mods.AfterPlan = subs, subs.Start
-	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels, subs)
+	use := &usage.Service{DB: deps.Data, Redis: deps.Redis, Modules: mods, Tenants: tenants, People: people, Now: time.Now}
+	mods.Used = use.Count
+	sys := syscheck.Open(cfg, deps, store, auth)
+	sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: subs.Board, Channels: channels.Health, Admins: people.AdminSafety, Failed: makes.FailedRuns, Storage: use.StorageOf, Now: time.Now})
+	set := settings.Open(deps.Data, deps.Redis, mods, tenants)
+	set.Files, set.Box, set.Mail, set.Admins, set.Team, set.Room = store, auth.Box, auth.Mail, people, auth, use.Room
+	people.Policies = set
+	board := &dashboard.Service{Redis: deps.Redis, Tenants: tenants, Subs: subs, People: people, Team: auth, Checks: sys, Now: time.Now}
+	if err := sys.Sync(context.Background()); err != nil {
+		slog.Error("startup", "err", err)
+		os.Exit(1)
+	}
+	ships := &deploys.Service{DB: deps.DB, Data: deps.Data, Cfg: cfg, Now: time.Now}
+	if err := ships.Record(context.Background(), "api"); err != nil {
+		slog.Error("deployment not recorded", "err", err)
+	}
+	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels, subs, use, board, sys, ships, set)
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		slog.Info("api listening", "addr", cfg.HTTPAddr, "env", cfg.Env)

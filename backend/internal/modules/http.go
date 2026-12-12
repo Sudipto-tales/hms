@@ -33,7 +33,6 @@ func (s *Service) ConsoleRoutes(r *access.Router) {
 
 	r.Handle(get, "/tenants/{id}/modules", view, s.handleTenant)
 	r.Handle(put, "/tenants/{id}/modules/{key}", access.Can(platformauth.PermTenant), s.handleOverride)
-	r.Handle(post, "/tenants/{id}/plan", access.Can(platformauth.PermTenant).Again(), s.handleMove)
 
 	r.Handle(get, "/modules", access.Can(platformauth.PermModuleView), s.handleModules)
 	r.Handle(get, "/modules/hospitals", pause, s.handleHospitals)
@@ -410,28 +409,6 @@ func (s *Service) handleOverride(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return done(w, s.override(r.Context(), actorOf(r), t, chi.URLParam(r, "key"), &b))
-}
-
-type moveBody struct {
-	PlanID string `json:"planId"`
-}
-
-func (b *moveBody) Validate(f validate.Fields) {
-	if uuid.Validate(b.PlanID) != nil {
-		f.Add("planId", "Choose one of the listed plans.")
-	}
-}
-
-func (s *Service) handleMove(w http.ResponseWriter, r *http.Request) error {
-	t, err := s.tenantOf(r)
-	if err != nil {
-		return err
-	}
-	var b moveBody
-	if err := httpx.Decode(w, r, &b); err != nil {
-		return err
-	}
-	return done(w, s.move(r.Context(), actorOf(r), t, uuid.MustParse(b.PlanID)))
 }
 
 type pauseItem struct {

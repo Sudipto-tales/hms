@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const acceptInvite = `-- name: AcceptInvite :execrows
@@ -85,6 +86,51 @@ func (q *Queries) Activate(ctx context.Context, arg ActivateParams) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const activePeople = `-- name: ActivePeople :many
+SELECT id, name FROM users WHERE tenant_id = current_tenant_id() AND status = 'active' ORDER BY name, id
+`
+
+type ActivePeopleRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+func (q *Queries) ActivePeople(ctx context.Context) ([]ActivePeopleRow, error) {
+	rows, err := q.db.Query(ctx, activePeople)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ActivePeopleRow
+	for rows.Next() {
+		var i ActivePeopleRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const activeUsers = `-- name: ActiveUsers :one
+SELECT count(*) FROM users WHERE tenant_id = $1 AND status = 'active' AND last_login_at > $2::timestamptz
+`
+
+type ActiveUsersParams struct {
+	TenantID uuid.UUID
+	Since    time.Time
+}
+
+func (q *Queries) ActiveUsers(ctx context.Context, arg ActiveUsersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, activeUsers, arg.TenantID, arg.Since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const addAdminRole = `-- name: AddAdminRole :exec
 INSERT INTO roles (tenant_id, name, system_key) VALUES ($1, 'Hospital Admin', 'admin')
 ON CONFLICT (tenant_id, system_key) DO NOTHING
@@ -93,6 +139,41 @@ ON CONFLICT (tenant_id, system_key) DO NOTHING
 func (q *Queries) AddAdminRole(ctx context.Context, tenantID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, addAdminRole, tenantID)
 	return err
+}
+
+const adminSafety = `-- name: AdminSafety :many
+SELECT u.tenant_id, count(*) FILTER (WHERE u.status = 'active')::integer AS active,
+    count(*) FILTER (WHERE u.status = 'active' AND u.question IS NULL)::integer AS no_question
+FROM users u
+WHERE EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
+    WHERE ur.tenant_id = u.tenant_id AND ur.user_id = u.id AND r.system_key = 'admin')
+GROUP BY u.tenant_id
+`
+
+type AdminSafetyRow struct {
+	TenantID   uuid.UUID
+	Active     int32
+	NoQuestion int32
+}
+
+func (q *Queries) AdminSafety(ctx context.Context) ([]AdminSafetyRow, error) {
+	rows, err := q.db.Query(ctx, adminSafety)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminSafetyRow
+	for rows.Next() {
+		var i AdminSafetyRow
+		if err := rows.Scan(&i.TenantID, &i.Active, &i.NoQuestion); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const admins = `-- name: Admins :many
@@ -127,6 +208,120 @@ func (q *Queries) Admins(ctx context.Context, tenantID uuid.UUID) ([]User, error
 			&i.CreatedAt,
 			&i.Phone,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const allNames = `-- name: AllNames :many
+SELECT id, name FROM users WHERE tenant_id = current_tenant_id() ORDER BY name, id
+`
+
+type AllNamesRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+func (q *Queries) AllNames(ctx context.Context) ([]AllNamesRow, error) {
+	rows, err := q.db.Query(ctx, allNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AllNamesRow
+	for rows.Next() {
+		var i AllNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const backoff = `-- name: Backoff :one
+SELECT tenant_id, email_hash, day_key, attempts, next_allowed_at FROM reset_backoff WHERE tenant_id = $1 AND email_hash = $2 FOR UPDATE
+`
+
+type BackoffParams struct {
+	TenantID  uuid.UUID
+	EmailHash []byte
+}
+
+func (q *Queries) Backoff(ctx context.Context, arg BackoffParams) (ResetBackoff, error) {
+	row := q.db.QueryRow(ctx, backoff, arg.TenantID, arg.EmailHash)
+	var i ResetBackoff
+	err := row.Scan(
+		&i.TenantID,
+		&i.EmailHash,
+		&i.DayKey,
+		&i.Attempts,
+		&i.NextAllowedAt,
+	)
+	return i, err
+}
+
+const consent = `-- name: Consent :one
+
+SELECT id, tenant_id, user_id, granted_by, created_at, expires_at, revoked_at FROM persona_consents WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
+    AND (expires_at IS NULL OR expires_at > $3::timestamptz)
+`
+
+type ConsentParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+	At       time.Time
+}
+
+// Persona access (step 09).
+func (q *Queries) Consent(ctx context.Context, arg ConsentParams) (PersonaConsent, error) {
+	row := q.db.QueryRow(ctx, consent, arg.TenantID, arg.UserID, arg.At)
+	var i PersonaConsent
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.UserID,
+		&i.GrantedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+	)
+	return i, err
+}
+
+const consents = `-- name: Consents :many
+SELECT user_id, expires_at FROM persona_consents WHERE tenant_id = $1 AND revoked_at IS NULL
+    AND (expires_at IS NULL OR expires_at > $2::timestamptz)
+`
+
+type ConsentsParams struct {
+	TenantID uuid.UUID
+	At       time.Time
+}
+
+type ConsentsRow struct {
+	UserID    uuid.UUID
+	ExpiresAt *time.Time
+}
+
+func (q *Queries) Consents(ctx context.Context, arg ConsentsParams) ([]ConsentsRow, error) {
+	rows, err := q.db.Query(ctx, consents, arg.TenantID, arg.At)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ConsentsRow
+	for rows.Next() {
+		var i ConsentsRow
+		if err := rows.Scan(&i.UserID, &i.ExpiresAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -199,6 +394,22 @@ func (q *Queries) CountByStatus(ctx context.Context, tenantID uuid.UUID) ([]Coun
 	return items, nil
 }
 
+const countOTPTry = `-- name: CountOTPTry :one
+UPDATE access_requests SET otp_tries = otp_tries + 1 WHERE tenant_id = $1 AND id = $2 RETURNING otp_tries
+`
+
+type CountOTPTryParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) CountOTPTry(ctx context.Context, arg CountOTPTryParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countOTPTry, arg.TenantID, arg.ID)
+	var otp_tries int32
+	err := row.Scan(&otp_tries)
+	return otp_tries, err
+}
+
 const countUsers = `-- name: CountUsers :one
 SELECT count(*) FROM users WHERE tenant_id = $1 AND status <> 'disabled'
 `
@@ -229,6 +440,113 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) erro
 		arg.ExpiresAt,
 	)
 	return err
+}
+
+const createPersona = `-- name: CreatePersona :one
+INSERT INTO persona_sessions (tenant_id, user_id, platform_user_id, platform_user_name, reason, can_write, code_hash,
+    code_expires_at, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, tenant_id, user_id, platform_user_id, platform_user_name, reason, can_write, code_hash, session_hash, code_expires_at, created_at, redeemed_at, expires_at, ended_at, ended_how
+`
+
+type CreatePersonaParams struct {
+	TenantID         uuid.UUID
+	UserID           uuid.UUID
+	PlatformUserID   uuid.UUID
+	PlatformUserName string
+	Reason           string
+	CanWrite         bool
+	CodeHash         []byte
+	CodeExpiresAt    time.Time
+	CreatedAt        time.Time
+	ExpiresAt        time.Time
+}
+
+func (q *Queries) CreatePersona(ctx context.Context, arg CreatePersonaParams) (PersonaSession, error) {
+	row := q.db.QueryRow(ctx, createPersona,
+		arg.TenantID,
+		arg.UserID,
+		arg.PlatformUserID,
+		arg.PlatformUserName,
+		arg.Reason,
+		arg.CanWrite,
+		arg.CodeHash,
+		arg.CodeExpiresAt,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+	)
+	var i PersonaSession
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.UserID,
+		&i.PlatformUserID,
+		&i.PlatformUserName,
+		&i.Reason,
+		&i.CanWrite,
+		&i.CodeHash,
+		&i.SessionHash,
+		&i.CodeExpiresAt,
+		&i.CreatedAt,
+		&i.RedeemedAt,
+		&i.ExpiresAt,
+		&i.EndedAt,
+		&i.EndedHow,
+	)
+	return i, err
+}
+
+const createRequest = `-- name: CreateRequest :one
+INSERT INTO access_requests (tenant_id, user_id, browser_hash, attempt, ip, user_agent, requested_at, pending_until)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, tenant_id, user_id, status, browser_hash, attempt, ip, user_agent, requested_at, pending_until, decided_by, decided_by_name, decided_at, reason, window_expires_at, otp_hash, otp_expires_at, otp_sent_at, otp_tries, sum_answer, finished_at
+`
+
+type CreateRequestParams struct {
+	TenantID     uuid.UUID
+	UserID       uuid.UUID
+	BrowserHash  []byte
+	Attempt      int32
+	Ip           string
+	UserAgent    string
+	RequestedAt  time.Time
+	PendingUntil time.Time
+}
+
+func (q *Queries) CreateRequest(ctx context.Context, arg CreateRequestParams) (AccessRequest, error) {
+	row := q.db.QueryRow(ctx, createRequest,
+		arg.TenantID,
+		arg.UserID,
+		arg.BrowserHash,
+		arg.Attempt,
+		arg.Ip,
+		arg.UserAgent,
+		arg.RequestedAt,
+		arg.PendingUntil,
+	)
+	var i AccessRequest
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.UserID,
+		&i.Status,
+		&i.BrowserHash,
+		&i.Attempt,
+		&i.Ip,
+		&i.UserAgent,
+		&i.RequestedAt,
+		&i.PendingUntil,
+		&i.DecidedBy,
+		&i.DecidedByName,
+		&i.DecidedAt,
+		&i.Reason,
+		&i.WindowExpiresAt,
+		&i.OtpHash,
+		&i.OtpExpiresAt,
+		&i.OtpSentAt,
+		&i.OtpTries,
+		&i.SumAnswer,
+		&i.FinishedAt,
+	)
+	return i, err
 }
 
 const createUser = `-- name: CreateUser :one
@@ -264,6 +582,62 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 	return i, err
 }
 
+const decideRequest = `-- name: DecideRequest :one
+UPDATE access_requests SET status = $3::text, decided_by = $4::uuid,
+    decided_by_name = $5::text, decided_at = $6::timestamptz,
+    reason = $7::text, window_expires_at = $8::timestamptz
+WHERE tenant_id = $1 AND id = $2 AND status = 'pending' RETURNING id, tenant_id, user_id, status, browser_hash, attempt, ip, user_agent, requested_at, pending_until, decided_by, decided_by_name, decided_at, reason, window_expires_at, otp_hash, otp_expires_at, otp_sent_at, otp_tries, sum_answer, finished_at
+`
+
+type DecideRequestParams struct {
+	TenantID        uuid.UUID
+	ID              uuid.UUID
+	Status          string
+	DecidedBy       uuid.UUID
+	DecidedByName   string
+	At              time.Time
+	Reason          *string
+	WindowExpiresAt *time.Time
+}
+
+func (q *Queries) DecideRequest(ctx context.Context, arg DecideRequestParams) (AccessRequest, error) {
+	row := q.db.QueryRow(ctx, decideRequest,
+		arg.TenantID,
+		arg.ID,
+		arg.Status,
+		arg.DecidedBy,
+		arg.DecidedByName,
+		arg.At,
+		arg.Reason,
+		arg.WindowExpiresAt,
+	)
+	var i AccessRequest
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.UserID,
+		&i.Status,
+		&i.BrowserHash,
+		&i.Attempt,
+		&i.Ip,
+		&i.UserAgent,
+		&i.RequestedAt,
+		&i.PendingUntil,
+		&i.DecidedBy,
+		&i.DecidedByName,
+		&i.DecidedAt,
+		&i.Reason,
+		&i.WindowExpiresAt,
+		&i.OtpHash,
+		&i.OtpExpiresAt,
+		&i.OtpSentAt,
+		&i.OtpTries,
+		&i.SumAnswer,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const deviceKnown = `-- name: DeviceKnown :one
 SELECT EXISTS (SELECT 1 FROM trusted_devices WHERE tenant_id = $1 AND token_hash = $2)
 `
@@ -295,6 +669,149 @@ func (q *Queries) DropOldDevices(ctx context.Context, arg DropOldDevicesParams) 
 	return err
 }
 
+const endPersona = `-- name: EndPersona :one
+UPDATE persona_sessions SET ended_at = $3::timestamptz, ended_how = $4::text
+WHERE tenant_id = $1 AND id = $2 AND ended_at IS NULL RETURNING id, tenant_id, user_id, platform_user_id, platform_user_name, reason, can_write, code_hash, session_hash, code_expires_at, created_at, redeemed_at, expires_at, ended_at, ended_how
+`
+
+type EndPersonaParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	At       time.Time
+	How      string
+}
+
+func (q *Queries) EndPersona(ctx context.Context, arg EndPersonaParams) (PersonaSession, error) {
+	row := q.db.QueryRow(ctx, endPersona,
+		arg.TenantID,
+		arg.ID,
+		arg.At,
+		arg.How,
+	)
+	var i PersonaSession
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.UserID,
+		&i.PlatformUserID,
+		&i.PlatformUserName,
+		&i.Reason,
+		&i.CanWrite,
+		&i.CodeHash,
+		&i.SessionHash,
+		&i.CodeExpiresAt,
+		&i.CreatedAt,
+		&i.RedeemedAt,
+		&i.ExpiresAt,
+		&i.EndedAt,
+		&i.EndedHow,
+	)
+	return i, err
+}
+
+const endUserPersonas = `-- name: EndUserPersonas :many
+UPDATE persona_sessions SET ended_at = $3::timestamptz, ended_how = $4::text
+WHERE tenant_id = $1 AND user_id = $2 AND id <> $5::uuid AND ended_at IS NULL
+    AND expires_at > $3::timestamptz RETURNING id, tenant_id, user_id, platform_user_id, platform_user_name, reason, can_write, code_hash, session_hash, code_expires_at, created_at, redeemed_at, expires_at, ended_at, ended_how
+`
+
+type EndUserPersonasParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+	At       time.Time
+	How      string
+	Keep     uuid.UUID
+}
+
+func (q *Queries) EndUserPersonas(ctx context.Context, arg EndUserPersonasParams) ([]PersonaSession, error) {
+	rows, err := q.db.Query(ctx, endUserPersonas,
+		arg.TenantID,
+		arg.UserID,
+		arg.At,
+		arg.How,
+		arg.Keep,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PersonaSession
+	for rows.Next() {
+		var i PersonaSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.UserID,
+			&i.PlatformUserID,
+			&i.PlatformUserName,
+			&i.Reason,
+			&i.CanWrite,
+			&i.CodeHash,
+			&i.SessionHash,
+			&i.CodeExpiresAt,
+			&i.CreatedAt,
+			&i.RedeemedAt,
+			&i.ExpiresAt,
+			&i.EndedAt,
+			&i.EndedHow,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const expireRequest = `-- name: ExpireRequest :exec
+UPDATE access_requests SET status = 'expired' WHERE tenant_id = $1 AND id = $2
+`
+
+type ExpireRequestParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) ExpireRequest(ctx context.Context, arg ExpireRequestParams) error {
+	_, err := q.db.Exec(ctx, expireRequest, arg.TenantID, arg.ID)
+	return err
+}
+
+const finishRequest = `-- name: FinishRequest :execrows
+UPDATE access_requests SET status = 'done', finished_at = $3::timestamptz, sum_answer = NULL
+WHERE tenant_id = $1 AND id = $2 AND status = 'otp_ok'
+`
+
+type FinishRequestParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	At       time.Time
+}
+
+func (q *Queries) FinishRequest(ctx context.Context, arg FinishRequestParams) (int64, error) {
+	result, err := q.db.Exec(ctx, finishRequest, arg.TenantID, arg.ID, arg.At)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const forgetAllDevices = `-- name: ForgetAllDevices :exec
+DELETE FROM trusted_devices WHERE tenant_id = $1 AND user_id = $2
+`
+
+type ForgetAllDevicesParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+}
+
+func (q *Queries) ForgetAllDevices(ctx context.Context, arg ForgetAllDevicesParams) error {
+	_, err := q.db.Exec(ctx, forgetAllDevices, arg.TenantID, arg.UserID)
+	return err
+}
+
 const forgetDevice = `-- name: ForgetDevice :execrows
 DELETE FROM trusted_devices WHERE tenant_id = $1 AND user_id = $2 AND token_hash = $3
 `
@@ -311,6 +828,68 @@ func (q *Queries) ForgetDevice(ctx context.Context, arg ForgetDeviceParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const grantConsent = `-- name: GrantConsent :exec
+INSERT INTO persona_consents (tenant_id, user_id, granted_by, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (tenant_id, user_id) WHERE revoked_at IS NULL DO NOTHING
+`
+
+type GrantConsentParams struct {
+	TenantID  uuid.UUID
+	UserID    uuid.UUID
+	GrantedBy uuid.UUID
+	CreatedAt time.Time
+	ExpiresAt *time.Time
+}
+
+func (q *Queries) GrantConsent(ctx context.Context, arg GrantConsentParams) error {
+	_, err := q.db.Exec(ctx, grantConsent,
+		arg.TenantID,
+		arg.UserID,
+		arg.GrantedBy,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
+const lockRequest = `-- name: LockRequest :one
+SELECT id, tenant_id, user_id, status, browser_hash, attempt, ip, user_agent, requested_at, pending_until, decided_by, decided_by_name, decided_at, reason, window_expires_at, otp_hash, otp_expires_at, otp_sent_at, otp_tries, sum_answer, finished_at FROM access_requests WHERE tenant_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockRequestParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) LockRequest(ctx context.Context, arg LockRequestParams) (AccessRequest, error) {
+	row := q.db.QueryRow(ctx, lockRequest, arg.TenantID, arg.ID)
+	var i AccessRequest
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.UserID,
+		&i.Status,
+		&i.BrowserHash,
+		&i.Attempt,
+		&i.Ip,
+		&i.UserAgent,
+		&i.RequestedAt,
+		&i.PendingUntil,
+		&i.DecidedBy,
+		&i.DecidedByName,
+		&i.DecidedAt,
+		&i.Reason,
+		&i.WindowExpiresAt,
+		&i.OtpHash,
+		&i.OtpExpiresAt,
+		&i.OtpSentAt,
+		&i.OtpTries,
+		&i.SumAnswer,
+		&i.FinishedAt,
+	)
+	return i, err
 }
 
 const lockUser = `-- name: LockUser :one
@@ -439,6 +1018,102 @@ func (q *Queries) Person(ctx context.Context, arg PersonParams) (PersonRow, erro
 	return i, err
 }
 
+const personaBySession = `-- name: PersonaBySession :one
+SELECT id, tenant_id, user_id, platform_user_id, platform_user_name, reason, can_write, code_hash, session_hash, code_expires_at, created_at, redeemed_at, expires_at, ended_at, ended_how FROM persona_sessions WHERE tenant_id = $1 AND session_hash = $2 AND ended_at IS NULL
+    AND expires_at > $3::timestamptz
+`
+
+type PersonaBySessionParams struct {
+	TenantID    uuid.UUID
+	SessionHash []byte
+	At          time.Time
+}
+
+func (q *Queries) PersonaBySession(ctx context.Context, arg PersonaBySessionParams) (PersonaSession, error) {
+	row := q.db.QueryRow(ctx, personaBySession, arg.TenantID, arg.SessionHash, arg.At)
+	var i PersonaSession
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.UserID,
+		&i.PlatformUserID,
+		&i.PlatformUserName,
+		&i.Reason,
+		&i.CanWrite,
+		&i.CodeHash,
+		&i.SessionHash,
+		&i.CodeExpiresAt,
+		&i.CreatedAt,
+		&i.RedeemedAt,
+		&i.ExpiresAt,
+		&i.EndedAt,
+		&i.EndedHow,
+	)
+	return i, err
+}
+
+const personas = `-- name: Personas :many
+SELECT p.id, p.tenant_id, p.user_id, p.platform_user_id, p.platform_user_name, p.reason, p.can_write, p.code_hash, p.session_hash, p.code_expires_at, p.created_at, p.redeemed_at, p.expires_at, p.ended_at, p.ended_how, u.name AS user_name FROM persona_sessions p
+JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.user_id
+WHERE p.created_at > $1::timestamptz ORDER BY p.created_at DESC LIMIT 200
+`
+
+type PersonasRow struct {
+	ID               uuid.UUID
+	TenantID         uuid.UUID
+	UserID           uuid.UUID
+	PlatformUserID   uuid.UUID
+	PlatformUserName string
+	Reason           string
+	CanWrite         bool
+	CodeHash         []byte
+	SessionHash      []byte
+	CodeExpiresAt    time.Time
+	CreatedAt        time.Time
+	RedeemedAt       *time.Time
+	ExpiresAt        time.Time
+	EndedAt          *time.Time
+	EndedHow         *string
+	UserName         string
+}
+
+func (q *Queries) Personas(ctx context.Context, since time.Time) ([]PersonasRow, error) {
+	rows, err := q.db.Query(ctx, personas, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PersonasRow
+	for rows.Next() {
+		var i PersonasRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.UserID,
+			&i.PlatformUserID,
+			&i.PlatformUserName,
+			&i.Reason,
+			&i.CanWrite,
+			&i.CodeHash,
+			&i.SessionHash,
+			&i.CodeExpiresAt,
+			&i.CreatedAt,
+			&i.RedeemedAt,
+			&i.ExpiresAt,
+			&i.EndedAt,
+			&i.EndedHow,
+			&i.UserName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recordFailure = `-- name: RecordFailure :one
 UPDATE users SET
     failed_count = CASE WHEN failed_count >= 4 THEN 0 ELSE failed_count + 1 END,
@@ -478,6 +1153,201 @@ func (q *Queries) RecordFailure(ctx context.Context, arg RecordFailureParams) (U
 	return i, err
 }
 
+const redeemPersona = `-- name: RedeemPersona :one
+UPDATE persona_sessions SET redeemed_at = $3::timestamptz, expires_at = $4::timestamptz,
+    session_hash = $5::bytea
+WHERE tenant_id = $1 AND code_hash = $2 AND redeemed_at IS NULL AND ended_at IS NULL AND code_expires_at > $3::timestamptz
+RETURNING id, tenant_id, user_id, platform_user_id, platform_user_name, reason, can_write, code_hash, session_hash, code_expires_at, created_at, redeemed_at, expires_at, ended_at, ended_how
+`
+
+type RedeemPersonaParams struct {
+	TenantID    uuid.UUID
+	CodeHash    []byte
+	At          time.Time
+	ExpiresAt   time.Time
+	SessionHash []byte
+}
+
+func (q *Queries) RedeemPersona(ctx context.Context, arg RedeemPersonaParams) (PersonaSession, error) {
+	row := q.db.QueryRow(ctx, redeemPersona,
+		arg.TenantID,
+		arg.CodeHash,
+		arg.At,
+		arg.ExpiresAt,
+		arg.SessionHash,
+	)
+	var i PersonaSession
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.UserID,
+		&i.PlatformUserID,
+		&i.PlatformUserName,
+		&i.Reason,
+		&i.CanWrite,
+		&i.CodeHash,
+		&i.SessionHash,
+		&i.CodeExpiresAt,
+		&i.CreatedAt,
+		&i.RedeemedAt,
+		&i.ExpiresAt,
+		&i.EndedAt,
+		&i.EndedHow,
+	)
+	return i, err
+}
+
+const replaceRequests = `-- name: ReplaceRequests :many
+UPDATE access_requests SET status = 'replaced'
+WHERE tenant_id = $1 AND user_id = $2 AND status IN ('pending', 'approved', 'otp_sent', 'otp_ok')
+RETURNING id
+`
+
+type ReplaceRequestsParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+}
+
+func (q *Queries) ReplaceRequests(ctx context.Context, arg ReplaceRequestsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, replaceRequests, arg.TenantID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const requestByBrowser = `-- name: RequestByBrowser :one
+SELECT id, tenant_id, user_id, status, browser_hash, attempt, ip, user_agent, requested_at, pending_until, decided_by, decided_by_name, decided_at, reason, window_expires_at, otp_hash, otp_expires_at, otp_sent_at, otp_tries, sum_answer, finished_at FROM access_requests WHERE tenant_id = $1 AND browser_hash = $2 FOR UPDATE
+`
+
+type RequestByBrowserParams struct {
+	TenantID    uuid.UUID
+	BrowserHash []byte
+}
+
+func (q *Queries) RequestByBrowser(ctx context.Context, arg RequestByBrowserParams) (AccessRequest, error) {
+	row := q.db.QueryRow(ctx, requestByBrowser, arg.TenantID, arg.BrowserHash)
+	var i AccessRequest
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.UserID,
+		&i.Status,
+		&i.BrowserHash,
+		&i.Attempt,
+		&i.Ip,
+		&i.UserAgent,
+		&i.RequestedAt,
+		&i.PendingUntil,
+		&i.DecidedBy,
+		&i.DecidedByName,
+		&i.DecidedAt,
+		&i.Reason,
+		&i.WindowExpiresAt,
+		&i.OtpHash,
+		&i.OtpExpiresAt,
+		&i.OtpSentAt,
+		&i.OtpTries,
+		&i.SumAnswer,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const requests = `-- name: Requests :many
+SELECT r.id, r.tenant_id, r.user_id, r.status, r.attempt, r.ip, r.requested_at, r.pending_until, r.decided_by_name,
+    r.decided_at, r.reason, r.window_expires_at, r.finished_at, u.name AS user_name, u.email AS user_email, u.phone AS user_phone
+FROM access_requests r JOIN users u ON u.tenant_id = r.tenant_id AND u.id = r.user_id
+WHERE r.requested_at > $1::timestamptz
+ORDER BY r.requested_at DESC LIMIT 200
+`
+
+type RequestsRow struct {
+	ID              uuid.UUID
+	TenantID        uuid.UUID
+	UserID          uuid.UUID
+	Status          string
+	Attempt         int32
+	Ip              string
+	RequestedAt     time.Time
+	PendingUntil    time.Time
+	DecidedByName   *string
+	DecidedAt       *time.Time
+	Reason          *string
+	WindowExpiresAt *time.Time
+	FinishedAt      *time.Time
+	UserName        string
+	UserEmail       string
+	UserPhone       *string
+}
+
+func (q *Queries) Requests(ctx context.Context, since time.Time) ([]RequestsRow, error) {
+	rows, err := q.db.Query(ctx, requests, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RequestsRow
+	for rows.Next() {
+		var i RequestsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.UserID,
+			&i.Status,
+			&i.Attempt,
+			&i.Ip,
+			&i.RequestedAt,
+			&i.PendingUntil,
+			&i.DecidedByName,
+			&i.DecidedAt,
+			&i.Reason,
+			&i.WindowExpiresAt,
+			&i.FinishedAt,
+			&i.UserName,
+			&i.UserEmail,
+			&i.UserPhone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const revokeConsent = `-- name: RevokeConsent :execrows
+UPDATE persona_consents SET revoked_at = $3::timestamptz WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
+`
+
+type RevokeConsentParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+	At       time.Time
+}
+
+func (q *Queries) RevokeConsent(ctx context.Context, arg RevokeConsentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeConsent, arg.TenantID, arg.UserID, arg.At)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const revokeInvites = `-- name: RevokeInvites :exec
 UPDATE user_invites SET revoked_at = $3::timestamptz
 WHERE tenant_id = $1 AND user_id = $2 AND accepted_at IS NULL AND revoked_at IS NULL
@@ -494,6 +1364,48 @@ func (q *Queries) RevokeInvites(ctx context.Context, arg RevokeInvitesParams) er
 	return err
 }
 
+const setBackoff = `-- name: SetBackoff :exec
+UPDATE reset_backoff SET day_key = $3, attempts = $4, next_allowed_at = $5 WHERE tenant_id = $1 AND email_hash = $2
+`
+
+type SetBackoffParams struct {
+	TenantID      uuid.UUID
+	EmailHash     []byte
+	DayKey        pgtype.Date
+	Attempts      int32
+	NextAllowedAt time.Time
+}
+
+func (q *Queries) SetBackoff(ctx context.Context, arg SetBackoffParams) error {
+	_, err := q.db.Exec(ctx, setBackoff,
+		arg.TenantID,
+		arg.EmailHash,
+		arg.DayKey,
+		arg.Attempts,
+		arg.NextAllowedAt,
+	)
+	return err
+}
+
+const setPassword = `-- name: SetPassword :execrows
+UPDATE users SET password_hash = $3, failed_count = 0, lock_count = 0, locked_until = NULL
+WHERE tenant_id = $1 AND id = $2 AND status = 'active'
+`
+
+type SetPasswordParams struct {
+	TenantID     uuid.UUID
+	ID           uuid.UUID
+	PasswordHash *string
+}
+
+func (q *Queries) SetPassword(ctx context.Context, arg SetPasswordParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setPassword, arg.TenantID, arg.ID, arg.PasswordHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setPhone = `-- name: SetPhone :exec
 UPDATE users SET phone = $3::text WHERE tenant_id = $1 AND id = $2
 `
@@ -506,6 +1418,52 @@ type SetPhoneParams struct {
 
 func (q *Queries) SetPhone(ctx context.Context, arg SetPhoneParams) error {
 	_, err := q.db.Exec(ctx, setPhone, arg.TenantID, arg.ID, arg.Phone)
+	return err
+}
+
+const setRequestOTP = `-- name: SetRequestOTP :exec
+UPDATE access_requests SET status = 'otp_sent', otp_hash = $3, otp_expires_at = $4, otp_sent_at = $5, otp_tries = 0
+WHERE tenant_id = $1 AND id = $2
+`
+
+type SetRequestOTPParams struct {
+	TenantID     uuid.UUID
+	ID           uuid.UUID
+	OtpHash      []byte
+	OtpExpiresAt *time.Time
+	OtpSentAt    *time.Time
+}
+
+func (q *Queries) SetRequestOTP(ctx context.Context, arg SetRequestOTPParams) error {
+	_, err := q.db.Exec(ctx, setRequestOTP,
+		arg.TenantID,
+		arg.ID,
+		arg.OtpHash,
+		arg.OtpExpiresAt,
+		arg.OtpSentAt,
+	)
+	return err
+}
+
+const setRequestStatus = `-- name: SetRequestStatus :exec
+UPDATE access_requests SET status = $3::text, sum_answer = $4::integer
+WHERE tenant_id = $1 AND id = $2
+`
+
+type SetRequestStatusParams struct {
+	TenantID  uuid.UUID
+	ID        uuid.UUID
+	Status    string
+	SumAnswer *int32
+}
+
+func (q *Queries) SetRequestStatus(ctx context.Context, arg SetRequestStatusParams) error {
+	_, err := q.db.Exec(ctx, setRequestStatus,
+		arg.TenantID,
+		arg.ID,
+		arg.Status,
+		arg.SumAnswer,
+	)
 	return err
 }
 
@@ -526,6 +1484,63 @@ func (q *Queries) SignedIn(ctx context.Context, arg SignedInParams) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const startBackoff = `-- name: StartBackoff :exec
+
+INSERT INTO reset_backoff (tenant_id, email_hash, day_key, attempts, next_allowed_at)
+VALUES ($1, $2, '1970-01-01', 0, '1970-01-01') ON CONFLICT DO NOTHING
+`
+
+type StartBackoffParams struct {
+	TenantID  uuid.UUID
+	EmailHash []byte
+}
+
+// Password reset requests (step 09).
+func (q *Queries) StartBackoff(ctx context.Context, arg StartBackoffParams) error {
+	_, err := q.db.Exec(ctx, startBackoff, arg.TenantID, arg.EmailHash)
+	return err
+}
+
+const tenantPersonas = `-- name: TenantPersonas :many
+SELECT id, tenant_id, user_id, platform_user_id, platform_user_name, reason, can_write, code_hash, session_hash, code_expires_at, created_at, redeemed_at, expires_at, ended_at, ended_how FROM persona_sessions WHERE tenant_id = $1 AND redeemed_at IS NOT NULL ORDER BY created_at DESC LIMIT 20
+`
+
+func (q *Queries) TenantPersonas(ctx context.Context, tenantID uuid.UUID) ([]PersonaSession, error) {
+	rows, err := q.db.Query(ctx, tenantPersonas, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PersonaSession
+	for rows.Next() {
+		var i PersonaSession
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.UserID,
+			&i.PlatformUserID,
+			&i.PlatformUserName,
+			&i.Reason,
+			&i.CanWrite,
+			&i.CodeHash,
+			&i.SessionHash,
+			&i.CodeExpiresAt,
+			&i.CreatedAt,
+			&i.RedeemedAt,
+			&i.ExpiresAt,
+			&i.EndedAt,
+			&i.EndedHow,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const trust = `-- name: Trust :exec
@@ -616,6 +1631,46 @@ func (q *Queries) UpdateInvited(ctx context.Context, arg UpdateInvitedParams) (U
 	return i, err
 }
 
+const usageByRole = `-- name: UsageByRole :many
+SELECT r.name, count(DISTINCT u.id) AS people,
+    count(DISTINCT u.id) FILTER (WHERE u.last_login_at > $2::timestamptz) AS active
+FROM roles r
+JOIN user_roles ur ON ur.tenant_id = r.tenant_id AND ur.role_id = r.id
+JOIN users u ON u.tenant_id = ur.tenant_id AND u.id = ur.user_id AND u.status <> 'disabled'
+WHERE r.tenant_id = $1 GROUP BY r.name ORDER BY people DESC, r.name
+`
+
+type UsageByRoleParams struct {
+	TenantID uuid.UUID
+	Since    time.Time
+}
+
+type UsageByRoleRow struct {
+	Name   string
+	People int64
+	Active int64
+}
+
+func (q *Queries) UsageByRole(ctx context.Context, arg UsageByRoleParams) ([]UsageByRoleRow, error) {
+	rows, err := q.db.Query(ctx, usageByRole, arg.TenantID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UsageByRoleRow
+	for rows.Next() {
+		var i UsageByRoleRow
+		if err := rows.Scan(&i.Name, &i.People, &i.Active); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const userByEmail = `-- name: UserByEmail :one
 
 SELECT id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone FROM users WHERE tenant_id = $1 AND email = $2::text::citext
@@ -647,4 +1702,33 @@ func (q *Queries) UserByEmail(ctx context.Context, arg UserByEmailParams) (User,
 		&i.Phone,
 	)
 	return i, err
+}
+
+const userNames = `-- name: UserNames :many
+SELECT id, name FROM users WHERE tenant_id = current_tenant_id() AND id = ANY($1::uuid[])
+`
+
+type UserNamesRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+func (q *Queries) UserNames(ctx context.Context, ids []uuid.UUID) ([]UserNamesRow, error) {
+	rows, err := q.db.Query(ctx, userNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserNamesRow
+	for rows.Next() {
+		var i UserNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

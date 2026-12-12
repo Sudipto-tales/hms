@@ -408,7 +408,7 @@ func TestRolesAndHospitals(t *testing.T) {
 
 	for _, role := range platformauth.Roles {
 		br := w.s.As(role)
-		if r := br.Do("GET", w.base+"/channels", nil); (r.Code == 200) != (role != "developer") {
+		if r := br.Do("GET", w.base+"/channels", nil); r.Code != 200 { // every role reads, Developer too (G5)
 			t.Error(role, "read", r.Code)
 		}
 		if role == "owner" || role == "support" {

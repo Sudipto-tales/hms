@@ -45,3 +45,34 @@ SELECT tenant_audit_partitions(3)::integer;
 
 -- name: About :many
 SELECT at, user_id, action, details FROM platform_audit_log WHERE target_type = $1 AND target_id = $2 ORDER BY seq DESC LIMIT 100;
+
+-- With custom plans (CustomPlans), the empty filters fold away and the indexes above are used.
+-- name: CustomPlans :exec
+SELECT set_config('plan_cache_mode', 'force_custom_plan', true);
+
+-- name: List :many
+SELECT seq, at, user_id, action, target_type, target_id, ip, user_agent, details FROM platform_audit_log
+WHERE (sqlc.narg(user_id)::uuid IS NULL OR user_id = sqlc.narg(user_id)::uuid)
+  AND (sqlc.narg(action)::text IS NULL OR action LIKE sqlc.narg(action)::text || '%')
+  AND (sqlc.narg(target_type)::text IS NULL OR (target_type = sqlc.narg(target_type)::text AND target_id = sqlc.arg(target_id)::text))
+  AND at >= sqlc.arg(since)::timestamptz AND at < sqlc.arg(until)::timestamptz
+  AND (sqlc.narg(before_at)::timestamptz IS NULL OR (at, seq) < (sqlc.narg(before_at)::timestamptz, sqlc.arg(before_seq)::bigint))
+ORDER BY at DESC, seq DESC
+LIMIT sqlc.arg(n);
+
+-- name: ListTenant :many
+SELECT seq, at, user_id, action, target_type, target_id, ip, user_agent, details FROM tenant_audit_log
+WHERE tenant_id = current_tenant_id()
+  AND (sqlc.narg(user_id)::uuid IS NULL OR user_id = sqlc.narg(user_id)::uuid)
+  AND (sqlc.narg(action)::text IS NULL OR action LIKE sqlc.narg(action)::text || '%')
+  AND (sqlc.narg(target_type)::text IS NULL OR (target_type = sqlc.narg(target_type)::text AND target_id = sqlc.arg(target_id)::text))
+  AND at >= sqlc.arg(since)::timestamptz AND at < sqlc.arg(until)::timestamptz
+  AND (sqlc.narg(before_at)::timestamptz IS NULL OR (at, seq) < (sqlc.narg(before_at)::timestamptz, sqlc.arg(before_seq)::bigint))
+ORDER BY at DESC, seq DESC
+LIMIT sqlc.arg(n);
+
+-- name: FailedSignIns :one
+SELECT ((SELECT count(*) FROM platform_audit_log p WHERE p.at > sqlc.arg(since)::timestamptz
+        AND p.action IN ('platform.login.failed', 'platform.mfa.failed', 'platform.reauth.failed'))
+    + (SELECT count(*) FROM tenant_audit_log t WHERE t.at > sqlc.arg(since)::timestamptz
+        AND t.action IN ('login.failed', 'login.code_failed', 'login.answer_failed', 'otp.failed')))::integer;

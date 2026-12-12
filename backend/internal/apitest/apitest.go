@@ -16,6 +16,8 @@ import (
 	"github.com/google/uuid"
 
 	"hms/internal/access"
+	"hms/internal/dashboard"
+	"hms/internal/deploys"
 	"hms/internal/hospitalauth"
 	"hms/internal/httpapi"
 	"hms/internal/mailer"
@@ -25,9 +27,12 @@ import (
 	"hms/internal/platformauth"
 	"hms/internal/provision"
 	"hms/internal/session"
+	"hms/internal/settings"
 	"hms/internal/subscription"
+	"hms/internal/syscheck"
 	"hms/internal/tenant"
 	"hms/internal/testenv"
+	"hms/internal/usage"
 )
 
 const Console = "http://admin.localhost:5173"
@@ -36,6 +41,9 @@ type Body = map[string]any
 
 // Upload is a body that goes as a file.
 type Upload []byte
+
+// CSV is a body that goes as text/csv.
+type CSV string
 
 type Server struct {
 	T      *testing.T
@@ -49,6 +57,11 @@ type Server struct {
 	Notify *notify.Service
 	Sends  []notify.Job // messages waiting for the worker
 	Subs   *subscription.Service
+	Use    *usage.Service
+	Board  *dashboard.Service
+	Sys    *syscheck.API
+	Ships  *deploys.Service
+	Set    *settings.Service
 	// Set, it can't be handed anything.
 	QueueDown bool
 	Routes    []access.Route
@@ -70,7 +83,7 @@ func New(t *testing.T) *Server {
 	s := &Server{T: t, Deps: deps, Auth: auth, Mail: &Outbox{}}
 	mods := modules.Open(deps, tenants)
 	s.People = &hospitalauth.Service{DB: deps.Data, Redis: deps.Redis, Mail: s.Mail, Tenants: tenants, Modules: mods, Secure: true,
-		Now: func() time.Time { return time.Now().Add(s.Ahead) }}
+		Now: func() time.Time { return time.Now().Add(s.Ahead) }, Team: auth}
 	s.Makes = &provision.Service{DB: deps.Data, Redis: deps.Redis, Tenants: tenants, Modules: mods, People: s.People,
 		Enqueue: func(_ context.Context, id uuid.UUID) error {
 			if s.QueueDown {
@@ -90,10 +103,24 @@ func New(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Subs = &subscription.Service{DB: deps.Data, Redis: deps.Redis, Files: store, Mail: s.Mail, Plans: mods, Tenants: tenants, People: s.People,
+	s.Subs = &subscription.Service{DB: deps.Data, Redis: deps.Redis, Files: store, Mail: s.Mail, Plans: mods, Tenants: tenants, People: s.People, Box: auth.Box, Team: auth,
 		Now: s.People.Now}
 	s.People.Subscriptions, mods.AfterPlan = s.Subs, s.Subs.Start
-	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs)
+	s.Use = &usage.Service{DB: deps.Data, Redis: deps.Redis, Modules: mods, Tenants: tenants, People: s.People, Now: s.People.Now}
+	mods.Used = s.Use.Count
+	s.Ships = &deploys.Service{DB: deps.DB, Data: deps.Data, Cfg: cfg, Now: s.People.Now}
+	s.Sys = syscheck.Open(cfg, deps, store, auth)
+	s.Sys.Now = s.People.Now
+	s.Sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: s.Subs.Board, Channels: s.Notify.Health, Admins: s.People.AdminSafety, Failed: s.Makes.FailedRuns, Storage: s.Use.StorageOf, Now: s.People.Now})
+	s.Board = &dashboard.Service{Redis: deps.Redis, Tenants: tenants, Subs: s.Subs, People: s.People, Team: auth, Checks: s.Sys, Now: s.People.Now}
+	s.Set = settings.Open(deps.Data, deps.Redis, mods, tenants)
+	s.Set.Now = s.People.Now
+	s.Set.Files, s.Set.Box, s.Set.Mail, s.Set.Admins, s.Set.Team, s.Set.Room = store, auth.Box, s.Mail, s.People, auth, s.Use.Room
+	s.People.Policies = s.Set
+	if err := s.Sys.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs, s.Use, s.Board, s.Sys, s.Ships, s.Set)
 	return s
 }
 
@@ -231,6 +258,10 @@ func (s *Server) person(slug string, admin bool) *Browser {
 	if err != nil {
 		s.T.Fatal(err)
 	}
+	// As console test users: just re-authenticated. hospitalauth tests the real step.
+	if err := sessions.MarkReauth(ctx, token); err != nil {
+		s.T.Fatal(err)
+	}
 	b.Cookie = &http.Cookie{Name: "hms_ts_" + strings.ReplaceAll(id.String(), "-", ""), Value: token}
 	return b
 }
@@ -256,6 +287,10 @@ func (b *Browser) Do(method, path string, body any) Reply {
 	}
 	r := httptest.NewRequest(method, path, &buf)
 	r.Header.Set("Content-Type", "application/json")
+	if c, ok := body.(CSV); ok {
+		r = httptest.NewRequest(method, path, strings.NewReader(string(c)))
+		r.Header.Set("Content-Type", "text/csv")
+	}
 	if img, ok := body.(Upload); ok {
 		buf.Write(img)
 		r = httptest.NewRequest(method, path, &buf)

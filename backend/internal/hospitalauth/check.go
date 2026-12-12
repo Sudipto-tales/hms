@@ -252,26 +252,9 @@ func (s *Service) verifyEmail(ctx context.Context, t tenant.Tenant, ticket, code
 }
 
 func (s *Service) newSum(ctx context.Context, p pending, also ...any) (string, error) {
-	pick := func(low, high int64) (int64, error) {
-		n, err := rand.Int(rand.Reader, big.NewInt(high-low+1))
-		if err != nil {
-			return 0, err
-		}
-		return low + n.Int64(), nil
-	}
-	op, err1 := pick(0, 2)
-	a, err2 := pick(20, 49)
-	b, err3 := pick(2, 15)
-	if err := errors.Join(err1, err2, err3); err != nil {
+	text, answer, err := makeSum()
+	if err != nil {
 		return "", err
-	}
-	text, answer := fmt.Sprintf("%d + %d", a, b), a+b
-	switch op {
-	case 1:
-		text, answer = fmt.Sprintf("%d − %d", a, b), a-b
-	case 2:
-		a, b = a%11+2, b%8+2
-		text, answer = fmt.Sprintf("%d × %d", a, b), a*b
 	}
 	return text, s.set(ctx, p, append([]any{"sum", answer}, also...)...)
 }

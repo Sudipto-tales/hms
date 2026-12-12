@@ -19,6 +19,7 @@ x-go: &go
     REDIS_ADDR: redis:6379
     BASE_DOMAIN: localhost
     SMTP_ADDR: mailpit:1025
+    API_URL: http://api:8080
     # local only: every other environment sets its own secret key
     MASTER_KEYS: local:aG1zLWxvY2FsLWRldmVsb3BtZW50LWtleS1vbmx5ISE=
     CONSOLE_URL: http://admin.localhost:${WEB_PORT}
@@ -51,7 +52,8 @@ services:
 
   redis:
     image: redis:8-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    # noeviction: Asynq jobs must never be dropped to make room
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     ports: ["127.0.0.1:${REDIS_PORT}:6379"]
     volumes: ["redisdata:/data"]
     healthcheck: &redis-health
@@ -153,7 +155,7 @@ services:
   redis-test:
     image: redis:8-alpine
     profiles: [test]
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     ports: ["127.0.0.1:${TEST_REDIS_PORT}:6379"]
     tmpfs: ["/data"]
     healthcheck: *redis-health

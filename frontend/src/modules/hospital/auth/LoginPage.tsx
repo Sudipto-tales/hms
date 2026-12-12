@@ -1,7 +1,7 @@
 import { ArrowRight, Check, Eye, EyeOff, Info as InfoIcon, LaptopMinimalCheck, LockKeyhole, UserRound } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { Navigate, useLocation } from 'react-router'
+import { Link, Navigate, useLocation } from 'react-router'
 import { fmtDate } from '../../../lib/date.ts'
 import { Note } from '../../../ui/display.tsx'
 import { useSubmit } from '../../../ui/useSubmit.ts'
@@ -98,7 +98,10 @@ function Password({ email, setEmail, problem, notice, onCheck, onDone }: Passwor
           {below('email')}
         </div>
         <div>
-          <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">{t('hlogin.password')}</label>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label htmlFor="password" className="block text-sm font-medium text-slate-700 dark:text-slate-300">{t('hlogin.password')}</label>
+            <Link to="/forgot" className={`text-sm ${LINK}`}>{t('hlogin.forgot')}</Link>
+          </div>
           <div className="relative">
             <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input id="password" type={show ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••" maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} {...described('password')} className={`${INPUT} pl-10 pr-11 ${fields.password ? 'invalid' : ''}`} />

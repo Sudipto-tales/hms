@@ -54,8 +54,14 @@ shows Sun's pending proof and Moon expiring. Open the audit log and filter "ever
 today".
 
 ## Done when
-- [ ] Each platform role is tested against the matrix in Doc 08 §3.1.
-- [ ] The audit list stays fast (< 300 ms) with 1M rows.
-- [ ] **Platform core complete**: the console can onboard, bill and support a hospital end to end.
+- [x] Each platform role is tested against the matrix in Doc 08 §3.1.
+- [x] The audit list stays fast (< 300 ms) with 1M rows.
+- [ ] (user test: the creation-flow swimlane, see DEFERRED) **Platform core complete**: the console can onboard, bill and support a hospital end to end.
 
 ## Notes / decisions
+**10 plan (auto mode, 2026-12-12); tick as built.** G5 is already in code (`platformauth/roles.go`); Developer also gets `console:view` (demo matrix: "View tenants"; no actions).
+- [x] 10.1 Team (built, tests green; `platformauth/team.go`, `modules/platform/team/`): `PATCH /team/{id}/role`, `POST /team/{id}/{disable,enable,unlock,reset-mfa}`, all Owner + reauth, audited; never yourself; the last active Owner can't be demoted or disabled; disable and role change end the member's sessions; reset MFA = another Owner, the member sets up password and authenticator again from a new invite link (the CHECK on `platform_users` needs both for `active`). Enable returns a member to active only if they had finished setting up, else invited. Last-Owner rule is a pure function with a table test (the shared test DB always has other Owners). Console Team page (demo `team`): list, invite, role select, Disable/Enable, menu: Unlock, Reset 2-step, Resend invite; the role matrix card.
+- [x] 10.2 Audit (built, tests green; `audit/list.go`, `platformauth/activity.go`, `hospitalauth/auditlog.go`, `ui/AuditLog.tsx`): migration 21 indexes (`at DESC, seq DESC`; tenant `tenant_id, at DESC, seq DESC`). Console `GET /audit` (PermView; filters user, action prefix, target type+id, from/to dates IST; keyset cursor `at,seq`; 50 a page), `GET /audit.csv` (Owner, audited `audit.exported`, max 50 000 rows, streamed). Hospital `GET /app/audit` + `/app/audit.csv` for the Tenant Admin, includes persona rows (`supportBy`). 1M-row speed test in a rolled-back transaction (`audit/list_test.go`, ~25 s). Lists run with `plan_cache_mode = force_custom_plan` so the optional filters still use the indexes. The hospital export is `.Own()` (never in a support session) and has no reauth yet (the hospital app has no reauth dialog). Export is `audit:export`, Owner only, with reauth.
+- [x] 10.3 Dashboard (built, tests green; `internal/dashboard`, `subscription/board.go`, `hospitalauth.WaitingResets`, `platformauth.Recent`): `GET /dashboard` (cached 60 s in Redis): active hospitals, MRR (monthly equivalent of active/due/grace subscriptions), expiring in 7 days, payments waiting, access requests waiting, stuck in setup (> 7 days provisioning/setup), needs-attention list, recent activity. Each tile only for roles that may act on it.
+- 10 built 2026-12-12, `make check` green. "Stuck in setup" = status provisioning or setup (setup flows with a day count come with step 26a). No signed-in page polls the server (`lib/polling.test.ts`): a poll counted as activity kept idle sessions awake; Access Requests and the Channels tab lost their 5–10 s polls (they refresh on tab focus).
+

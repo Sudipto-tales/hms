@@ -6,14 +6,15 @@ import (
 
 	"github.com/pquerna/otp/totp"
 
+	"hms/internal/platformauth/authdb"
 	"hms/internal/validate"
 )
 
 func TestRoleMatrix(t *testing.T) { // Doc 08 §3.1 and gap G5
 	want := map[string]string{ // owner finance support viewer developer
-		PermView: "ofsv", PermTenant: "o", PermPlan: "o", PermPayment: "of", PermSubscription: "of",
+		PermView: "ofsvd", PermTenant: "o", PermPlan: "o", PermPayment: "of", PermSubscription: "of",
 		PermAccountView: "of", PermAccount: "o", PermReset: "os", PermPersona: "os", PermTeam: "o",
-		PermSystem: "od", PermDeploy: "od",
+		PermSystem: "od", PermHealth: "osvd", PermDeploy: "od", PermKYC: "of",
 	}
 	for perm, roles := range want {
 		for _, role := range Roles {
@@ -61,6 +62,24 @@ func TestMatchStep(t *testing.T) {
 		step, ok, err := matchStep(secret, code, now)
 		if err != nil || ok != want || (ok && step != at.Unix()/30) {
 			t.Errorf("%d s: %v %d %v", drift, ok, step, err)
+		}
+	}
+}
+
+func TestLeavesNoOwner(t *testing.T) {
+	owner := authdb.PlatformUser{Role: RoleOwner, Status: "active"}
+	viewer, off := owner, owner
+	viewer.Role, off.Status = RoleViewer, "disabled"
+	for _, c := range []struct {
+		before, after authdb.PlatformUser
+		owners        int
+		want          bool
+	}{
+		{owner, viewer, 1, true}, {owner, off, 1, true}, {owner, viewer, 2, false}, {owner, off, 2, false},
+		{owner, owner, 1, false}, {viewer, owner, 1, false}, {off, owner, 1, false}, {viewer, off, 1, false},
+	} {
+		if got := leavesNoOwner(c.before, c.after, c.owners); got != c.want {
+			t.Errorf("%+v → %+v with %d owners: got %v", c.before, c.after, c.owners, got)
 		}
 	}
 }

@@ -83,3 +83,23 @@ WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > sq
 
 -- name: Names :many
 SELECT id, name FROM platform_users WHERE id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: LockOwners :many
+SELECT id FROM platform_users WHERE role = 'owner' AND status = 'active' ORDER BY id FOR UPDATE;
+
+-- name: SetRole :exec
+UPDATE platform_users SET role = $2 WHERE id = $1;
+
+-- name: SetStatus :exec
+UPDATE platform_users SET status = $2 WHERE id = $1;
+
+-- name: Unlock :exec
+UPDATE platform_users SET failed_count = 0, lock_count = 0, locked_until = NULL WHERE id = $1;
+
+-- name: TeamSecurity :one
+SELECT count(*) FILTER (WHERE status = 'active' AND mfa_enabled_at IS NULL)::integer AS without_mfa,
+    count(*) FILTER (WHERE status = 'active' AND role = 'owner' AND coalesce(last_login_at, created_at) < sqlc.arg(unused_since)::timestamptz)::integer AS unused_owners
+FROM platform_users;
+
+-- name: ActiveEmails :many
+SELECT email::text FROM platform_users WHERE status = 'active' AND role = ANY(sqlc.arg(roles)::text[]) ORDER BY email;

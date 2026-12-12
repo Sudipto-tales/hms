@@ -49,8 +49,14 @@ Any step after 5 minutes → `expired`.
 3. Persona without consent → blocked. Sun's admin enables consent → Support starts a 30-min read-only session with the banner; trying to save fails. Sun's audit log shows the session.
 
 ## Done when
-- [ ] All reset and persona state changes have tests, including expiry at every step.
-- [ ] Approval used from a different browser fails.
-- [ ] Persona sessions can't call any `/platform/*` route, and the realm can't be escalated.
+- [x] All reset and persona state changes have tests, including expiry at every step.
+- [x] Approval used from a different browser fails.
+- [x] Persona sessions can't call any `/platform/*` route, and the realm can't be escalated.
 
 ## Notes / decisions
+**09 built 2026-12-12 (auto mode), `make check` green.** G1 and G10 taken as proposed.
+- **Migration 000019_access_requests** (not 17: numbers moved on): `access_requests` (reset only), `reset_backoff` (keyed by the typed email's hash, so unknown emails back off the same way), `persona_consents`, `persona_sessions` (code hash, then session hash).
+- **Code:** all in `internal/hospitalauth` (it owns `users`): `reset.go`, `persona.go`. Hospital routes `POST /app/auth/reset/{request,status,send,code,password}` (public, need the `hms_tr_<tenant>` cookie, path `/api/v1/app/auth/reset`), `POST /app/persona/redeem`, `GET/PUT /app/account/support-access`. Console `GET /access/resets`, `POST /tenants/{id}/resets/{req}/{approve,reject}`, `GET /access/personas`, `POST /tenants/{id}/personas` (→ `{url, seconds}`), `POST /tenants/{id}/personas/{s}/end`, `POST /tenants/{id}/admins/{user}/ask-consent`. The admins list carries `support`, `supportUntil`.
+- **Persona session** = the normal `hms_ts_` cookie; `principal()` falls back to `persona_sessions` when Redis has no such session. `Principal.Persona` is set; the Guard refuses non-GET unless `.Leaving()` (sign-out) and refuses `.Own()` routes always (terms, consent, forget device). Every tenant audit row written during it carries `supportSession`/`supportBy` (`audit.Support`). **New write routes:** decide whether they are `.Own()` (anything about the person's own account or credentials).
+- **Reset:** pending 24 h; window 5 min from approval; code to the email on file only (platform mailer); 5 tries; password then sum, the password is sent again with the answer and never stored; success ends sessions, forgets trusted devices, emails the user and other admins.
+- Frontend: hospital `auth/ForgotPage.tsx` (plain fetch: the session provider empties react-query's cache when nobody is signed in), `auth/PersonaPage.tsx`, `account/SupportAccessPage.tsx`, `PersonaBar` in `HospitalShell.tsx`; console `modules/platform/access/` (Access Requests page, `SupportCard` + persona dialog on the hospital's Users tab).

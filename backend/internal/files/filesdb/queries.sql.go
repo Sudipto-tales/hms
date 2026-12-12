@@ -49,3 +49,14 @@ func (q *Queries) Drop(ctx context.Context, arg DropParams) error {
 	_, err := q.db.Exec(ctx, drop, arg.TenantID, arg.Key)
 	return err
 }
+
+const used = `-- name: Used :one
+SELECT coalesce(sum(size), 0)::bigint FROM files WHERE tenant_id = $1
+`
+
+func (q *Queries) Used(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, used, tenantID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}

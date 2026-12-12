@@ -16,6 +16,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"hms/internal/audit"
+	"hms/internal/crypto"
 	"hms/internal/db"
 	"hms/internal/files"
 	"hms/internal/hospitalauth"
@@ -40,6 +41,8 @@ type Service struct {
 	Plans   *modules.Service
 	Tenants *tenant.Service
 	People  *hospitalauth.Service
+	Box     *crypto.Box // seals the receiving accounts
+	Team    Team
 	Now     func() time.Time
 }
 
@@ -140,7 +143,7 @@ func (s *Service) forget(ctx context.Context, id uuid.UUID) error {
 	if err := s.Redis.Del(context.WithoutCancel(ctx), cacheKey(id)).Err(); err != nil {
 		return fmt.Errorf("subscription cache: %w", err)
 	}
-	return nil
+	return s.Plans.Changed(ctx) // a payment may have changed the plan
 }
 
 func (s *Service) snapOf(ctx context.Context, id uuid.UUID) (sn snap, err error) {
@@ -273,6 +276,7 @@ func (s *Service) daily(ctx context.Context, id uuid.UUID) error {
 	if err := s.forget(ctx, id); err != nil {
 		return err
 	}
+	s.tellDropped(ctx, t, f)
 	return s.notify(ctx, t, sub)
 }
 

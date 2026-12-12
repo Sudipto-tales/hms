@@ -31,3 +31,5 @@ build with a broken pharmacy function. Pharmacy turns red, an alert names the su
 - [ ] A rollback finishes in < 2 min without a DB restore.
 
 ## Notes / decisions
+- **26a built 2026-12-12 (green):** `deployments` table (migration 23); each API and worker start records version (`APP_VERSION`), commit (`APP_COMMIT`), env, schema version, latest migration, host and `DEPLOYED_BY`. GET /deployments (Owner, Developer): live API and worker, schema applied or behind, releases newest first (live / previous / old; restarts of one version count as one release). The page warns when API and worker run different versions. From the demo `deploys` block: Production card and Releases table. Staging card, gates, promote and roll back stay in 26 (need the pipeline, step 18).
+

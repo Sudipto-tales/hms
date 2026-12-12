@@ -2,6 +2,8 @@ package hospitalauth
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -53,4 +55,66 @@ func text(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// RoleUse is one role's people, and how many of them signed in lately.
+type RoleUse struct {
+	Name   string `json:"name"`
+	People int64  `json:"people"`
+	Active int64  `json:"active"`
+}
+
+// Use counts a hospital's people for the console's Usage tab: by role, and active since a time.
+func (s *Service) Use(ctx context.Context, id uuid.UUID, since time.Time) (roles []RoleUse, active int64, err error) {
+	roles = []RoleUse{}
+	err = s.console(ctx, func(_ pgx.Tx, q *hospitaldb.Queries) error {
+		rows, err := q.UsageByRole(ctx, hospitaldb.UsageByRoleParams{TenantID: id, Since: since})
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			roles = append(roles, RoleUse{r.Name, r.People, r.Active})
+		}
+		active, err = q.ActiveUsers(ctx, hospitaldb.ActiveUsersParams{TenantID: id, Since: since})
+		return err
+	})
+	return roles, active, err
+}
+
+// AdminSafety per hospital: active admins, and those without a security question (only the
+// emailed code protects them on a new device).
+type AdminSafety struct{ Active, NoQuestion int }
+
+func (s *Service) AdminSafety(ctx context.Context) (map[uuid.UUID]AdminSafety, error) {
+	out := map[uuid.UUID]AdminSafety{}
+	err := s.console(ctx, func(_ pgx.Tx, q *hospitaldb.Queries) error {
+		rows, err := q.AdminSafety(ctx)
+		for _, r := range rows {
+			out[r.TenantID] = AdminSafety{int(r.Active), int(r.NoQuestion)}
+		}
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("admin safety: %w", err)
+	}
+	return out, nil
+}
+
+type Person struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// People are the hospital's active accounts, for pickers such as head of department. tx is the
+// caller's db.InTenant transaction.
+func People(ctx context.Context, tx pgx.Tx) ([]Person, error) {
+	rows, err := hospitaldb.New(tx).ActivePeople(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("people: %w", err)
+	}
+	out := make([]Person, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Person{r.ID, r.Name})
+	}
+	return out, nil
 }

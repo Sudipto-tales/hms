@@ -1,12 +1,15 @@
-import { Gem, LayoutDashboard, type LucideIcon } from 'lucide-react'
+import { Gem, LayoutDashboard, LayoutGrid, ScrollText, Settings, type LucideIcon } from 'lucide-react'
 import { hasEnded, type Me } from './session.ts'
 
 /** Each step adds its own pages here. module: the plan module the page belongs to; none: always there. */
-export type Entry = { to: string; label: 'dashboard' | 'subscription'; icon: LucideIcon; module?: string; admin?: boolean }
+export type Entry = { to: string; label: 'dashboard' | 'subscription' | 'audit' | 'settings' | 'departments'; icon: LucideIcon; module?: string; admin?: boolean }
 
 export const MENU: Entry[] = [
   { to: '/', label: 'dashboard', icon: LayoutDashboard },
   { to: '/subscription', label: 'subscription', icon: Gem, admin: true },
+  { to: '/audit', label: 'audit', icon: ScrollText, admin: true },
+  { to: '/departments', label: 'departments', icon: LayoutGrid, admin: true },
+  { to: '/settings', label: 'settings', icon: Settings, admin: true },
 ]
 
 /** Pages that still open once the subscription has ended (Doc 08 §6), for admins only. */

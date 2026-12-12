@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"hms/internal/access"
 	"hms/internal/httpx"
@@ -36,12 +37,16 @@ func (s *Service) ConsoleRoutes(r *access.Router) {
 	r.Handle(post, "/tenants/{id}/subscription/remind", manage, s.handleRemind)
 	r.Handle(post, "/tenants/{id}/invoices", manage, s.handleIssue)
 	r.Handle(get, "/tenants/{id}/invoices/{invoice}/pdf", view, s.handleConsolePDF)
+	s.paymentRoutes(r)
+	s.changeRoutes(r)
 }
 
 func (s *Service) HospitalRoutes(r *access.Router) {
 	admin := access.Can("subscription:view").WhenEnded()
 	r.Handle(http.MethodGet, "/subscription", admin, s.handleHospital)
 	r.Handle(http.MethodGet, "/subscription/invoices/{invoice}/pdf", admin, s.handleHospitalPDF)
+	s.hospitalPaymentRoutes(r)
+	s.hospitalChangeRoutes(r)
 }
 
 // Settings
@@ -105,7 +110,11 @@ func (s *Service) handleSettings(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpx.Write(w, http.StatusOK, map[string]any{"settings": out, "states": validate.States})
+	chk, err := s.checkerNow(r.Context())
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, http.StatusOK, map[string]any{"settings": out, "states": validate.States, "makerChecker": chk, "approvalAbovePaise": approvalAbove})
 	return nil
 }
 
@@ -153,14 +162,17 @@ type invoiceOut struct {
 	Paid        int64     `json:"paidPaise"`
 	Status      string    `json:"status"`
 	ByName      string    `json:"byName"`
+	Kind        string    `json:"kind"`
 }
 
 func toInvoice(i subdb.PlatformInvoice) invoiceOut {
 	return invoiceOut{i.ID, i.Number, i.IssuedAt, i.DueAt, i.PeriodStart.Format(time.DateOnly), i.PeriodEnd.Format(time.DateOnly),
-		i.TaxablePaise, i.CgstPaise + i.SgstPaise + i.IgstPaise, i.TotalPaise, i.PaidPaise, i.Status, i.ByName}
+		i.TaxablePaise, i.CgstPaise + i.SgstPaise + i.IgstPaise, i.TotalPaise, i.PaidPaise, i.Status, i.ByName, i.Kind}
 }
 
 type planOut struct {
+	PlanID     uuid.UUID      `json:"planId"`
+	VersionID  uuid.UUID      `json:"versionId"`
 	Name       string         `json:"name"`
 	Version    int32          `json:"version"`
 	Cycle      string         `json:"cycle"`
@@ -182,11 +194,19 @@ func (s *Service) planOf(ctx context.Context, id uuid.UUID) (*planOut, error) {
 	if err != nil || !ok {
 		return nil, err
 	}
-	return &planOut{b.Plan, b.Version, b.Cycle, b.PricePaise, b.Limits}, nil
+	return &planOut{b.PlanID, b.VersionID, b.Plan, b.Version, b.Cycle, b.PricePaise, b.Limits}, nil
 }
 
 func (s *Service) handleList(w http.ResponseWriter, r *http.Request) error {
-	ctx := r.Context()
+	out, err := s.list(r.Context())
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, http.StatusOK, map[string]any{"subscriptions": out})
+	return nil
+}
+
+func (s *Service) list(ctx context.Context) ([]listItem, error) {
 	var subs []subdb.Subscription
 	latest := map[uuid.UUID]subdb.PlatformInvoice{}
 	err := s.tx(ctx, func(_ pgx.Tx, q *subdb.Queries) (err error) {
@@ -200,11 +220,11 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) error {
 		return err
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	hospitals, err := s.Tenants.All(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	byID := map[uuid.UUID]tenant.Tenant{}
 	for _, t := range hospitals {
@@ -219,7 +239,7 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) error {
 		}
 		item := listItem{TenantID: t.ID, Slug: t.Slug, Name: t.Name, Summary: summaryOf(sub.Status, sub.RenewsAt, now)}
 		if item.Plan, err = s.planOf(ctx, t.ID); err != nil {
-			return err
+			return nil, err
 		}
 		if i, ok := latest[t.ID]; ok {
 			v := toInvoice(i)
@@ -227,8 +247,7 @@ func (s *Service) handleList(w http.ResponseWriter, r *http.Request) error {
 		}
 		out = append(out, item)
 	}
-	httpx.Write(w, http.StatusOK, map[string]any{"subscriptions": out})
-	return nil
+	return out, nil
 }
 
 type eventOut struct {
@@ -256,9 +275,13 @@ func (s *Service) handleOne(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var sub subdb.Subscription
+	var change *ChangeOut
 	events, invoices := []eventOut{}, []invoiceOut{}
 	err = s.tx(ctx, func(_ pgx.Tx, q *subdb.Queries) (err error) {
 		if sub, err = q.Get(ctx, t.ID); err != nil {
+			return err
+		}
+		if change, err = pendingOut(ctx, q, t.ID); err != nil {
 			return err
 		}
 		evs, err := q.Events(ctx, t.ID)
@@ -284,9 +307,17 @@ func (s *Service) handleOne(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	payments, credit, err := s.consolePayments(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	chk, err := s.checkerNow(ctx)
+	if err != nil {
+		return err
+	}
 	now := s.Now()
 	httpx.Write(w, http.StatusOK, map[string]any{"subscription": summaryOf(sub.Status, sub.RenewsAt, now), "startedAt": sub.StartedAt,
-		"plan": plan, "events": events, "invoices": invoices,
+		"plan": plan, "events": events, "invoices": invoices, "payments": payments, "creditPaise": credit, "makerChecker": chk, "change": change,
 		"canArchive": sub.Status == Expired && !now.Before(sub.RenewsAt.Add(graceFor+finalAfter))})
 	return nil
 }
@@ -367,16 +398,47 @@ func (s *Service) handleOn(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return done(w, s.change(r.Context(), t.ID, func(tx pgx.Tx, q *subdb.Queries, sub *subdb.Subscription, now time.Time) error {
+	a := actorOf(r)
+	chk, err := s.checkerNow(r.Context())
+	if err != nil {
+		return err
+	}
+	// Without a second person, only an Owner may give access that nobody paid for.
+	if !chk.Works && a.User.Role != platformauth.RoleOwner {
+		return &httpx.Error{Status: http.StatusForbidden, Code: "needs_owner", Message: "Only an Owner can switch a subscription on while second approval isn't working."}
+	}
+	asked := false
+	err = s.change(r.Context(), t.ID, func(tx pgx.Tx, q *subdb.Queries, sub *subdb.Subscription, now time.Time) error {
 		today := day(now)
 		if !b.renews.After(today) || b.renews.After(today.AddDate(3, 0, 0)) {
 			return httpx.Invalid(validate.Fields{"renewsOn": "Choose a date after today and within 3 years."})
 		}
 		if sub.Status == Archived {
-			return &httpx.Error{Status: http.StatusConflict, Code: "archived", Message: "This subscription is archived."}
+			return errArchived
 		}
-		return move(r.Context(), tx, q, actorOf(r), sub, Active, "switched_on", b.Reason, b.renews, now)
-	}))
+		if !chk.Works {
+			return move(r.Context(), tx, q, a, sub, Active, "switched_on", b.Reason, b.renews, now)
+		}
+		asked = true
+		_, err := q.AddApproval(r.Context(), subdb.AddApprovalParams{TenantID: t.ID, Kind: "activation", RenewsAt: &b.renews, Reason: b.Reason,
+			RequestedBy: a.User.ID, RequestedName: a.name(), RequestedAt: now})
+		var e *pgconn.PgError
+		if errors.As(err, &e) && e.Code == "23505" {
+			return &httpx.Error{Status: http.StatusConflict, Code: "already_asked", Message: "Switching this subscription on is already waiting for a second approval."}
+		}
+		if err != nil {
+			return err
+		}
+		return record(r.Context(), tx, a, "subscription.switch_on_asked", t.ID, map[string]string{"renewsAt": b.renews.Format(time.RFC3339), "reason": b.Reason})
+	})
+	if err != nil {
+		return err
+	}
+	if asked {
+		httpx.Write(w, http.StatusAccepted, map[string]bool{"approval": true})
+		return nil
+	}
+	return done(w, nil)
 }
 
 func (s *Service) handleArchive(w http.ResponseWriter, r *http.Request) error {
@@ -484,9 +546,15 @@ func (s *Service) handleConsolePDF(w http.ResponseWriter, r *http.Request) error
 func (s *Service) handleHospital(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	t := tenant.From(ctx)
+	accounts, err := s.accountMap(ctx)
+	if err != nil {
+		return err
+	}
 	var sub *Summary
-	invoices := []invoiceOut{}
-	err := s.DB.InTenant(ctx, t.ID, func(tx pgx.Tx) error {
+	var change *ChangeOut
+	invoices, payments := []invoiceOut{}, []paymentOut{}
+	var credit int64
+	err = s.DB.InTenant(ctx, t.ID, func(tx pgx.Tx) error {
 		q := subdb.New(tx)
 		row, err := q.Get(ctx, t.ID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -501,6 +569,13 @@ func (s *Service) handleHospital(w http.ResponseWriter, r *http.Request) error {
 		for _, i := range invs {
 			invoices = append(invoices, toInvoice(i))
 		}
+		if err != nil {
+			return err
+		}
+		if payments, credit, err = tenantPayments(ctx, q, t.ID, accounts); err != nil {
+			return err
+		}
+		change, err = pendingOut(ctx, q, t.ID)
 		return err
 	})
 	if err != nil {
@@ -518,8 +593,16 @@ func (s *Service) handleHospital(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpx.Write(w, http.StatusOK, map[string]any{"subscription": sub, "plan": plan, "invoices": invoices,
-		"usage": map[string]int64{"logins": logins, "branches": buyer.Branches}, "gstin": buyer.GSTIN, "legalName": buyer.Name})
+	offers, err := s.Plans.Offers(ctx, t.Category)
+	if err != nil {
+		return err
+	}
+	if offers == nil {
+		offers = []modules.PlanOffer{}
+	}
+	httpx.Write(w, http.StatusOK, map[string]any{"subscription": sub, "plan": plan, "invoices": invoices, "payments": payments, "creditPaise": credit,
+		"usage": map[string]int64{"logins": logins, "branches": buyer.Branches}, "gstin": buyer.GSTIN, "legalName": buyer.Name,
+		"change": change, "offers": offers})
 	return nil
 }
 

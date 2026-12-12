@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { fail, server } from '../../../test/server.ts'
 import ConsoleApp from '../ConsoleApp.tsx'
+import { bytes } from './meters.ts'
 
 const me = (...permissions: string[]) => ({ user: { id: 'u1', name: 'Test Owner', email: 'o@example.com', role: 'owner' }, permissions })
 const owner = me('console:view', 'tenant:manage', 'note:write')
@@ -108,4 +109,53 @@ test('notes: without note:write only reading', async () => {
   open('/tenants/a/notes', {}, me('console:view'))
   await screen.findByText('Called Dr. Sen')
   expect(screen.queryByLabelText('New note')).toBeNull()
+})
+
+const GB = 2 ** 30
+const usage = (over = {}) => ({ body: {
+  storage: { usedBytes: 1.5 * GB, limitBytes: 200 * GB, percent: 0, warn: false, full: false },
+  database: { bytes: 40 * 2 ** 20, on: '2026-12-11' }, logins: { used: 4, limit: 150 }, branches: { used: 1, limit: 5 }, active30: 3,
+  roles: [{ name: 'Hospital Admin', people: 1, active: 1 }], features: [{ module: 'lab', name: 'Laboratory (LIS)', days30: 1234, today: 12, lastAt: '2026-12-12T09:00:00Z' }], ...over } })
+
+test('storage reads in GB, small amounts in MB or KB', () => {
+  expect(bytes(0)).toBe('0 GB')
+  expect(bytes(700)).toBe('1 KB')
+  expect(bytes(3 * 2 ** 20)).toBe('3 MB')
+  expect(bytes(1.5 * GB)).toBe('1.5 GB')
+})
+
+test('overview shows the storage meter', async () => {
+  open('/tenants/a', { 'GET /tenants/a/usage': usage() })
+  await screen.findByText('1.5 GB')
+  screen.getByText('/ 200 GB')
+})
+
+test('usage tab: meters, feature use, roles, counts only', async () => {
+  open('/tenants/a/usage', { 'GET /tenants/a/usage': usage() })
+  await screen.findByText('Laboratory (LIS)')
+  screen.getByText('1,234')
+  screen.getByText('198.5 GB')
+  screen.getByText('≈ 40 MB')
+  screen.getByText('1 active', { exact: false })
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('usage tab: warning at 90%, full at 100%, nothing used yet', async () => {
+  open('/tenants/a/usage', { 'GET /tenants/a/usage': [usage({ storage: { usedBytes: 180 * GB, limitBytes: 200 * GB, percent: 90, warn: true, full: false }, features: [], database: null })] })
+  await screen.findByText('Storage is 90% full. Uploads stop at 100%.')
+  screen.getByText('No feature use in the last 30 days.')
+  screen.getByText('—')
+})
+
+test('usage tab: full storage', async () => {
+  open('/tenants/a/usage', { 'GET /tenants/a/usage': usage({ storage: { usedBytes: 200 * GB, limitBytes: 200 * GB, percent: 100, warn: true, full: true } }) })
+  await screen.findByRole('alert')
+  screen.getByText('Storage is full. New uploads are refused until the plan grows or files are removed.')
+})
+
+test('usage tab: a failed load can be retried', async () => {
+  const s = open('/tenants/a/usage', { 'GET /tenants/a/usage': [fail(500, 'internal', 'Something went wrong'), usage()] })
+  await click('Try again')
+  await screen.findByText('Laboratory (LIS)')
+  expect(s.count('GET /tenants/a/usage')).toBe(2)
 })

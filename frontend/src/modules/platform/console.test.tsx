@@ -10,9 +10,10 @@ const out = fail(401, 'not_signed_in', 'Please sign in.')
 const elsewhere = fail(401, 'signed_in_elsewhere', 'Signed out because this account signed in elsewhere.')
 const codes = ['AAAA', 'BBBB', 'CCCC']
 
+const emptyBoard = { tiles: { live: 0, total: 0, mrrPaise: 0, payments: null, requests: null, renewing7: 0, stuck: 0 }, attention: [], categories: [], subs: { active: 0, grace: 0, expired: 0 }, activity: [] }
 function open(path: string, routes: Parameters<typeof server>[1]) {
   window.history.replaceState(null, '', path)
-  const s = server('/api/v1/platform', { 'GET /auth/me': out, ...routes })
+  const s = server('/api/v1/platform', { 'GET /auth/me': out, 'GET /dashboard': { body: emptyBoard }, ...routes })
   render(<ConsoleApp />)
   return s
 }
@@ -35,7 +36,8 @@ test('sign in: password, then code, then the dashboard with name and role', asyn
   await screen.findByText('2-step verification')
   await userEvent.keyboard('123456')
   await signedInPage()
-  screen.getByText('Signed in as Test Owner · Owner')
+  screen.getByText('Good day, Test. Here is every tenant on the platform.')
+  screen.getByText('Test · Owner')
   expect(s.calls.find((c) => c.route === 'POST /auth/login')?.body).toEqual({ email: 'owner@example.com', password: 'correct horse battery' })
   expect(s.calls.filter((c) => c.route === 'POST /auth/mfa').map((c) => c.body)).toEqual([{ ticket: 'T', code: '123456' }])
 })
@@ -110,6 +112,7 @@ test('idle: asks the server nothing until 15 minutes have passed, then signs out
   vi.useFakeTimers({ shouldAdvanceTime: true })
   const s = open('/', { 'GET /auth/me': [{ body: me }, fail(401, 'idle_timeout', 'Signed out after 15 minutes without activity.')] })
   await signedInPage()
+  await screen.findByText('All clear.') // the page's own call, then nothing
   const before = s.calls.length
   await act(() => vi.advanceTimersByTimeAsync(14.9 * 60_000))
   expect(s.calls.length).toBe(before)

@@ -41,6 +41,14 @@ func (s *Service) ConsoleRoutes(r *access.Router) {
 	r.Handle(http.MethodPost, "/tenants/{id}/admins", manage, s.handleAddAdmin)
 	r.Handle(http.MethodPatch, "/tenants/{id}/admins/{user}", manage, s.handleEditAdmin)
 	r.Handle(http.MethodPost, "/tenants/{id}/admins/{user}/invite", manage, s.handleInviteAgain)
+
+	r.Handle(http.MethodGet, "/access/resets", access.Can(platformauth.PermReset), s.handleResets)
+	r.Handle(http.MethodPost, "/tenants/{id}/resets/{req}/approve", access.Can(platformauth.PermReset).Again(), s.handleApprove)
+	r.Handle(http.MethodPost, "/tenants/{id}/resets/{req}/reject", access.Can(platformauth.PermReset), s.handleReject)
+	r.Handle(http.MethodGet, "/access/personas", access.Can(platformauth.PermPersona), s.handlePersonas)
+	r.Handle(http.MethodPost, "/tenants/{id}/personas", access.Can(platformauth.PermPersona).Again(), s.handleStartPersona)
+	r.Handle(http.MethodPost, "/tenants/{id}/personas/{session}/end", access.Can(platformauth.PermPersona), s.handleEndPersona)
+	r.Handle(http.MethodPost, "/tenants/{id}/admins/{user}/ask-consent", access.Can(platformauth.PermPersona), s.handleAskConsent)
 }
 
 func (s *Service) console(ctx context.Context, f func(tx pgx.Tx, q *hospitaldb.Queries) error) error {
@@ -202,10 +210,13 @@ type admin struct {
 	Status      string     `json:"status"`
 	Locked      bool       `json:"locked"`
 	LastLoginAt *time.Time `json:"lastLoginAt"`
+	// Allows platform support to view as them; SupportUntil null while allowed: until turned off.
+	Support      bool       `json:"support"`
+	SupportUntil *time.Time `json:"supportUntil"`
 }
 
 func (s *Service) admin(u hospitaldb.User) admin {
-	return admin{u.ID, u.Name, u.Email, u.Status, s.locked(u), u.LastLoginAt}
+	return admin{ID: u.ID, Name: u.Name, Email: u.Email, Status: u.Status, Locked: s.locked(u), LastLoginAt: u.LastLoginAt}
 }
 
 func (s *Service) hospitalOf(r *http.Request) (tenant.Tenant, error) {
@@ -224,8 +235,14 @@ func (s *Service) handleAdmins(w http.ResponseWriter, r *http.Request) error {
 	out := []admin{}
 	err = s.console(r.Context(), func(_ pgx.Tx, q *hospitaldb.Queries) error {
 		rows, err := q.Admins(r.Context(), t.ID)
+		if err != nil {
+			return err
+		}
+		allowed, err := s.consents(r.Context(), q, t)
 		for _, u := range rows {
-			out = append(out, s.admin(u))
+			a := s.admin(u)
+			a.SupportUntil, a.Support = allowed[u.ID]
+			out = append(out, a)
 		}
 		return err
 	})
@@ -327,5 +344,149 @@ func (s *Service) handleUsers(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpx.Write(w, http.StatusOK, map[string]any{"status": status, "roles": roles})
+	return nil
+}
+
+func (s *Service) handleResets(w http.ResponseWriter, r *http.Request) error {
+	out, err := s.resets(r.Context())
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, http.StatusOK, map[string]any{"requests": out})
+	return nil
+}
+
+func pathID(r *http.Request, name string, missing error) (uuid.UUID, error) {
+	id, err := uuid.Parse(chi.URLParam(r, name))
+	if err != nil {
+		return id, missing
+	}
+	return id, nil
+}
+
+type approveResetBody struct {
+	Confirmed bool `json:"confirmed"`
+}
+
+func (b *approveResetBody) Validate(f validate.Fields) {
+	if !b.Confirmed {
+		f.Add("confirmed", "Call the admin on the number on file and confirm first.")
+	}
+}
+
+func (s *Service) handleApprove(w http.ResponseWriter, r *http.Request) error {
+	var b approveResetBody
+	if err := httpx.Decode(w, r, &b); err != nil {
+		return err
+	}
+	return s.decideHTTP(w, r, "")
+}
+
+type rejectBody struct {
+	Reason string `json:"reason"`
+}
+
+func (b *rejectBody) Validate(f validate.Fields) {
+	f.Text("reason", &b.Reason, 300)
+	if len([]rune(b.Reason)) < 3 { // an empty reason would read as an approval
+		f.Add("reason", "Use at least 3 characters.")
+	}
+}
+
+func (s *Service) handleReject(w http.ResponseWriter, r *http.Request) error {
+	var b rejectBody
+	if err := httpx.Decode(w, r, &b); err != nil {
+		return err
+	}
+	return s.decideHTTP(w, r, b.Reason)
+}
+
+func (s *Service) decideHTTP(w http.ResponseWriter, r *http.Request, reason string) error {
+	t, err := s.hospitalOf(r)
+	if err != nil {
+		return err
+	}
+	id, err := pathID(r, "req", errNoRequest)
+	if err != nil {
+		return err
+	}
+	if _, err := s.decide(r.Context(), t, id, reason, httpx.ClientOf(r)); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Service) handlePersonas(w http.ResponseWriter, r *http.Request) error {
+	out, err := s.personas(r.Context())
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, http.StatusOK, map[string]any{"sessions": out})
+	return nil
+}
+
+type startPersonaBody struct {
+	UserID uuid.UUID `json:"userId"`
+	Reason string    `json:"reason"`
+	Write  bool      `json:"write"`
+}
+
+func (b *startPersonaBody) Validate(f validate.Fields) {
+	if b.UserID == uuid.Nil {
+		f.Add("userId", "Choose who to act as.")
+	}
+	f.Text("reason", &b.Reason, 300)
+	if len([]rune(b.Reason)) < 3 {
+		f.Add("reason", "Say why, in at least 3 characters. The hospital sees it.")
+	}
+}
+
+func (s *Service) handleStartPersona(w http.ResponseWriter, r *http.Request) error {
+	t, err := s.hospitalOf(r)
+	if err != nil {
+		return err
+	}
+	var b startPersonaBody
+	if err := httpx.Decode(w, r, &b); err != nil {
+		return err
+	}
+	url, err := s.startPersona(r.Context(), t, b.UserID, b.Reason, b.Write, httpx.ClientOf(r))
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, http.StatusCreated, map[string]any{"url": url, "seconds": int(personaCodeFor.Seconds())})
+	return nil
+}
+
+func (s *Service) handleEndPersona(w http.ResponseWriter, r *http.Request) error {
+	t, err := s.hospitalOf(r)
+	if err != nil {
+		return err
+	}
+	id, err := pathID(r, "session", errNoPersona)
+	if err != nil {
+		return err
+	}
+	if err := s.endPersona(r.Context(), t, id, "console", httpx.ClientOf(r)); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Service) handleAskConsent(w http.ResponseWriter, r *http.Request) error {
+	t, err := s.hospitalOf(r)
+	if err != nil {
+		return err
+	}
+	id, err := pathID(r, "user", errNotUser)
+	if err != nil {
+		return err
+	}
+	if err := s.askConsent(r.Context(), t, id, httpx.ClientOf(r)); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

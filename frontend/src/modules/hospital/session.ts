@@ -4,6 +4,8 @@ import { useMeOf, useSessionOf } from '../../lib/session.ts'
 
 export type Me = {
   user: { id: string; name: string; email: string; admin: boolean }
+  /** The hospital's idle sign-out (Settings › Security). */
+  idleMinutes?: number
   /** A module that is off isn't listed. */
   modules: Record<string, 'on' | 'paused'>
   /** The version still to accept; empty: none. */
@@ -13,6 +15,8 @@ export type Me = {
   subscription: Subscription | null
   /** Staff only, once the subscription has ended: whom to call. */
   contact: { name: string; phone: string } | null
+  /** Set: the HMS team is viewing as this user (persona access). */
+  persona?: { by: string; write: boolean; ends: string } | null
 }
 
 export type Subscription = { status: 'trial' | 'active' | 'due' | 'grace' | 'expired' | 'archived'; renewsAt: string; graceEndsAt: string; daysLeft: number }

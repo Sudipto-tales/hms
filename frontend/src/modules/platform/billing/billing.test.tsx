@@ -14,7 +14,7 @@ const invoice = { id: 'i1', number: 'HMS/26-27/00042', issuedAt: '2026-12-20T10:
 const row = (over: object) => ({ tenantId: 'a', slug: 'sun', name: 'Sun Hospital', status: 'due', renewsAt: '2027-01-04T00:00:00Z', graceEndsAt: '2027-01-11T00:00:00Z', daysLeft: 9, plan, invoice, ...over })
 const rows = [row({}), row({ tenantId: 'b', name: 'Moon Clinic', status: 'grace', daysLeft: -2, invoice: null }), row({ tenantId: 'c', name: 'Star Hospital', status: 'expired', daysLeft: -30, invoice: null }), row({ tenantId: 'd', name: 'Lake Hospital', status: 'trial', daysLeft: 40, invoice: null })]
 const sun = { body: { tenant: { id: 'a', slug: 'sun', name: 'Sun Hospital', category: 'hospital', status: 'live', slugFixed: true, createdAt: '2026-12-11T10:00:00Z', lastChange: null, city: '', state: '', gstin: '', address: '', branches: 1, history: [], theme: null } } }
-const one = { body: { subscription: { status: 'due', renewsAt: '2027-01-04T00:00:00Z', graceEndsAt: '2027-01-11T00:00:00Z', daysLeft: 9 }, startedAt: '2026-12-11T10:00:00Z', plan, invoices: [invoice], canArchive: false,
+const one = { body: { subscription: { status: 'due', renewsAt: '2027-01-04T00:00:00Z', graceEndsAt: '2027-01-11T00:00:00Z', daysLeft: 9 }, startedAt: '2026-12-11T10:00:00Z', plan, invoices: [invoice], canArchive: false, payments: [], creditPaise: 0, makerChecker: { wanted: true, works: false, eligible: 1 },
   events: [{ from: 'active', to: 'due', event: 'invoiced', reason: 'HMS/26-27/00042', renewsAt: '2027-01-04T00:00:00Z', byName: 'HMS', at: '2026-12-20T10:00:00Z' }] } }
 const states = ['Karnataka', 'West Bengal']
 const saved = { legalName: 'HMS Cloud Pvt Ltd', gstin: '19AAACH1234M1Z5', state: 'West Bengal', address: '12 Camac Street', email: '', invoicePrefix: 'HMS', byName: 'Test', updatedAt: '2026-12-12T10:00:00Z' }
@@ -23,7 +23,7 @@ function open(path: string, routes: Parameters<typeof server>[1] = {}, who: unkn
   window.history.replaceState(null, '', path)
   const s = server('/api/v1/platform', {
     'GET /auth/me': { body: who }, 'GET /tenants': { body: { tenants: [] } }, 'GET /subscriptions': { body: { subscriptions: rows } },
-    'GET /tenants/a': sun, 'GET /tenants/a/subscription': one, 'GET /settings/invoicing': { body: { settings: saved, states } }, ...routes,
+    'GET /tenants/a': sun, 'GET /tenants/a/subscription': one, 'GET /settings/invoicing': { body: { settings: saved, states, makerChecker: { wanted: true, works: false, eligible: 1 }, approvalAbovePaise: 5000000 } }, ...routes,
   })
   render(<ConsoleApp />)
   return s
@@ -124,7 +124,7 @@ test('a hospital without a plan has no subscription yet', async () => {
 test('settings: empty at first, saved once, errors on their fields', async () => {
   let done: (r: Reply) => void = () => {}
   const s = open('/settings', {
-    'GET /settings/invoicing': { body: { settings: null, states } },
+    'GET /settings/invoicing': { body: { settings: null, states, makerChecker: { wanted: true, works: false, eligible: 1 }, approvalAbovePaise: 5000000 } },
     'PUT /settings/invoicing': [fail(422, 'invalid_input', 'Fix', { gstin: 'This GSTIN is registered in another state.' }), () => new Promise<Reply>((r) => { done = r })],
   })
   await screen.findByText(/No invoice can be issued until this is filled in/)

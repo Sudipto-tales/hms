@@ -88,6 +88,30 @@ func (q *Queries) After(ctx context.Context, seq int64) ([]PlatformAuditLog, err
 	return items, nil
 }
 
+const customPlans = `-- name: CustomPlans :exec
+SELECT set_config('plan_cache_mode', 'force_custom_plan', true)
+`
+
+// With custom plans (CustomPlans), the empty filters fold away and the indexes above are used.
+func (q *Queries) CustomPlans(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, customPlans)
+	return err
+}
+
+const failedSignIns = `-- name: FailedSignIns :one
+SELECT ((SELECT count(*) FROM platform_audit_log p WHERE p.at > $1::timestamptz
+        AND p.action IN ('platform.login.failed', 'platform.mfa.failed', 'platform.reauth.failed'))
+    + (SELECT count(*) FROM tenant_audit_log t WHERE t.at > $1::timestamptz
+        AND t.action IN ('login.failed', 'login.code_failed', 'login.answer_failed', 'otp.failed')))::integer
+`
+
+func (q *Queries) FailedSignIns(ctx context.Context, since time.Time) (int32, error) {
+	row := q.db.QueryRow(ctx, failedSignIns, since)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const insert = `-- name: Insert :exec
 INSERT INTO platform_audit_log (seq, at, user_id, action, target_type, target_id, ip, user_agent, details, hash)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -156,6 +180,157 @@ func (q *Queries) InsertTenant(ctx context.Context, arg InsertTenantParams) erro
 		arg.Hash,
 	)
 	return err
+}
+
+const list = `-- name: List :many
+SELECT seq, at, user_id, action, target_type, target_id, ip, user_agent, details FROM platform_audit_log
+WHERE ($1::uuid IS NULL OR user_id = $1::uuid)
+  AND ($2::text IS NULL OR action LIKE $2::text || '%')
+  AND ($3::text IS NULL OR (target_type = $3::text AND target_id = $4::text))
+  AND at >= $5::timestamptz AND at < $6::timestamptz
+  AND ($7::timestamptz IS NULL OR (at, seq) < ($7::timestamptz, $8::bigint))
+ORDER BY at DESC, seq DESC
+LIMIT $9
+`
+
+type ListParams struct {
+	UserID     *uuid.UUID
+	Action     *string
+	TargetType *string
+	TargetID   string
+	Since      time.Time
+	Until      time.Time
+	BeforeAt   *time.Time
+	BeforeSeq  int64
+	N          int32
+}
+
+type ListRow struct {
+	Seq        int64
+	At         time.Time
+	UserID     *uuid.UUID
+	Action     string
+	TargetType string
+	TargetID   string
+	Ip         string
+	UserAgent  string
+	Details    []byte
+}
+
+func (q *Queries) List(ctx context.Context, arg ListParams) ([]ListRow, error) {
+	rows, err := q.db.Query(ctx, list,
+		arg.UserID,
+		arg.Action,
+		arg.TargetType,
+		arg.TargetID,
+		arg.Since,
+		arg.Until,
+		arg.BeforeAt,
+		arg.BeforeSeq,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRow
+	for rows.Next() {
+		var i ListRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.At,
+			&i.UserID,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Ip,
+			&i.UserAgent,
+			&i.Details,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTenant = `-- name: ListTenant :many
+SELECT seq, at, user_id, action, target_type, target_id, ip, user_agent, details FROM tenant_audit_log
+WHERE tenant_id = current_tenant_id()
+  AND ($1::uuid IS NULL OR user_id = $1::uuid)
+  AND ($2::text IS NULL OR action LIKE $2::text || '%')
+  AND ($3::text IS NULL OR (target_type = $3::text AND target_id = $4::text))
+  AND at >= $5::timestamptz AND at < $6::timestamptz
+  AND ($7::timestamptz IS NULL OR (at, seq) < ($7::timestamptz, $8::bigint))
+ORDER BY at DESC, seq DESC
+LIMIT $9
+`
+
+type ListTenantParams struct {
+	UserID     *uuid.UUID
+	Action     *string
+	TargetType *string
+	TargetID   string
+	Since      time.Time
+	Until      time.Time
+	BeforeAt   *time.Time
+	BeforeSeq  int64
+	N          int32
+}
+
+type ListTenantRow struct {
+	Seq        int64
+	At         time.Time
+	UserID     *uuid.UUID
+	Action     string
+	TargetType string
+	TargetID   string
+	Ip         string
+	UserAgent  string
+	Details    []byte
+}
+
+func (q *Queries) ListTenant(ctx context.Context, arg ListTenantParams) ([]ListTenantRow, error) {
+	rows, err := q.db.Query(ctx, listTenant,
+		arg.UserID,
+		arg.Action,
+		arg.TargetType,
+		arg.TargetID,
+		arg.Since,
+		arg.Until,
+		arg.BeforeAt,
+		arg.BeforeSeq,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTenantRow
+	for rows.Next() {
+		var i ListTenantRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.At,
+			&i.UserID,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Ip,
+			&i.UserAgent,
+			&i.Details,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockHead = `-- name: LockHead :one

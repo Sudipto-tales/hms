@@ -19,7 +19,7 @@ export type Sent = { at: string; purpose: Purpose; template: string; to: string;
 
 export const useProviders = () => useQuery({ queryKey: ['channel-providers'], queryFn: async () => (await platform.get<{ providers: Provider[] }>('/channel-providers')).providers, staleTime: Infinity })
 export const useChannels = (id: string) => useQuery({ queryKey: ['channels', id], queryFn: () => platform.get<{ channels: Channel[]; routes: Route[]; templates: Template[] }>(`/tenants/${id}/channels`) })
-export const useSent = (id: string) => useQuery({ queryKey: ['sent', id], queryFn: async () => (await platform.get<{ messages: Sent[] }>(`/tenants/${id}/messages`)).messages, refetchInterval: 5000 })
+export const useSent = (id: string) => useQuery({ queryKey: ['sent', id], queryFn: async () => (await platform.get<{ messages: Sent[] }>(`/tenants/${id}/messages`)).messages })
 
 /** {{names}} in a template, in order, once each. */
 export const variables = (text: string) => [...new Set([...text.matchAll(/\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g)].map((m) => m[1]))]

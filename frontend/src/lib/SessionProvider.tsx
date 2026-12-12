@@ -12,7 +12,7 @@ const LAST_CALL = 'hms-last-call'
 
 type Props = { api: ReturnType<typeof createApi>; idleMinutes: number; children: ReactNode }
 
-export function SessionProvider({ api, idleMinutes, children }: Props) {
+export function SessionProvider({ api, idleMinutes: fallback, children }: Props) {
   const { t } = useTranslation()
   const queries = useQueryClient()
   const [state, setState] = useState<SessionState<Person>>({ status: 'loading' })
@@ -57,6 +57,7 @@ export function SessionProvider({ api, idleMinutes, children }: Props) {
   }, [api, load, queries])
 
   const signedIn = state.status === 'in'
+  const idleMinutes = (state.status === 'in' && state.me.idleMinutes) || fallback
   useEffect(() => {
     if (!signedIn) return
     // Asking the server on a timer would keep the session alive, so ask only once it must be over.

@@ -16,6 +16,7 @@ sql:
           - { db_type: timestamptz, go_type: time.Time }
           - { db_type: timestamptz, nullable: true, go_type: { type: time.Time, pointer: true } }
           - { db_type: citext, go_type: string }
+          - { db_type: date, nullable: true, go_type: { type: time.Time, pointer: true } }
   - engine: postgresql
     schema: migrations
     queries: internal/tenant/queries.sql
@@ -109,5 +110,50 @@ sql:
           - { db_type: timestamptz, go_type: time.Time }
           - { db_type: timestamptz, nullable: true, go_type: { type: time.Time, pointer: true } }
           - { db_type: citext, go_type: string }
+          - { db_type: date, nullable: true, go_type: { type: time.Time, pointer: true } }
           - { db_type: date, go_type: time.Time }
           - { db_type: pg_catalog.date, go_type: time.Time }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/usage/queries.sql
+    gen:
+      go:
+        package: usagedb
+        out: internal/usage/usagedb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides
+  - engine: postgresql
+    schema: migrations
+    queries: internal/syscheck/queries.sql
+    gen:
+      go:
+        package: syscheckdb
+        out: internal/syscheck/syscheckdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides
+  - engine: postgresql
+    schema: migrations
+    queries: internal/deploys/queries.sql
+    gen:
+      go:
+        package: deploysdb
+        out: internal/deploys/deploysdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides
+  - engine: postgresql
+    schema: migrations
+    queries: internal/settings/queries.sql
+    gen:
+      go:
+        package: settingsdb
+        out: internal/settings/settingsdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides

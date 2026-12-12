@@ -121,11 +121,18 @@ func (s *Service) Routes(r *access.Router) {
 	r.Handle(post, "/mfa/confirm", access.Public(), s.handleConfirm)
 	r.Handle(get, "/auth/me", access.SignedIn(), s.handleMe)
 	r.Handle(get, "/tenants/{id}/activity", access.Can(PermView), s.handleActivity)
+	r.Handle(get, "/audit", access.Can(PermView), s.handleAudit)
+	r.Handle(get, "/audit.csv", access.Can(PermAuditExport).Again(), s.handleAuditCSV)
 	r.Handle(post, "/auth/logout", access.SignedIn(), s.handleLogout)
 	r.Handle(post, "/auth/reauth", access.SignedIn(), s.handleReauth)
 	r.Handle(get, "/team", access.Can(PermTeam), s.handleTeam)
 	r.Handle(post, "/team", access.Can(PermTeam).Again(), s.handleInvite)
 	r.Handle(post, "/team/{id}/invite", access.Can(PermTeam).Again(), s.handleResend)
+	r.Handle(http.MethodPut, "/team/{id}/role", access.Can(PermTeam).Again(), s.handleRole)
+	r.Handle(post, "/team/{id}/disable", access.Can(PermTeam).Again(), s.teamAction(s.disable))
+	r.Handle(post, "/team/{id}/enable", access.Can(PermTeam).Again(), s.teamAction(s.enable))
+	r.Handle(post, "/team/{id}/unlock", access.Can(PermTeam).Again(), s.teamAction(s.unlock))
+	r.Handle(post, "/team/{id}/reset-mfa", access.Can(PermTeam).Again(), s.handleResetMFA)
 }
 
 type loginBody struct {
@@ -309,11 +316,12 @@ type member struct {
 	Role        string     `json:"role"`
 	Status      string     `json:"status"`
 	Locked      bool       `json:"locked"`
+	MFA         bool       `json:"mfa"`
 	LastLoginAt *time.Time `json:"lastLoginAt"`
 }
 
 func (s *Service) member(u authdb.PlatformUser) member {
-	return member{u.ID, u.Name, u.Email, u.Role, u.Status, s.locked(u), u.LastLoginAt}
+	return member{u.ID, u.Name, u.Email, u.Role, u.Status, s.locked(u), u.MfaEnabledAt != nil, u.LastLoginAt}
 }
 
 func (s *Service) handleTeam(w http.ResponseWriter, r *http.Request) error {
@@ -364,5 +372,64 @@ func (s *Service) handleResend(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpx.Write(w, http.StatusOK, map[string]any{"emailSent": sent})
+	return nil
+}
+
+func memberID(r *http.Request) (uuid.UUID, error) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		return id, errNoMember
+	}
+	return id, nil
+}
+
+type roleBody struct {
+	Role string `json:"role"`
+}
+
+func (b *roleBody) Validate(f validate.Fields) { f.OneOf("role", &b.Role, Roles...) }
+
+func (s *Service) handleRole(w http.ResponseWriter, r *http.Request) error {
+	id, err := memberID(r)
+	if err != nil {
+		return err
+	}
+	var b roleBody
+	if err := httpx.Decode(w, r, &b); err != nil {
+		return err
+	}
+	u, err := s.setRole(r.Context(), From(r.Context()), id, b.Role, httpx.ClientOf(r))
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, http.StatusOK, map[string]any{"member": s.member(u)})
+	return nil
+}
+
+func (s *Service) teamAction(do func(context.Context, Principal, uuid.UUID, httpx.Client) (authdb.PlatformUser, error)) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		id, err := memberID(r)
+		if err != nil {
+			return err
+		}
+		u, err := do(r.Context(), From(r.Context()), id, httpx.ClientOf(r))
+		if err != nil {
+			return err
+		}
+		httpx.Write(w, http.StatusOK, map[string]any{"member": s.member(u)})
+		return nil
+	}
+}
+
+func (s *Service) handleResetMFA(w http.ResponseWriter, r *http.Request) error {
+	id, err := memberID(r)
+	if err != nil {
+		return err
+	}
+	u, sent, err := s.resetMFA(r.Context(), From(r.Context()), id, httpx.ClientOf(r))
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, http.StatusOK, map[string]any{"member": s.member(u), "emailSent": sent})
 	return nil
 }

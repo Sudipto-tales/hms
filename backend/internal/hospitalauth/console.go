@@ -155,8 +155,11 @@ func (s *Service) newAdmin(ctx context.Context, q *hospitaldb.Queries, t tenant.
 	if err := s.SeedRoles(ctx, q, t); err != nil {
 		return u, err
 	}
-	_, err = q.MakeAdmin(ctx, hospitaldb.MakeAdminParams{TenantID: t.ID, UserID: u.ID})
-	return u, err
+	if _, err = q.MakeAdmin(ctx, hospitaldb.MakeAdminParams{TenantID: t.ID, UserID: u.ID}); err != nil {
+		return u, err
+	}
+	// The hospital's first admin owns it.
+	return u, q.OwnIfNone(ctx, hospitaldb.OwnIfNoneParams{TenantID: t.ID, ID: u.ID})
 }
 
 // inviteAgain sends a new link, after correcting the name and email if b is given.

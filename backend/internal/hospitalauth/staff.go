@@ -85,6 +85,7 @@ type staffOut struct {
 	Login     string `json:"login"`
 	Temporary bool   `json:"temporary"`
 	// Waiting for an admin: a login asked for, or a role to choose.
+	Owner          bool       `json:"owner"` // the hospital's owner (04d)
 	LoginRequested bool       `json:"loginRequested"`
 	RolePending    bool       `json:"rolePending"`
 	LinkOpen       bool       `json:"linkOpen"`
@@ -107,7 +108,7 @@ func staffOf(u hospitaldb.User, roles []roleHeld, me uuid.UUID) staffOut {
 	o := staffOut{ID: u.ID, Code: u.Code, Name: u.Name, Email: u.Email, Phone: str(u.Phone), Username: str(u.Username),
 		JobType: u.JobType, DepartmentID: u.DepartmentID, BranchID: u.BranchID, Gender: str(u.Gender), Employed: u.Employed,
 		Login: u.Status, Temporary: u.MustChangePassword, LastLogin: u.LastLoginAt, Roles: roles, Self: u.ID == me,
-		LoginRequested: u.LoginRequestedAt != nil, RolePending: u.RolePending}
+		LoginRequested: u.LoginRequestedAt != nil, RolePending: u.RolePending, Owner: u.Owner}
 	if o.Roles == nil {
 		o.Roles = []roleHeld{}
 	}
@@ -150,7 +151,7 @@ func (s *Service) handleStaffList(w http.ResponseWriter, r *http.Request) error 
 		for _, u := range rows {
 			o := staffOf(hospitaldb.User{ID: u.ID, Code: u.Code, Name: u.Name, Email: u.Email, Phone: u.Phone, Username: u.Username,
 				JobType: u.JobType, DepartmentID: u.DepartmentID, BranchID: u.BranchID, Status: u.Status, Employed: u.Employed,
-				LastLoginAt: u.LastLoginAt, MustChangePassword: u.MustChangePassword, LoginRequestedAt: u.LoginRequestedAt, RolePending: u.RolePending}, held[u.ID], p.User.ID)
+				LastLoginAt: u.LastLoginAt, MustChangePassword: u.MustChangePassword, LoginRequestedAt: u.LoginRequestedAt, RolePending: u.RolePending, Owner: u.Owner}, held[u.ID], p.User.ID)
 			o.LinkOpen = u.LinkOpen
 			out = append(out, o)
 		}
@@ -819,6 +820,9 @@ func (s *Service) handleIssueLogin(w http.ResponseWriter, r *http.Request) error
 	var u hospitaldb.User
 	err := s.onEmployee(r, "credential:issue", func(tx pgx.Tx, q *hospitaldb.Queries, who hospitaldb.User) (err error) {
 		u = who
+		if u.Owner { // the owner can't be shut out by a new password from someone else
+			return errOwner
+		}
 		out, token, err = s.issue(ctx, tx, q, t, p, u, b.Login, c)
 		return err
 	})
@@ -860,6 +864,9 @@ func (s *Service) handleLoginOnOff(on bool) access.Handler {
 					status = "active"
 				}
 			default:
+				if u.Owner {
+					return errOwner
+				}
 				if err := s.lastAdmin(ctx, q, t, u); err != nil {
 					return err
 				}
@@ -906,6 +913,9 @@ func (s *Service) handleEmployed(on bool) access.Handler {
 			action := "staff.reactivated"
 			if !on {
 				action = "staff.deactivated"
+				if u.Owner {
+					return errOwner
+				}
 				if err := s.lastAdmin(ctx, q, t, u); err != nil {
 					return err
 				}
@@ -1006,6 +1016,9 @@ func (s *Service) handleSetRoles(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 			if str(role.SystemKey) == AdminRole {
+				if u.Owner {
+					return errOwner
+				}
 				if err := s.lastAdmin(ctx, q, t, u); err != nil {
 					return err
 				}
@@ -1265,12 +1278,16 @@ func (s *Service) handleChangePassword(w http.ResponseWriter, r *http.Request) e
 // handleMyAccount is the signed-in person's own security facts, for the Account page.
 func (s *Service) handleMyAccount(w http.ResponseWriter, r *http.Request) error {
 	p := From(r.Context())
+	owner, err := s.ownerName(r.Context(), tenant.From(r.Context()))
+	if err != nil {
+		return err
+	}
 	var age *int // days since the password was set
 	if at := p.User.PasswordChangedAt; at != nil {
 		age = ptr(int(s.Now().Sub(*at).Hours() / 24))
 	}
 	httpx.Write(w, http.StatusOK, map[string]any{
-		"passwordAgeDays": age, "name": p.User.Name, "email": p.User.Email, "phone": str(p.User.Phone), "username": str(p.User.Username),
+		"passwordAgeDays": age, "owner": p.User.Owner, "ownerName": owner, "name": p.User.Name, "email": p.User.Email, "phone": str(p.User.Phone), "username": str(p.User.Username),
 		"passwordChangedAt": p.User.PasswordChangedAt, "lastLoginAt": p.User.LastLoginAt, "question": p.User.Question != nil, "admin": p.Admin,
 	})
 	return nil

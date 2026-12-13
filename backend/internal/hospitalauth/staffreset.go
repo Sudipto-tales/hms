@@ -37,28 +37,35 @@ type Messages interface {
 // ResetTemplate is the hospital's template for the code; {{name}}, {{code}} and {{hospital}} fill it.
 const ResetTemplate = "password_reset"
 
-// deliver sends a staff member's code: the hospital's OTP channel first, else HMS's own email.
-// False: there was nowhere to send it.
+// OwnerTemplate is the hospital's template for an ownership-transfer code; the same fields fill it.
+const OwnerTemplate = "ownership_code"
+
+// deliver sends a staff member's reset code.
 func (s *Service) deliver(ctx context.Context, t tenant.Tenant, u hospitaldb.User, code string) bool {
+	return s.sendOTP(ctx, t, u, code, ResetTemplate, "Your "+t.Name+" password reset code", fmt.Sprintf(
+		"Hello %s,\n\nYour password reset code is %s. It works for 5 minutes, on the page where you asked for the reset.\n\nNever share this code. Nobody from the hospital or HMS will ask for it.",
+		u.Name, code))
+}
+
+// sendOTP: the hospital's OTP channel first, else HMS's own email. False: there was nowhere to send it.
+func (s *Service) sendOTP(ctx context.Context, t tenant.Tenant, u hospitaldb.User, code, template, subject, text string) bool {
 	phone := str(u.Phone)
 	if s.Messages != nil {
-		_, err := s.Messages.Send(ctx, t.ID, notify.Message{Purpose: "otp", Template: ResetTemplate, Email: u.Email, Phone: phone,
+		_, err := s.Messages.Send(ctx, t.ID, notify.Message{Purpose: "otp", Template: template, Email: u.Email, Phone: phone,
 			Data: map[string]string{"name": u.Name, "code": code, "hospital": t.Name}})
 		if err == nil {
 			return true
 		}
 		if !errors.Is(err, notify.ErrNoRoute) {
-			slog.Error("staff reset code not queued", "user", u.ID, "err", err)
+			slog.Error("code not queued", "user", u.ID, "err", err)
 		}
 	}
 	if u.Email == "" {
 		return false
 	}
-	err := s.Mail.Send(ctx, mailer.Message{To: u.Email, Subject: "Your " + t.Name + " password reset code", Text: fmt.Sprintf(
-		"Hello %s,\n\nYour password reset code is %s. It works for 5 minutes, on the page where you asked for the reset.\n\nNever share this code. Nobody from the hospital or HMS will ask for it.",
-		u.Name, code)})
+	err := s.Mail.Send(ctx, mailer.Message{To: u.Email, Subject: subject, Text: text})
 	if err != nil {
-		slog.Error("staff reset code not sent", "user", u.ID, "err", err)
+		slog.Error("code not sent", "user", u.ID, "err", err)
 		return false
 	}
 	return true

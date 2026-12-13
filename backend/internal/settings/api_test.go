@@ -326,9 +326,11 @@ func TestOnlyAdmins(t *testing.T) {
 		staff.Do(method, app+path, body{}).Want(t, 403, "forbidden")
 		out.Do(method, app+path, body{}).Want(t, 401, "not_signed_in")
 	}
+	// Each person's own account pages, not the hospital's settings (hospitalauth tests them).
+	personal := map[string]bool{app + "/account/support-access": true, app + "/account/me": true, app + "/account/owner/transfer": true, app + "/account/owner/transfer/confirm": true}
 	n := 0
 	for _, r := range w.Routes {
-		if strings.HasPrefix(r.Path, app+"/settings") || strings.HasPrefix(r.Path, app+"/account/") && r.Path != app+"/account/support-access" && r.Path != app+"/account/me" || r.Path == app+"/account" || r.Path == app+"/setup" {
+		if strings.HasPrefix(r.Path, app+"/settings") || strings.HasPrefix(r.Path, app+"/account/") && !personal[r.Path] || r.Path == app+"/account" || r.Path == app+"/setup" {
 			n++
 		}
 	}

@@ -394,6 +394,11 @@ func TestNoSelfPromotion(t *testing.T) {
 	_ = hrID
 }
 
+func (c *crew) idOf(b *apitest.Browser) string {
+	c.t.Helper()
+	return b.Do("GET", app+"/auth/me", nil).Want(c.t, 200, "").Body["user"].(map[string]any)["id"].(string)
+}
+
 func (c *crew) permsOf(key string) (out []string) {
 	r := c.admin.Do("GET", app+"/roles", nil).Want(c.t, 200, "")
 	for _, x := range r.Body["roles"].([]any) {
@@ -820,5 +825,100 @@ func TestChangeOwnPassword(t *testing.T) {
 	c.Hospital(c.slug).Do("POST", app+"/auth/login", body{"login": user, "password": newPassword}).Want(t, 200, "")
 	if n := c.audited("password.changed"); n != 1 {
 		t.Fatal(n)
+	}
+}
+
+func TestOwnershipTransfer(t *testing.T) {
+	c := newCrew(t)
+	ownerID := c.idOf(c.admin)
+	if _, err := c.Deps.DB.Exec(ctx, "UPDATE users SET owner = true WHERE id = $1", ownerID); err != nil {
+		t.Fatal(err)
+	}
+	var ownerEmail string
+	if err := c.Deps.DB.QueryRow(ctx, "SELECT email FROM users WHERE id = $1", ownerID).Scan(&ownerEmail); err != nil {
+		t.Fatal(err)
+	}
+	second, secondID := c.hire("admin", "")
+	second.Do("POST", app+"/auth/terms", body{"version": hospitalauth.TermsVersion}).Want(t, 204, "")
+	if _, err := c.Deps.DB.Exec(ctx, "UPDATE users SET email = 'ravi@sun.com' WHERE id = $1", secondID); err != nil {
+		t.Fatal(err)
+	}
+	nurse, nurseID := c.hire("nurse", c.main)
+	if acct := c.admin.Do("GET", app+"/account/me", nil).Want(t, 200, ""); acct.Body["owner"] != true || acct.Body["ownerName"] == "" {
+		t.Fatal(acct.Raw)
+	}
+	// The owner can't be shut out by another admin.
+	second.Do("POST", app+"/staff/"+ownerID+"/deactivate", nil).Want(t, 409, "owner")
+	second.Do("POST", app+"/staff/"+ownerID+"/login/disable", nil).Want(t, 409, "owner")
+	second.Do("POST", app+"/staff/"+ownerID+"/login", body{"login": body{"mode": "slip", "username": "taken.over"}}).Want(t, 409, "owner")
+	second.Do("PUT", app+"/staff/"+ownerID+"/roles", body{"roles": []body{}}).Want(t, 409, "owner")
+	// Only the owner starts it, after the password again, only to another active admin.
+	second.Do("POST", app+"/account/owner/transfer", body{"to": ownerID}).Want(t, 403, "reauth_required")
+	second.Do("POST", app+"/auth/reauth", body{"password": ownPassword}).Want(t, 204, "")
+	second.Do("POST", app+"/account/owner/transfer", body{"to": ownerID}).Want(t, 403, "not_owner")
+	c.admin.Do("POST", app+"/account/owner/transfer", body{"to": nurseID}).Want(t, 409, "not_admin")
+	c.admin.Do("POST", app+"/account/owner/transfer", body{"to": ownerID}).Want(t, 422, "invalid_input")
+	c.admin.Do("POST", app+"/account/owner/transfer", body{"to": "x"}).Want(t, 422, "invalid_input")
+	_ = nurse
+	r := c.admin.Do("POST", app+"/account/owner/transfer", body{"to": secondID}).Want(t, 200, "")
+	if r.Body["to"] == nil {
+		t.Fatal(r.Raw)
+	}
+	codeFor := func(email string) string {
+		m := c.Mail.To(email)
+		return digits.FindString(m[len(m)-1].Text)
+	}
+	mine, theirs := codeFor(ownerEmail), codeFor("ravi@sun.com")
+	if mine == "" || theirs == "" {
+		t.Fatal("codes not sent")
+	}
+	confirm := app + "/account/owner/transfer/confirm"
+	// Both codes, each in its place: swapped or one alone does nothing.
+	c.admin.Do("POST", confirm, body{"mine": theirs, "theirs": mine}).Want(t, 401, "bad_code")
+	c.admin.Do("POST", confirm, body{"mine": mine, "theirs": wrongCode(theirs)}).Want(t, 401, "bad_code")
+	c.admin.Do("POST", confirm, body{"mine": "12", "theirs": theirs}).Want(t, 422, "invalid_input")
+	second.Do("POST", confirm, body{"mine": mine, "theirs": theirs}).Want(t, 403, "not_owner")
+	if got := c.admin.Do("POST", confirm, body{"mine": mine, "theirs": theirs}).Want(t, 200, ""); got.Body["owner"] == nil {
+		t.Fatal(got.Raw)
+	}
+	if a := second.Do("GET", app+"/account/me", nil).Want(t, 200, ""); a.Body["owner"] != true {
+		t.Fatal(a.Raw)
+	}
+	c.admin.Do("POST", confirm, body{"mine": mine, "theirs": theirs}).Want(t, 403, "not_owner") // used up, and no longer theirs
+	// The old owner is an ordinary admin now; the new one is protected.
+	c.admin.Do("POST", app+"/staff/"+secondID+"/deactivate", nil).Want(t, 409, "owner")
+	if n := c.audited("owner.transferred"); n != 1 {
+		t.Fatal(n)
+	}
+	// Five wrong tries end a transfer.
+	second.Do("POST", app+"/account/owner/transfer", body{"to": ownerID}).Want(t, 200, "")
+	for range 4 {
+		second.Do("POST", confirm, body{"mine": "000000", "theirs": "000000"}).Want(t, 401, "bad_code")
+	}
+	second.Do("POST", confirm, body{"mine": "000000", "theirs": "000000"}).Want(t, 410, "transfer_failed")
+	second.Do("POST", confirm, body{"mine": "000000", "theirs": "000000"}).Want(t, 410, "transfer_gone")
+	// And the window closes after 10 minutes.
+	second.Do("POST", app+"/account/owner/transfer", body{"to": ownerID}).Want(t, 200, "")
+	c.Ahead += 11 * time.Minute
+	second.Do("POST", app+"/auth/reauth", body{"password": ownPassword}).Want(t, 204, "")
+	second.Do("POST", confirm, body{"mine": "000000", "theirs": "000000"}).Want(t, 410, "transfer_gone")
+}
+
+func TestFirstAdminOwnsTheHospital(t *testing.T) {
+	w := ready(t)
+	var owner bool
+	if err := w.Deps.DB.QueryRow(ctx, "SELECT owner FROM users WHERE id = $1", w.user).Scan(&owner); err != nil || !owner {
+		t.Fatal(owner, err)
+	}
+	// A second admin doesn't take it.
+	if _, err := w.Deps.DB.Exec(ctx, "INSERT INTO users (tenant_id, name, email, status) VALUES ($1, 'Ravi', 'ravi@sun.com', 'invited')", w.id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Deps.DB.Exec(ctx, "UPDATE users SET owner = true WHERE tenant_id = $1 AND email = 'ravi@sun.com'", w.id); err == nil {
+		t.Fatal("two owners allowed") // the database refuses a second one
+	}
+	var n int
+	if err := w.Deps.DB.QueryRow(ctx, "SELECT count(*) FROM users WHERE tenant_id = $1 AND owner", w.id).Scan(&n); err != nil || n != 1 {
+		t.Fatal(n, err)
 	}
 }

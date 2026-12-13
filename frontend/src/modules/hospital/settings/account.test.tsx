@@ -138,3 +138,28 @@ test('owner & security, and recent changes from the audit log', async () => {
   await waitFor(() => expect(s.count('POST /auth/password/change')).toBe(2))
   expect(s.calls.findLast((c) => c.route === 'POST /auth/password/change')?.body).toEqual({ password: 'a long password 3' })
 })
+
+test('the owner hands ownership on with a code from each of the two', async () => {
+  const mine = { name: 'Asha Rao', email: 'asha@sun.example', phone: '', username: '', passwordChangedAt: null, passwordAgeDays: 3, owner: true, ownerName: 'Asha Rao', lastLoginAt: null, question: true, admin: true }
+  const ravi = { id: 'u2', name: 'Ravi Sen', login: 'active', employed: true, self: false, roles: [{ admin: true }] }
+  const s = open({
+    'GET /account': { body: full }, 'GET /account/me': { body: mine },
+    'GET /staff': { body: { staff: [{ id: 'u1', name: 'Asha Rao', login: 'active', employed: true, self: true, roles: [{ admin: true }] }, ravi] } },
+    'POST /account/owner/transfer': { body: { to: 'Ravi Sen', until: '2026-12-13T10:10:00Z' } },
+    'POST /account/owner/transfer/confirm': [fail(401, 'bad_code', 'That code is wrong or has expired.'), { body: { owner: 'Ravi Sen' } }],
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Transfer' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Send the codes' }))
+  expect(await screen.findByText('Choose an admin', { selector: 'span' })).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('New owner'), { target: { value: 'u2' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send the codes' }))
+  await screen.findByText('Codes sent to you and to Ravi Sen. Enter both.')
+  fireEvent.change(screen.getByLabelText('Your code'), { target: { value: '111111' } })
+  fireEvent.change(screen.getByLabelText('Ravi Sen’s code'), { target: { value: '222222' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Transfer ownership' }))
+  await screen.findByText('That code is wrong or has expired.')
+  fireEvent.click(screen.getByRole('button', { name: 'Transfer ownership' }))
+  await waitFor(() => expect(s.count('POST /account/owner/transfer/confirm')).toBe(2))
+  expect(s.calls.find((c) => c.route === 'POST /account/owner/transfer')?.body).toEqual({ to: 'u2' })
+  expect(s.calls.findLast((c) => c.route === 'POST /account/owner/transfer/confirm')?.body).toEqual({ mine: '111111', theirs: '222222' })
+})

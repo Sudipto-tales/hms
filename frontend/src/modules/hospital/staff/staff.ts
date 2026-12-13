@@ -9,7 +9,7 @@ export type RoleHeld = { roleId: string; name: string; admin: boolean; branchId:
 export type Staff = {
   id: string; code: string; name: string; email: string; phone: string; username: string
   jobType: JobType; departmentId: string | null; branchId: string | null; gender: string; joinedOn: string
-  employed: boolean; login: Login; temporary: boolean; loginRequested: boolean; rolePending: boolean; linkOpen: boolean; lastLogin: string | null; roles: RoleHeld[]; self: boolean
+  employed: boolean; login: Login; temporary: boolean; loginRequested: boolean; rolePending: boolean; owner?: boolean; linkOpen: boolean; lastLogin: string | null; roles: RoleHeld[]; self: boolean
 }
 export type Role = { id: string; name: string; systemKey: string; description: string; perms: string[]; people: number }
 export type Perm = { key: string; label: string; module?: string }

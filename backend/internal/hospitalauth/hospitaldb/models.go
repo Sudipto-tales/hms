@@ -111,4 +111,5 @@ type User struct {
 	LoginRequestedAt   *time.Time
 	LoginRequestedBy   *uuid.UUID
 	RolePending        bool
+	Owner              bool
 }

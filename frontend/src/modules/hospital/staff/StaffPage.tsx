@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { CircleCheck, KeyRound, EllipsisVertical, Hourglass, Lock, Search, ShieldCheck, UserCheck, UserPlus, UserRound, Users, UserX } from 'lucide-react'
+import { CircleCheck, Crown, KeyRound, EllipsisVertical, Hourglass, Lock, Search, ShieldCheck, UserCheck, UserPlus, UserRound, Users, UserX } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fmtDate } from '../../../lib/date.ts'
@@ -117,7 +117,7 @@ function Row({ e, me, opts, onShow }: { e: Staff; me: Me; opts: Options; onShow:
       <td className="px-5 py-3">
         <button type="button" className="flex items-center gap-3 text-left" onClick={() => onShow({ kind: 'profile', id: e.id })}>
           <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-bold ${TONES[job.tone]}`}>{initials(e.name)}</span>
-          <span className="min-w-0"><span className="block truncate font-medium text-slate-900 dark:text-white">{e.name}</span><span className="block text-xs text-slate-500 dark:text-slate-400">{e.code}{e.employed ? '' : ` · ${t('staff.inactive')}`}</span></span>
+          <span className="min-w-0"><span className="flex items-center gap-1.5"><span className="truncate font-medium text-slate-900 dark:text-white">{e.name}</span>{e.owner && <Badge tone="violet" icon={Crown}>{t('staff.owner')}</Badge>}</span><span className="block text-xs text-slate-500 dark:text-slate-400">{e.code}{e.employed ? '' : ` · ${t('staff.inactive')}`}</span></span>
         </button>
       </td>
       <td className="px-3 py-3"><span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200"><JobIcon className="h-3.5 w-3.5 text-slate-400" />{t(`staff.jobs.${e.jobType}`)}</span><p className="text-xs text-slate-500 dark:text-slate-400">{dept}</p></td>

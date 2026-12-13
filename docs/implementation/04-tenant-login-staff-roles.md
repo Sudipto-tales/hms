@@ -116,3 +116,8 @@ Staff OTP self-reset (i09 end), password expiry (12a gap), staff support-access 
 - **Requests:** `requestLogin` on add, `POST /staff/{id}/login/request`, `role_pending` when the adder can't assign roles; admins get an email; giving the login or a role clears them.
 - **Support access for staff:** an admin's own session only, 24 h or 7 days, `PUT /staff/{id}/support-access`.
 - **Account:** "Owner & security" (own password change after re-auth, `POST /auth/password/change`; `GET /account/me`) and "Recent changes" (`settings.account.*` from the audit log).
+
+## As built (04d)
+- **Owner:** one admin per hospital (`users.owner`, unique per hospital). The first admin provisioning makes is the owner; the migration made each hospital's earliest admin the owner.
+- **Protected:** nobody can deactivate the owner, disable their login, give them a new password/link, or remove their admin role (`409 owner`). The owner's own forgotten password goes through the admin reset (HMS approves).
+- **Transfer:** owner only, password again (`.Again()`), to another active admin. A 6-digit code to each person (hospital OTP channel, template `ownership_code`, else HMS email); both entered within 10 minutes; 5 wrong tries end it. Audited for the hospital and the console; both people are emailed.

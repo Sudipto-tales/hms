@@ -301,7 +301,7 @@ DELETE FROM roles r WHERE r.tenant_id = $1 AND r.id = $2 AND r.system_key IS NUL
 
 -- name: StaffList :many
 SELECT u.id, u.code, u.name, u.email, u.phone, u.username, u.job_type, u.department_id, u.branch_id, u.status,
-    u.employed, u.last_login_at, u.must_change_password, u.login_requested_at, u.role_pending,
+    u.employed, u.last_login_at, u.must_change_password, u.login_requested_at, u.role_pending, u.owner,
     EXISTS (SELECT 1 FROM user_invites i WHERE i.tenant_id = u.tenant_id AND i.user_id = u.id AND i.accepted_at IS NULL
         AND i.revoked_at IS NULL AND i.expires_at > sqlc.arg(at)::timestamptz)::boolean AS link_open
 FROM users u
@@ -400,3 +400,18 @@ UPDATE users SET login_requested_at = NULL, login_requested_by = NULL WHERE tena
 
 -- name: SetRolePending :exec
 UPDATE users SET role_pending = $3 WHERE tenant_id = $1 AND id = $2;
+
+-- name: OwnIfNone :exec
+UPDATE users u SET owner = true WHERE u.tenant_id = $1 AND u.id = $2 AND NOT EXISTS (SELECT 1 FROM users o WHERE o.tenant_id = u.tenant_id AND o.owner);
+
+-- name: Owner :one
+SELECT * FROM users WHERE tenant_id = $1 AND owner;
+
+-- name: DropOwner :exec
+UPDATE users SET owner = false WHERE tenant_id = $1 AND id = $2 AND owner;
+
+-- name: MakeOwner :execrows
+UPDATE users SET owner = true WHERE tenant_id = $1 AND id = $2 AND status = 'active' AND employed;
+
+-- name: LockOwner :exec
+SELECT pg_advisory_xact_lock(hashtext('owner:' || sqlc.arg(tenant_id)::uuid::text));

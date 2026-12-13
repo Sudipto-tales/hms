@@ -80,6 +80,7 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 04b | Terms acceptance stays for admins only | It is the hospital's contract with HMS | Low |
 | 04c | "Forgot password" asks Staff / Admin first. On each path the other kind, unknown names and people who can't reset look the same (a stand-in in Redis walks the staff steps); where the code went isn't shown on the staff path | Doc 09's no-account-discovery rule | Low |
 | 04c | Staff code: the hospital's OTP channel (template `password_reset`: {{name}}, {{code}}, {{hospital}}) to phone and email, else HMS's email, else nowhere (page looks the same; admin gives a slip) | Doc 07 BYO channels | Low |
+| 04d | One owner per hospital (an admin); transfer needs the password again and a code to each of the two people; no security PIN (re-auth does that job) | User's choice, 2026-12-13 | Low |
 | 04c | Staff reset their own password by OTP (Doc 06 §2, G7), not admin-only as the demo's wizard says | User's choice, 2026-12-13 | Low |
 | 04b | Every employee is a `users` row; status `none` = no login. No separate `staff` table | One name/email/phone, no copies to keep in step | Medium |
 | 04b | No email is stored as `''` (unique only when set) | Keeps every older caller unchanged | Low |
@@ -159,6 +160,9 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Your manual tests, not done yet
 | Step | Test |
 |---|---|
+| 04d | 1. `make migrate-up`, restart the API. Account Details as Sun's first admin: Owner & security shows "Transfer ownership"; Staff & Users shows an Owner badge |
+| 04d | 2. Make a second admin (with an email) and sign them in. As the second admin, try to deactivate or reset the owner: refused |
+| 04d | 3. As the owner: Transfer → confirm your password → pick the second admin → both codes arrive in Mailpit → enter both: the second admin is now owner, you stay an admin |
 | 04c | 1. `make migrate-up`, restart the API. Sign-in page → Forgot password → Staff → a staff username with an email: the code arrives in Mailpit; set a new password and sign in |
 | 04c | 2. Same with a made-up username: the page looks the same, no mail, and every code is wrong |
 | 04c | 3. Settings › Security: Password expiry 30 → save. In the DB set a staff member's `password_changed_at` 40 days back: their next sign-in asks only for a new password |
@@ -283,7 +287,7 @@ Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now
 ## Gaps to fix later
 | Found in | Gap | Proposed fix | Fix by |
 |---|---|---|---|
-| 04c | Account "Owner & security" has no ownership transfer and no security PIN (demo shows both); no design for either | Decide with the user: transfer = OTP from both admins; PIN probably not needed (re-auth does that job) | ask |
+| 04d | Ownership codes by SMS/WhatsApp need the hospital's `ownership_code` template; an admin with neither email nor channel can't receive ownership | HMS support adds the template with the channels | 07 setup |
 | 04c | A staff code by SMS/WhatsApp needs the hospital's `password_reset` template approved; without a channel and email, no code can arrive (the page can't say so) | HMS support adds the template when setting up channels; admins give a new slip | 07 setup |
 | 04b | The wizard has no doctor fields (specialty, registration no., fee) and no salary | Doctors (14) and payroll (22) add them to the employee record | 14, 22 |
 | 04b | Permission picker groups have no icons, and catalogue labels are English from the server | Map group icon names to Lucide icons; translate labels by key | 18 |

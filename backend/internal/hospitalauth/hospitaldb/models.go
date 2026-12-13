@@ -71,19 +71,44 @@ type ResetBackoff struct {
 	NextAllowedAt time.Time
 }
 
+type Role struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	Name        string
+	SystemKey   *string
+	CreatedAt   time.Time
+	Description string
+	UpdatedAt   time.Time
+}
+
 type User struct {
-	ID           uuid.UUID
-	TenantID     uuid.UUID
-	Name         string
-	Email        string
-	Status       string
-	PasswordHash *string
-	Question     *string
-	AnswerHash   *string
-	FailedCount  int32
-	LockCount    int32
-	LockedUntil  *time.Time
-	LastLoginAt  *time.Time
-	CreatedAt    time.Time
-	Phone        *string
+	ID                 uuid.UUID
+	TenantID           uuid.UUID
+	Name               string
+	Email              string
+	Status             string
+	PasswordHash       *string
+	Question           *string
+	AnswerHash         *string
+	FailedCount        int32
+	LockCount          int32
+	LockedUntil        *time.Time
+	LastLoginAt        *time.Time
+	CreatedAt          time.Time
+	Phone              *string
+	Code               string
+	Seq                int32
+	Username           *string
+	JobType            string
+	DepartmentID       *uuid.UUID
+	BranchID           *uuid.UUID
+	Gender             *string
+	JoinedOn           *time.Time
+	Employed           bool
+	MustChangePassword bool
+	PasswordChangedAt  *time.Time
+	UpdatedAt          time.Time
+	LoginRequestedAt   *time.Time
+	LoginRequestedBy   *uuid.UUID
+	RolePending        bool
 }

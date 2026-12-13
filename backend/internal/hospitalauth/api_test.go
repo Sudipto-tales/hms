@@ -124,7 +124,7 @@ func (w *world) visit() *apitest.Browser {
 
 func (w *world) login(b *apitest.Browser, pw string) apitest.Reply {
 	w.t.Helper()
-	return b.Do("POST", app+"/auth/login", body{"email": w.email, "password": pw})
+	return b.Do("POST", app+"/auth/login", body{"login": w.email, "password": pw})
 }
 
 // ticket signs in with the password, on a new device.
@@ -435,7 +435,7 @@ func TestUnknownAndWrongLookTheSame(t *testing.T) {
 	w := ready(t)
 	b := w.visit()
 	wrong := w.login(b, "wrong-password-1").Want(t, 401, "bad_credentials")
-	unknown := b.Do("POST", app+"/auth/login", body{"email": "nobody@sun.com", "password": password})
+	unknown := b.Do("POST", app+"/auth/login", body{"login": "nobody@sun.com", "password": password})
 	if wrong.Raw != unknown.Raw {
 		t.Errorf("%s\n%s", wrong.Raw, unknown.Raw)
 	}
@@ -551,14 +551,14 @@ func TestBadInput(t *testing.T) {
 		err   string
 		field string
 	}{
-		{"/auth/login", body{}, 422, "invalid_input", "email"},
-		{"/auth/login", body{"email": "x", "password": "y"}, 422, "invalid_input", "email"},
-		{"/auth/login", body{"email": w.email, "password": ""}, 422, "invalid_input", "password"},
-		{"/auth/login", body{"email": w.email, "password": long}, 422, "invalid_input", "password"},
-		{"/auth/login", body{"email": w.email, "password": "y", "admin": true}, 422, "invalid_input", "admin"},
-		{"/auth/login", body{"email": 5, "password": "y"}, 422, "invalid_input", "email"},
+		{"/auth/login", body{}, 422, "invalid_input", "login"},
+		{"/auth/login", body{"login": "x", "password": "y"}, 422, "invalid_input", "login"},
+		{"/auth/login", body{"login": w.email, "password": ""}, 422, "invalid_input", "password"},
+		{"/auth/login", body{"login": w.email, "password": long}, 422, "invalid_input", "password"},
+		{"/auth/login", body{"login": w.email, "password": "y", "admin": true}, 422, "invalid_input", "admin"},
+		{"/auth/login", body{"login": 5, "password": "y"}, 422, "invalid_input", "login"},
 		{"/auth/login", "nope", 400, "bad_json", ""},
-		{"/auth/login", `{"email":"` + strings.Repeat("x", 70000) + `"}`, 413, "too_large", ""},
+		{"/auth/login", `{"login":"` + strings.Repeat("x", 70000) + `"}`, 413, "too_large", ""},
 		{"/auth/check/qr", body{"ticket": ""}, 422, "invalid_input", "ticket"},
 		{"/auth/check/qr", body{"ticket": "unknown"}, 401, "ticket_expired", ""},
 		{"/auth/check/status", body{"ticket": long}, 422, "invalid_input", "ticket"},
@@ -729,13 +729,16 @@ func TestEveryRouteIsGuarded(t *testing.T) {
 		"/verify/code": true, "/verify/deny": true, "/invites/open": true, "/invites/accept": true,
 		"/auth/reset/request": true, "/auth/reset/status": true, "/auth/reset/send": true, "/auth/reset/code": true, "/auth/reset/password": true,
 		"/persona/redeem": true}
-	early := map[string]bool{"/auth/me": true, "/auth/logout": true, "/auth/terms": true, "/auth/device/forget": true}
+	early := map[string]bool{"/auth/me": true, "/auth/logout": true, "/auth/terms": true, "/auth/device/forget": true, "/auth/password": true}
 	newcomer := w.visit()
 	w.question(newcomer, w.ticket(newcomer), "new delhi").Want(t, 200, "")
 	for _, r := range w.Routes {
 		path, ok := strings.CutPrefix(r.Path, app)
 		if !ok {
 			continue
+		}
+		if r.Rule.Perm != "" && !hospitalauth.Known(r.Rule.Perm) {
+			t.Errorf("%s: permission %q isn't in the catalogue", path, r.Rule.Perm)
 		}
 		if r.Rule.Public != public[path] || r.Rule.BeforeTerms != early[path] {
 			t.Errorf("%s: public %v, before the terms %v", path, r.Rule.Public, r.Rule.BeforeTerms)

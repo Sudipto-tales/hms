@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Blocks, ChartColumn, CircleX, Gem, GitBranch, Globe, History, KeyRound, LayoutDashboard, LoaderCircle, LogOut, NotebookPen, Palette, Pencil, Power, RefreshCw, Rocket, Save, Send, ShieldCheck, UserRoundCog, Users, Wrench, type LucideIcon } from 'lucide-react'
+import { BadgeCheck, Ban, Blocks, ChartColumn, CircleX, Gem, GitBranch, Globe, History, KeyRound, LayoutDashboard, LoaderCircle, LogOut, NotebookPen, Palette, Pencil, Power, RefreshCw, Rocket, Save, Send, ShieldCheck, UserRoundCog, Users, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
@@ -22,6 +22,7 @@ import { CategoryBadge, Logo, StateBadge } from './parts.tsx'
 import { StatusDialog } from './StatusDialog.tsx'
 import { TenantForm } from './TenantForm.tsx'
 import { Channels } from './Channels.tsx'
+import { KycTab } from './KycTab.tsx'
 import { TenantBilling } from '../billing/TenantBilling.tsx'
 import { TenantModules } from './TenantModules.tsx'
 import { StorageMeter, UsageTab } from './Usage.tsx'
@@ -30,7 +31,7 @@ import { hostOf, useReloadTenants, useTenant, type TenantDetails } from './tenan
 import { readable, type Look, type PictureKind } from './theme.ts'
 import { ThemeEditor } from './ThemeEditor.tsx'
 
-const TABS = [['overview', LayoutDashboard], ['users', Users], ['modules', Blocks], ['usage', ChartColumn], ['theme', Palette], ['billing', Gem], ['channels', Send], ['security', ShieldCheck], ['activity', History], ['notes', NotebookPen]] as const satisfies [string, LucideIcon][]
+const TABS = [['overview', LayoutDashboard], ['users', Users], ['modules', Blocks], ['usage', ChartColumn], ['theme', Palette], ['billing', Gem], ['kyc', BadgeCheck], ['channels', Send], ['security', ShieldCheck], ['activity', History], ['notes', NotebookPen]] as const satisfies [string, LucideIcon][]
 type Tab = (typeof TABS)[number][0]
 type Props = { tenant: TenantDetails; manage: boolean }
 
@@ -78,6 +79,7 @@ function Loaded({ id, tab }: { id: string; tab: Tab }) {
           {tab === 'modules' && <TenantModules id={id} />}
           {tab === 'theme' && <ThemeTab tenant={data} manage={manage} />}
           {tab === 'billing' && <TenantBilling tenant={data} />}
+          {tab === 'kyc' && <KycTab id={id} />}
           {tab === 'channels' && <Channels id={id} />}
           {tab === 'security' && <Security tenant={data} manage={manage} />}
           {tab === 'activity' && <Activity id={id} />}

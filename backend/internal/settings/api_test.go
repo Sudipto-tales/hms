@@ -78,7 +78,7 @@ var goodProfile = body{"legalName": "Sun Hospitals Pvt Ltd", "regNo": "WB/CE/201
 
 func TestProfileJourney(t *testing.T) {
 	w := newWorld(t)
-	if st := w.steps(); st["profile"] || st["tax"] || len(st) != 5 {
+	if st := w.steps(); st["profile"] || st["tax"] || len(st) != 6 {
 		t.Fatal(st)
 	}
 	w.admin.Do("PUT", app+"/settings/profile", goodProfile).Want(t, 200, "")
@@ -274,12 +274,12 @@ func TestHoursAndHolidays(t *testing.T) {
 
 func TestSecurityAndPlan(t *testing.T) {
 	w := newWorld(t)
-	if r := w.admin.Do("GET", app+"/settings/security", nil).Want(t, 200, ""); r.Body["idleMinutes"] != 30.0 || r.Body["supportAccess"] != "approval" {
+	if r := w.admin.Do("GET", app+"/settings/security", nil).Want(t, 200, ""); r.Body["idleMinutes"] != 30.0 || r.Body["supportAccess"] != "approval" || r.Body["passwordDays"] != 90.0 {
 		t.Fatal(r.Raw)
 	}
-	w.admin.Do("PUT", app+"/settings/security", body{"idleMinutes": 15, "staffSecondCheck": true, "supportAccess": "never"}).Want(t, 200, "")
+	w.admin.Do("PUT", app+"/settings/security", body{"idleMinutes": 15, "staffSecondCheck": true, "supportAccess": "never", "passwordDays": 180}).Want(t, 200, "")
 	// Saving drops the cached answer at once.
-	if r := w.admin.Do("GET", app+"/settings/security", nil); r.Body["idleMinutes"] != 15.0 || r.Body["staffSecondCheck"] != true || r.Body["supportAccess"] != "never" {
+	if r := w.admin.Do("GET", app+"/settings/security", nil); r.Body["idleMinutes"] != 15.0 || r.Body["staffSecondCheck"] != true || r.Body["supportAccess"] != "never" || r.Body["passwordDays"] != 180.0 {
 		t.Fatal(r.Raw)
 	}
 	for field, b := range map[string]body{
@@ -319,6 +319,7 @@ func TestOnlyAdmins(t *testing.T) {
 		"GET /settings/departments": "", "POST /settings/departments": "", "PUT /settings/departments/" + uuid.NewString(): "",
 		"GET /settings/tariffs": "", "POST /settings/tariffs": "", "PUT /settings/tariffs/" + uuid.NewString(): "",
 		"PUT /settings/tariffs/" + uuid.NewString() + "/branches/" + uuid.NewString(): "", "GET /settings/tariffs.csv": "", "POST /settings/tariffs.csv": "",
+		"GET /account": "", "PUT /account/org": "", "PUT /account/contact": "", "PUT /account/bank": "", "PUT /account/kyc/pan": "", "GET /account/kyc/pan/file": "",
 	}
 	for route := range routes {
 		method, path, _ := strings.Cut(route, " ")
@@ -327,7 +328,7 @@ func TestOnlyAdmins(t *testing.T) {
 	}
 	n := 0
 	for _, r := range w.Routes {
-		if strings.HasPrefix(r.Path, app+"/settings") || r.Path == app+"/setup" {
+		if strings.HasPrefix(r.Path, app+"/settings") || strings.HasPrefix(r.Path, app+"/account/") && r.Path != app+"/account/support-access" && r.Path != app+"/account/me" || r.Path == app+"/account" || r.Path == app+"/setup" {
 			n++
 		}
 	}

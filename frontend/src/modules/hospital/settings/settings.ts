@@ -9,7 +9,7 @@ export type Tax = { rules: TaxRule[]; invoicePrefix: string; rounding: 'rupee' |
 export type Span = { opens: string; closes: string }
 export type Holiday = { id: string; name: string; day: string }
 export type Hours = { hours: Record<HourKey, Span>; holidays: Holiday[]; saved: boolean }
-export type Security = { idleMinutes: number; staffSecondCheck: boolean; supportAccess: 'approval' | 'never' }
+export type Security = { idleMinutes: number; staffSecondCheck: boolean; supportAccess: 'approval' | 'never'; passwordDays: number }
 export type PlanReply = { plan: string; limits: { branches: number | null; users: number | null; storageGb: number | null }; modules: { key: string; name: string; status: 'on' | 'paused' | 'off' }[] }
 export type Step = { key: string; title: string; sub: string; icon: string; nav: string; required: boolean; done: boolean }
 

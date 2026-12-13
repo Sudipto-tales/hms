@@ -12,7 +12,7 @@ import { CARD } from '../../../ui/styles.ts'
 import { toast } from '../../../ui/toast.ts'
 import { useSubmit } from '../../../ui/useSubmit.ts'
 import { hospital } from '../api.ts'
-import { useMe } from '../session.ts'
+import { can, useMe } from '../session.ts'
 import { BillingTab } from './BillingTab.tsx'
 import { BranchesTab } from './BranchesTab.tsx'
 import { HoursTab } from './HoursTab.tsx'
@@ -28,7 +28,7 @@ export default function SettingsPage() {
   const [params, setParams] = useSearchParams()
   const tab: Tab = TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'profile'
   const crumbs: [string, string?][] = [[t('hshell.overview'), '/'], [t('hset.title')]]
-  if (!me.user.admin) return <Page title={t('hset.title')} crumbs={crumbs}><NoAccess /></Page>
+  if (!can(me, 'settings:manage')) return <Page title={t('hset.title')} crumbs={crumbs}><NoAccess /></Page>
   const body: Record<Tab, ReactNode> = {
     profile: <ProfileTab />, branches: <BranchesTab />, billing: <BillingTab />, prices: <PricesTab />, hours: <HoursTab />, security: <SecurityTab />, plan: <PlanTab />,
   }
@@ -121,13 +121,17 @@ function SecurityForm({ data }: { data: Security }) {
   const me = useMe()
   const queries = useQueryClient()
   const submit = useSubmit()
-  const [v, setV] = useState({ ...data, idle: String(data.idleMinutes) })
+  const [v, setV] = useState({ ...data, idle: String(data.idleMinutes), days: String(data.passwordDays ?? 90) })
   const send = (e: FormEvent) => {
     e.preventDefault()
     const idle = Number(v.idle)
-    if (!Number.isInteger(idle) || idle < 5 || idle > 30) return submit.fail({ idleMinutes: t('hset.idleRange') })
+    const days = Number(v.days)
+    const bad: Record<string, string> = {}
+    if (!Number.isInteger(idle) || idle < 5 || idle > 30) bad.idleMinutes = t('hset.idleRange')
+    if (!Number.isInteger(days) || (days !== 0 && (days < 30 || days > 365))) bad.passwordDays = t('hset.daysRange')
+    if (Object.keys(bad).length) return submit.fail(bad)
     void submit.run(async () => {
-      const r = await hospital.put<Security>('/settings/security', { idleMinutes: idle, staffSecondCheck: v.staffSecondCheck, supportAccess: v.supportAccess })
+      const r = await hospital.put<Security>('/settings/security', { idleMinutes: idle, staffSecondCheck: v.staffSecondCheck, supportAccess: v.supportAccess, passwordDays: days })
       queries.setQueryData(['settings', 'security'], r)
       toast(t('hset.securitySaved'), t('hset.securitySavedText', { n: r.idleMinutes }), 'teal', ShieldCheck)
     })
@@ -140,6 +144,7 @@ function SecurityForm({ data }: { data: Security }) {
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
         <Field label={t('hset.idle')} type="number" min={5} max={30} inputMode="numeric" value={v.idle} onChange={(e) => setV({ ...v, idle: e.target.value })} error={submit.fields.idleMinutes} hint={t('hset.idleHint')} />
+        <Field label={t('hset.days')} type="number" min={0} max={365} inputMode="numeric" value={v.days} onChange={(e) => setV({ ...v, days: e.target.value })} error={submit.fields.passwordDays} hint={t('hset.daysHint')} />
         <Select label={t('hset.support')} value={v.supportAccess} onChange={(e) => setV({ ...v, supportAccess: e.target.value as Security['supportAccess'] })} error={submit.fields.supportAccess}
           options={[['approval', t('hset.supportApproval')], ['never', t('hset.supportNever')]]} />
       </div>

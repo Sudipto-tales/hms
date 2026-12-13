@@ -80,8 +80,12 @@ func main() {
 	sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: subs.Board, Channels: channels.Health, Admins: people.AdminSafety, Failed: makes.FailedRuns, Storage: use.StorageOf, Now: time.Now})
 	set := settings.Open(deps.Data, deps.Redis, mods, tenants)
 	set.Files, set.Box, set.Mail, set.Admins, set.Team, set.Room = store, auth.Box, auth.Mail, people, auth, use.Room
-	people.Policies = set
+	people.Policies, people.Messages = set, channels
 	board := &dashboard.Service{Redis: deps.Redis, Tenants: tenants, Subs: subs, People: people, Team: auth, Checks: sys, Now: time.Now}
+	if err := people.SeedAllRoles(context.Background()); err != nil {
+		slog.Error("startup", "err", err)
+		os.Exit(1)
+	}
 	if err := sys.Sync(context.Background()); err != nil {
 		slog.Error("startup", "err", err)
 		os.Exit(1)

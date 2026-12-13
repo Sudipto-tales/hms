@@ -27,12 +27,11 @@ type Principal struct {
 	Admin    bool
 	Accepted bool // the current terms
 	Reauth   time.Time
-	Persona  *Persona // set: the HMS team acting as this user
+	Persona  *Persona   // set: the HMS team acting as this user
+	Branch   *uuid.UUID // the branch the browser works in; nil: none chosen
+	grants   Grants
 	token    string
 }
-
-// Can: until staff roles exist (step 04b), only admins may do anything.
-func (p Principal) Can(string) bool { return p.Admin }
 
 type principalKey struct{}
 
@@ -48,8 +47,9 @@ var signInAgain = map[session.State]*httpx.Error{
 }
 
 var (
-	errRenewOnly = &httpx.Error{Status: http.StatusPaymentRequired, Code: "renew_only", Message: "Your hospital's subscription has ended. Renew it to continue."}
-	errEnded     = &httpx.Error{Status: http.StatusPaymentRequired, Code: "subscription_ended", Message: "Your organisation's HMS subscription has ended. Please contact your administrator to renew."}
+	errRenewOnly  = &httpx.Error{Status: http.StatusPaymentRequired, Code: "renew_only", Message: "Your hospital's subscription has ended. Renew it to continue."}
+	errMustChange = &httpx.Error{Status: http.StatusForbidden, Code: "password_change_required", Message: "Please set your own password first."}
+	errEnded      = &httpx.Error{Status: http.StatusPaymentRequired, Code: "subscription_ended", Message: "Your organisation's HMS subscription has ended. Please contact your administrator to renew."}
 )
 
 func (s *Service) Guard(_ http.ResponseWriter, r *http.Request, rule access.Rule) (*http.Request, error) {
@@ -69,7 +69,12 @@ func (s *Service) Guard(_ http.ResponseWriter, r *http.Request, rule access.Rule
 		}
 		r = r.WithContext(audit.Support(r.Context(), p.Persona.ID, p.Persona.By))
 	}
+	if p.Branch, err = s.branchOf(r, p); err != nil {
+		return r, err
+	}
 	switch {
+	case p.User.MustChangePassword && p.Persona == nil && !rule.BeforeTerms:
+		return r, errMustChange
 	case p.Admin && !p.Accepted && !rule.BeforeTerms:
 		return r, &httpx.Error{Status: http.StatusForbidden, Code: "terms_required", Message: "Please accept the terms first."}
 	case rule.Perm != "" && !p.Can(rule.Perm):
@@ -132,7 +137,9 @@ func (s *Service) principal(r *http.Request) (Principal, error) {
 	if p.User.Status != "active" {
 		return Principal{}, signInAgain[session.None]
 	}
-	return Principal{User: p.User, Admin: p.Admin, Accepted: p.Accepted, Reauth: sess.Reauth, token: token}, nil
+	out, err := s.principalOf(ctx, t, p)
+	out.Reauth, out.token = sess.Reauth, token
+	return out, err
 }
 
 // Live, every hospital's pages call one API address: the hospital's ID keeps their cookies apart.
@@ -187,9 +194,20 @@ func (s *Service) Routes(r *access.Router) {
 	r.Handle(post, "/auth/terms", early.Own(), s.handleTerms)
 	r.Handle(post, "/auth/reauth", access.SignedIn().Own(), s.handleReauth)
 	r.Handle(post, "/auth/device/forget", early.Own(), s.handleForget)
+	r.Handle(post, "/auth/password", early.Own(), s.handleOwnPassword)
+	r.Handle(post, "/auth/password/change", access.SignedIn().Again().Own(), s.handleChangePassword)
+	r.Handle(get, "/account/me", access.SignedIn().Own(), s.handleMyAccount)
 	r.Handle(get, "/account/support-access", access.SignedIn().WhenEnded(), s.handleConsent)
 	r.Handle(http.MethodPut, "/account/support-access", access.SignedIn().WhenEnded().Own(), s.handleSetConsent)
 	r.Handle(get, "/audit", access.Can("audit:view"), s.handleAudit)
+	s.staffRoutes(func(method, path, perm string, h func(http.ResponseWriter, *http.Request) error) {
+		r.Handle(method, path, access.Can(perm), h)
+	})
+	// Never under a support session: HMS mustn't let itself in.
+	r.Handle(http.MethodPut, "/staff/{id}/support-access", access.Can("credential:issue").Own(), s.handleStaffConsent)
+	s.roleRoutes(func(method, path, perm string, h func(http.ResponseWriter, *http.Request) error) {
+		r.Handle(method, path, access.Can(perm), h)
+	})
 	r.Handle(get, "/audit.csv", access.Can("audit:view").Own(), s.handleAuditCSV) // never under a support session: it takes the log away
 }
 
@@ -199,7 +217,13 @@ type me struct {
 		Name  string    `json:"name"`
 		Email string    `json:"email"`
 		Admin bool      `json:"admin"`
+		// Signed in with a temporary password: nothing opens until they set their own.
+		MustChangePassword bool `json:"mustChangePassword"`
+		PasswordExpired    bool `json:"passwordExpired"` // the reason: their password got too old, not a slip
 	} `json:"user"`
+	Branches     []tenant.Branch           `json:"branches"` // where the person has a role
+	Branch       *uuid.UUID                `json:"branch"`   // the one the browser sent, if it is theirs
+	Perms        []string                  `json:"perms"`    // what they may do there
 	Modules      map[string]modules.Status `json:"modules"`
 	Terms        string                    `json:"terms"` // the version still to accept; empty: none
 	TrustedUntil *time.Time                `json:"trustedUntil"`
@@ -220,6 +244,12 @@ type personaMe struct {
 
 func (s *Service) me(ctx context.Context, t tenant.Tenant, p Principal, device string) (out me, err error) {
 	out.User.ID, out.User.Name, out.User.Email, out.User.Admin = p.User.ID, p.User.Name, p.User.Email, p.Admin
+	out.User.MustChangePassword = p.User.MustChangePassword
+	out.User.PasswordExpired = p.User.MustChangePassword && p.User.Question != nil
+	if out.Branches, err = s.branchesFor(ctx, t, p); err != nil {
+		return out, err
+	}
+	out.Branch, out.Perms = p.Branch, p.Perms()
 	pol, err := s.policy(ctx, t)
 	if err != nil {
 		return out, err
@@ -267,12 +297,16 @@ func (s *Service) writeSignedIn(w http.ResponseWriter, t tenant.Tenant, in *sign
 }
 
 type loginBody struct {
-	Email    string `json:"email"`
+	Login    string `json:"login"` // username or email
 	Password string `json:"password"`
 }
 
 func (b *loginBody) Validate(f validate.Fields) {
-	f.Email("email", &b.Email)
+	if strings.Contains(b.Login, "@") {
+		f.Email("login", &b.Login)
+	} else {
+		f.Username("login", &b.Login)
+	}
 	f.Secret("password", b.Password, password.MaxLength)
 }
 
@@ -282,7 +316,7 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	t := tenant.From(r.Context())
-	in, ck, err := s.login(r.Context(), t, b.Email, b.Password, cookieOf(r, deviceCookie), httpx.ClientOf(r))
+	in, ck, err := s.login(r.Context(), t, b.Login, b.Password, cookieOf(r, deviceCookie), httpx.ClientOf(r))
 	if err != nil {
 		return err
 	}
@@ -614,10 +648,18 @@ func (s *Service) setResetCookie(w http.ResponseWriter, t tenant.Tenant, value s
 }
 
 type resetBody struct {
-	Email string `json:"email"`
+	Login string `json:"login"` // username or email
+	As    string `json:"as"`    // staff · admin: which path the person chose
 }
 
-func (b *resetBody) Validate(f validate.Fields) { f.Email("email", &b.Email) }
+func (b *resetBody) Validate(f validate.Fields) {
+	if strings.Contains(b.Login, "@") {
+		f.Email("login", &b.Login)
+	} else {
+		f.Username("login", &b.Login)
+	}
+	f.OneOf("as", &b.As, "staff", "admin")
+}
 
 func (s *Service) handleResetRequest(w http.ResponseWriter, r *http.Request) error {
 	var b resetBody
@@ -625,12 +667,16 @@ func (s *Service) handleResetRequest(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	t := tenant.From(r.Context())
-	browser, err := s.requestReset(r.Context(), t, b.Email, httpx.ClientOf(r))
+	browser, err := s.requestReset(r.Context(), t, b.Login, b.As == "staff", httpx.ClientOf(r))
 	if err != nil {
 		return err
 	}
 	s.setResetCookie(w, t, browser, int(pendingFor.Seconds()))
-	httpx.Write(w, http.StatusOK, resetState{State: "pending"})
+	state := "pending"
+	if b.As == "staff" {
+		state = "approved"
+	}
+	httpx.Write(w, http.StatusOK, resetState{State: state})
 	return nil
 }
 

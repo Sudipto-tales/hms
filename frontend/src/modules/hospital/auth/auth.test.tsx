@@ -5,8 +5,9 @@ import { fail, server, type Reply } from '../../../test/server.ts'
 import HospitalApp from '../HospitalApp.tsx'
 import { visible } from '../menu.ts'
 import type { Me } from '../session.ts'
+import { ADMIN_PERMS } from '../../../test/fixtures.ts'
 
-const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, modules: {}, terms: '', trustedUntil: '2027-01-10T10:00:00Z', subscription: null, contact: null, ...over })
+const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, perms: ADMIN_PERMS, modules: {}, terms: '', trustedUntil: '2027-01-10T10:00:00Z', subscription: null, contact: null, ...over })
 const check = { ticket: 'T1', name: 'Asha Rao', email: 'a•••@sun.example', question: 'birth_city' }
 const out = fail(401, 'not_signed_in')
 const ok: Reply = { status: 204 }
@@ -33,7 +34,7 @@ const body = (s: ReturnType<typeof server>, route: string) => s.calls.findLast((
 const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
 async function password() {
-  await type('Email', 'asha@sun.example')
+  await type('Username or email', 'asha@sun.example')
   await type('Password', 'a long password')
   await click('Sign in')
 }
@@ -56,26 +57,26 @@ test('a trusted device: password, welcome, then the page that was asked for', as
   await password()
   await screen.findByText('Welcome, Asha Rao')
   screen.getByText('10 Jan 2027')
-  expect(body(s, 'POST /auth/login')).toEqual({ email: 'asha@sun.example', password: 'a long password' })
+  expect(body(s, 'POST /auth/login')).toEqual({ login: 'asha@sun.example', password: 'a long password' })
   for (let i = 0; i < 6; i++) await tick(1000)
   await screen.findByRole('button', { name: 'Your account' })
   expect(window.location.pathname).toBe('/beds')
 })
 
 test('wrong password, bad input, and the eye', async () => {
-  open('/login', { 'POST /auth/login': [fail(401, 'bad_credentials', 'Email or password is incorrect.'), fail(422, 'invalid_input', 'Check', { email: 'Enter a valid email.' })] })
+  open('/login', { 'POST /auth/login': [fail(401, 'bad_credentials', 'Email or password is incorrect.'), fail(422, 'invalid_input', 'Check', { login: 'Enter a valid email.' })] })
   await password()
   await screen.findByText('Email or password is incorrect.')
   await click('Sign in')
   await screen.findByText('Enter a valid email.')
-  expect(screen.getByLabelText('Email').getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByLabelText('Username or email').getAttribute('aria-invalid')).toBe('true')
   await click('Show password')
   expect(screen.getByLabelText('Password').getAttribute('type')).toBe('text')
 })
 
 test('a double click signs in once', async () => {
   const s = open('/login', { 'POST /auth/login': () => new Promise<Reply>(() => {}) })
-  await type('Email', 'asha@sun.example')
+  await type('Username or email', 'asha@sun.example')
   await type('Password', 'x')
   await user.dblClick(screen.getByRole('button', { name: 'Sign in' }))
   expect(s.count('POST /auth/login')).toBe(1)
@@ -254,7 +255,7 @@ test('invite: checks each field, saves once, then sign-in', async () => {
   expect(s.count('POST /invites/accept')).toBe(1)
   expect(body(s, 'POST /invites/accept')).toEqual({ token: 'inv', password: 'correct horse battery', question: 'first_school', answer: 'Hilltop' })
   await click(/sign.in/i)
-  await screen.findByLabelText('Email')
+  await screen.findByLabelText('Username or email')
 })
 
 test('invite: the server refuses the password', async () => {
@@ -295,7 +296,7 @@ test('forget this device, then sign out', async () => {
   expect(screen.queryByRole('menuitem', { name: 'Forget this device' })).toBeNull()
   await click('Your account')
   await account('Sign out')
-  await screen.findByLabelText('Email')
+  await screen.findByLabelText('Username or email')
   expect(s.count('POST /auth/logout')).toBe(1)
 })
 

@@ -3,7 +3,12 @@ import type { Theme } from '../../lib/theme.ts'
 import { useMeOf, useSessionOf } from '../../lib/session.ts'
 
 export type Me = {
-  user: { id: string; name: string; email: string; admin: boolean }
+  user: { id: string; name: string; email: string; admin: boolean; mustChangePassword?: boolean; passwordExpired?: boolean }
+  /** Where the person has a role; the browser picks one and sends it with every call. */
+  branches?: Branch[]
+  branch?: string | null
+  /** What they may do at that branch. */
+  perms?: string[]
   /** The hospital's idle sign-out (Settings › Security). */
   idleMinutes?: number
   /** A module that is off isn't listed. */
@@ -18,6 +23,10 @@ export type Me = {
   /** Set: the HMS team is viewing as this user (persona access). */
   persona?: { by: string; write: boolean; ends: string } | null
 }
+
+export type Branch = { id: string; name: string; area: string; main: boolean; active: boolean }
+
+export const can = (me: Pick<Me, 'perms'>, perm: string) => (me.perms ?? []).includes(perm)
 
 export type Subscription = { status: 'trial' | 'active' | 'due' | 'grace' | 'expired' | 'archived'; renewsAt: string; graceEndsAt: string; daysLeft: number }
 export const hasEnded = (s: Subscription | null) => s?.status === 'expired' || s?.status === 'archived'

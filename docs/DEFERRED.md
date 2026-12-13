@@ -6,6 +6,10 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | Step | Decision | Why | Cost to change |
 |---|---|---|---|
 | 12b | Department form has no "Services offered" text: services are price-list rows with a department | Free text names had no price, and bills need one | Low |
+| 12c | KYC kinds: PAN, GST certificate (only with a GSTIN), registration certificate, cancelled cheque/bank letter; "sent" ticks the checklist, review blocks nothing | G30 | Low |
+| 12c | Bank change and KYC upload refused in a support session; bank change needs the password again (5 min) | Money destination | Low |
+| 12c | Console review uses new perm `kyc:verify` (Owner, Finance) and a "KYC & bank" tab (no demo screen; built from the kit) | Doc 08 has no row for it | Low |
+| 12c | Contact's state must match the GSTIN's state code; change GSTIN first | Platform invoices pick IGST vs CGST+SGST from it | Low |
 | 12b | A department belongs to one branch (as in step 03); a CSV department name in two branches is refused for that row | Keeps the existing table | Low |
 | 12a | Idle sign-out range 5–30 min, not 5–60 | Never longer than the platform's own 30 | Low |
 | 12a | Single active session shown as always on, not a switch | Sessions already end the old one (step 04a) | Low |
@@ -67,6 +71,21 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 07 | Marketing needs `Consent: true`; nobody has it until patients (13). Marketing can't share the OTP sender | Doc 07 §1, §6 | Low |
 | 04b | Moved here from 04a: staff, the permission tables, roles, branch switcher, staff password reset | 04a is the Tenant Admin only | Low |
 | 04b | Nobody can assign a role holding permissions they lack. So in practice only the Admin assigns most roles | Approved fix against self-promotion | Low |
+| 04b | The permission catalogue lives in code (`internal/rbac`), not in a `permissions` table; roles store permission keys. All planned modules' permissions are listed now, as the demo's picker shows them | One source; a key no route uses does nothing | Low |
+| 04b | Permissions are read from the database on every request (one query), no Redis cache | A role change takes effect at once; cache later if it shows up in timings | Low |
+| 04b | Login links go by email only; WhatsApp/SMS sending of login details waits for approved templates (07) | Demo shows all three | Low |
+| 04b | Mobile number required for every employee (demo); email optional | Demo; 04c sends reset OTPs there | Low |
+| 04b | Employee IDs `EMP-0001`, one series per hospital | Demo | Low |
+| 04b | Staff list and staff actions follow the current branch: a person with staff rights at Branch A sees and manages Branch A's staff only, unless they hold them at every branch | Doc 05 §3.3 | Low |
+| 04b | Terms acceptance stays for admins only | It is the hospital's contract with HMS | Low |
+| 04c | "Forgot password" asks Staff / Admin first. On each path the other kind, unknown names and people who can't reset look the same (a stand-in in Redis walks the staff steps); where the code went isn't shown on the staff path | Doc 09's no-account-discovery rule | Low |
+| 04c | Staff code: the hospital's OTP channel (template `password_reset`: {{name}}, {{code}}, {{hospital}}) to phone and email, else HMS's email, else nowhere (page looks the same; admin gives a slip) | Doc 07 BYO channels | Low |
+| 04c | Staff reset their own password by OTP (Doc 06 §2, G7), not admin-only as the demo's wizard says | User's choice, 2026-12-13 | Low |
+| 04b | Every employee is a `users` row; status `none` = no login. No separate `staff` table | One name/email/phone, no copies to keep in step | Medium |
+| 04b | No email is stored as `''` (unique only when set) | Keeps every older caller unchanged | Low |
+| 04b | A slip's first sign-in skips the second check; setting their own password then signs admins (and staff, if the hospital asks for the check) out, so the next sign-in passes it | They have no security question yet | Low |
+| 04b | Someone without an email can't get codes by email: the security question is their only second check | Nothing else to send to until SMS (07) | Low |
+| 04b | Only logins (invited or active) count towards the plan's user limit | Ward staff without login aren't users | Low |
 | 08a | Seller details (legal name, GSTIN, state, address, prefix) are entered in console Settings → Invoicing by an Owner, with password + code. No invoice is issued before | User's choice, 2026-12-12 | Low |
 | 08a | GST 18%: CGST + SGST 9% each when the hospital's state code equals the seller GSTIN's, else IGST. The hospital's GSTIN decides its state when it has one. Tax on the total, to the paisa; the total rounds to the rupee with a "Round off" line | G11 defaults; the accountant still checks (G35) | Low |
 | 08a | Invoice numbers `PREFIX/26-27/00042`, one series per prefix and financial year (April), no gaps | G11 proposal | Low |
@@ -140,6 +159,20 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Your manual tests, not done yet
 | Step | Test |
 |---|---|
+| 04c | 1. `make migrate-up`, restart the API. Sign-in page → Forgot password → Staff → a staff username with an email: the code arrives in Mailpit; set a new password and sign in |
+| 04c | 2. Same with a made-up username: the page looks the same, no mail, and every code is wrong |
+| 04c | 3. Settings › Security: Password expiry 30 → save. In the DB set a staff member's `password_changed_at` 40 days back: their next sign-in asks only for a new password |
+| 04c | 4. As an HR Manager, add someone with "Request a login from the admin": the admin gets an email; the row shows "Login requested" and "Role pending" |
+| 04c | 5. As admin, open a staff profile → HMS support access → Allow for 24 hours; the staff member's Support access page shows it on |
+| 04c | 6. Account Details: Owner & security shows your password age; Change asks your password, then a new one. Recent changes lists bank/contact saves |
+| 04b | 0. `make migrate-up`, restart the API (it seeds the system roles), sign in as Sun's admin at http://sun.localhost:5173 |
+| 04b | 1. Staff & Users → Add employee → Receptionist → name + mobile, no email → Role step shows Receptionist ticked → Login: username suggested, "Email a link" greyed → Create. The done screen shows the temporary password once; Print slip opens the slip |
+| 04b | 2. In a private window sign in with that username and password: only "Choose your own password" opens. Set one: the menu shows Dashboard only (Receptionist pages come with their modules). http://sun.localhost:5173/settings says No access |
+| 04b | 3. Add a nurse with an email and "Email a link": the mail is in Mailpit; set the password from it and sign in with the email |
+| 04b | 4. Roles & Permissions: clone Receptionist as "Reception Lead", tick Staff › View employees, save. Give Priya the role at Main (her profile → Role → Add → Save roles). Her next page load shows Staff & Users with Main's staff only |
+| 04b | 5. Add a second branch (Settings › Branches) and give someone a role there: the sidebar's hospital box becomes a branch switcher; switching changes what they see |
+| 04b | 6. Row menu → Disable login: their open window is signed out at once. Reset password: the old one stops working. Deactivate: the row greys, login disabled |
+| 04b | 7. Look: compare `make demo` → Staff & Users, Add employee, Roles & Permissions at 1440 and 390 px, light and dark |
 | 01 | `make local-up`, open http://localhost:5173 (all `ok`); edit a `.tsx` file and see it reload |
 | 12a | 1. Sign in as Sun's admin → http://sun.localhost:5173: "Set up Sun…" card shows Hospital profile, Tax & GST, Branches; click "Next up" |
 | 12a | 2. Settings → Hospital profile: fill and Save; the card ticks it. Compare `make demo` → http://localhost:8090 → Settings (1440/390 px, light/dark) |
@@ -154,6 +187,13 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 12b | 3. Export CSV, open in a spreadsheet, add a row and a "price: <second branch>" value, Import: toast says added/updated; pick that branch, its price shows |
 | 12b | 4. Import a CSV with a bad price and a repeated code: red box lists each row; nothing changed |
 | 12b | 5. Tax & billing: remove the tax type used by a price → refused "used by service prices" |
+| 12c | 1. http://sun.localhost:5173/account: compare with demo pages-admin `renderAccount` at 1440/390 px, light and dark (Owner & security, Recent changes cards are not built) |
+| 12c | 2. Organisation → Edit: PAN `aaacs1234f`, a GSTIN with another PAN → refused; a correct GSTIN of your state → saved, hero pill "GST registered" |
+| 12c | 3. Billing contact: pick another state than the GSTIN's → refused; correct → saved; console Tenant page shows the new city/state |
+| 12c | 4. Bank → Add: password asked; wrong password shows on the field; right → card shows •••• last 4, Pending; the admin's inbox (Mailpit) has "Bank account changed" |
+| 12c | 5. KYC: upload a PDF and a JPG; a .txt is refused; Open shows the file |
+| 12c | 6. Console (Owner or Finance) → Tenant → KYC & bank: Reject PAN with a reason → hospital page shows the reason, admin gets an email; Verify bank → hospital card says Verified. Sign in as Support: tab says No access |
+| 12c | 7. Settings → Security save asks for the password again |
 | 05 | 1. http://admin.localhost:5173/plans: three plans, module table below. Compare: `make demo` → http://localhost:8090/platform.html, Plans & Modules |
 | 05 | 2. Hospital Pro → Edit (new version) → change the price → Save draft → Publish v2. It asks for password + code; the card shows v2 |
 | 05 | 3. All Tenants → Sun's blocks icon → Choose plan → Hospital Standard. Radiology is off |
@@ -238,12 +278,18 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 09 | 7. The new tab: violet banner, countdown, read-only; saving anything says read-only. End session. The admin's Support access page lists the visit. Turn consent off during a session: it ends |
 | 09 | 8. Look: forgot pages, Access Requests, the persona dialog and banner at phone width and dark mode. Compare: `make demo` → platform.html Access Requests and a tenant → Start persona; dashboard.html with a persona started |
 
+Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now; after 23:00 IST that crossed into the next Indian day (101 days, not 100). It now uses noon IST on the target date. Same kind: `hospitalauth` TestResetBackoff crossed Indian midnight after 23:43 IST; its clock now starts at the next noon IST.
+
 ## Gaps to fix later
 | Found in | Gap | Proposed fix | Fix by |
 |---|---|---|---|
-| 12a | Password expiry (demo: 90 days) isn't built | Add `password_changed_at` and the setting with staff passwords | 04b |
+| 04c | Account "Owner & security" has no ownership transfer and no security PIN (demo shows both); no design for either | Decide with the user: transfer = OTP from both admins; PIN probably not needed (re-auth does that job) | ask |
+| 04c | A staff code by SMS/WhatsApp needs the hospital's `password_reset` template approved; without a channel and email, no code can arrive (the page can't say so) | HMS support adds the template when setting up channels; admins give a new slip | 07 setup |
+| 04b | The wizard has no doctor fields (specialty, registration no., fee) and no salary | Doctors (14) and payroll (22) add them to the employee record | 14, 22 |
+| 04b | Permission picker groups have no icons, and catalogue labels are English from the server | Map group icon names to Lucide icons; translate labels by key | 18 |
+| 04b | No "View as" explainer card on Staff (demo `explainerHTML`), no "Full profile" page | Demo-only teaching aids / later HR profile | 22 |
 | 12a | IP allow list for the hospital network | Needs the real client IP from Caddy | 18 |
-| 12a | Settings page has no logo upload (demo has one) | Logo is the platform theme (06); later let the admin upload it here through `tenant` | 12c |
+| 12a | Settings page has no logo upload (demo has one) | Logo is the platform theme (06); Account Details shows it but doesn't upload it either; add an upload through `tenant` | on request |
 | 02a | Behind a proxy everyone shares one IP address, so they share the limit of 10 sign-ins per 15 minutes | Read the real address from Caddy only | 18 |
 | 03 | Live, `hms_app` and `hms_admin` need secret passwords (locally: `tools/local-roles.sql`), and the migration needs a database superuser to create them | Set both in the deploy steps | 18 |
 | 03 | "Notify Tenant Admin" on switching a hospital off isn't built | Add the checkbox once admins and channels exist | 07 |
@@ -256,7 +302,7 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 07 | MSG91 and Meta are tested against fakes only | Send test with real accounts (manual test 6) | 18 |
 | 07 | Hospital codes and invites still go by the platform's email | Route them through the hospital's OTP channel once SMS is live, if wanted | 12 |
 | 04a | No module has a hospital page yet, so a menu entry disappearing is only proven by a test | Seen for real with the first module's page | 12 |
-| 08a | No staff accounts exist yet (04b), so the staff "contact your organisation" screen is proven by tests only | Seen for real once staff exist | 04b |
+| 08a | The staff "contact your organisation" screen is proven by tests only | Check it with a real staff login (04b manual test 7) | 04b |
 | 08a | Clock-driven changes (reminders, grace, expiry) can't be seen live without waiting days | Tests use a fake clock; locally, switch off/on in the console instead. Add a local-only "run the daily job now" command if wanted | 08b |
 | 08a | The hospital's sign-in page and the patient portal don't say the subscription has ended | Portal stays open by design (13/23); sign-in shows the ended screen after it | 23 |
 | 08b | A verified payment can't be reversed (bounced cheque, wrong match): GST credit notes need the accountant's rules (G35) | Credit notes `HMS/CN/26-27/0001` reversing the invoice's paid amount, with maker–checker | 17a (with G35) |
@@ -270,4 +316,3 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 09 | No hospital audit-log page yet: the hospital sees support sessions on Support access only | Audit page with settings | 12 |
 | 09 | Reset codes go by email only | WhatsApp/SMS through a platform channel | G8 / 18 |
 | 09 | The dashboard has no "pending resets" card | Dashboard card | 10 |
-| 09 | Staff self-service OTP reset and admin-granted consent for staff | Build with staff | 04b |

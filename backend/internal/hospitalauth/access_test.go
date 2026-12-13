@@ -22,7 +22,7 @@ const (
 func (w *world) request() *apitest.Browser {
 	w.t.Helper()
 	b := w.visit()
-	if r := b.Do("POST", app+"/auth/reset/request", body{"email": w.email}).Want(w.t, 200, ""); r.Body["state"] != "pending" {
+	if r := b.Do("POST", app+"/auth/reset/request", body{"login": w.email, "as": "admin"}).Want(w.t, 200, ""); r.Body["state"] != "pending" {
 		w.t.Fatal(r.Raw)
 	}
 	return b
@@ -176,24 +176,30 @@ func TestResetRejected(t *testing.T) {
 // The backoff counts the typed email, known or not, so its answers tell nothing.
 func TestResetBackoff(t *testing.T) {
 	w := ready(t)
+	// From the next noon IST: the count starts again each Indian day, and the steps below take 17 minutes.
+	ist := time.FixedZone("IST", 19800)
+	y, m, d := time.Now().In(ist).Date()
+	noon := time.Until(time.Date(y, m, d+1, 12, 0, 0, 0, ist))
 	for _, email := range []string{w.email, "nobody-" + w.slug + "@sun.com"} {
-		ask := func() apitest.Reply { return w.visit().Do("POST", app+"/auth/reset/request", body{"email": email}) }
-		w.Ahead = 0
+		ask := func() apitest.Reply {
+			return w.visit().Do("POST", app+"/auth/reset/request", body{"login": email, "as": "admin"})
+		}
+		w.Ahead = noon
 		ask().Want(t, 200, "")
 		if r := ask().Want(t, 429, "try_later"); !strings.Contains(r.Raw, "5 min") {
 			t.Fatal(r.Raw)
 		}
-		w.Ahead = 6 * time.Minute
+		w.Ahead = noon + 6*time.Minute
 		ask().Want(t, 200, "")
 		if r := ask().Want(t, 429, "try_later"); !strings.Contains(r.Raw, "10 min") {
 			t.Fatal(r.Raw)
 		}
-		w.Ahead = 17 * time.Minute
+		w.Ahead = noon + 17*time.Minute
 		ask().Want(t, 200, "")
 		if r := ask().Want(t, 429, "try_later"); !strings.Contains(r.Raw, "20 min") {
 			t.Fatal(r.Raw)
 		}
-		w.Ahead = 25 * time.Hour // a new day starts again at 5 minutes
+		w.Ahead = noon + 25*time.Hour // a new day starts again at 5 minutes
 		ask().Want(t, 200, "")
 		if r := ask().Want(t, 429, "try_later"); !strings.Contains(r.Raw, "5 min") {
 			t.Fatal(r.Raw)
@@ -204,7 +210,7 @@ func TestResetBackoff(t *testing.T) {
 	}
 	// An unknown email waits like a real one.
 	b := w.visit()
-	b.Do("POST", app+"/auth/reset/request", body{"email": "x-" + w.slug + "@sun.com"}).Want(t, 200, "")
+	b.Do("POST", app+"/auth/reset/request", body{"login": "x-" + w.slug + "@sun.com", "as": "admin"}).Want(t, 200, "")
 	if s := status(t, b); s["state"] != "pending" {
 		t.Fatal(s)
 	}
@@ -299,14 +305,14 @@ func TestResetReplaced(t *testing.T) {
 func TestResetOnlyForActiveAdmins(t *testing.T) {
 	w := newHospital(t)
 	w.invite()
-	w.visit().Do("POST", app+"/auth/reset/request", body{"email": w.email}).Want(t, 200, "")
+	w.visit().Do("POST", app+"/auth/reset/request", body{"login": w.email, "as": "admin"}).Want(t, 200, "")
 	staff := w.Staff(w.slug)
 	var email string
 	if err := w.Deps.DB.QueryRow(ctx, "SELECT email FROM users WHERE id = $1", staff.UserID).Scan(&email); err != nil {
 		t.Fatal(err)
 	}
-	w.visit().Do("POST", app+"/auth/reset/request", body{"email": email}).Want(t, 200, "")
-	w.visit().Do("POST", app+"/auth/reset/request", body{"email": "not an email"}).Want(t, 422, "invalid_input")
+	w.visit().Do("POST", app+"/auth/reset/request", body{"login": email, "as": "admin"}).Want(t, 200, "")
+	w.visit().Do("POST", app+"/auth/reset/request", body{"login": "not an email", "as": "admin"}).Want(t, 422, "invalid_input")
 	var n int
 	if err := w.Deps.DB.QueryRow(ctx, "SELECT count(*) FROM access_requests WHERE tenant_id = $1", w.id).Scan(&n); err != nil || n != 0 {
 		t.Fatal(n, err)
@@ -537,7 +543,7 @@ func TestDoubleSubmits(t *testing.T) {
 	codes := make([]int, 4)
 	for i := range codes {
 		wg.Go(func() {
-			codes[i] = w.visit().Do("POST", app+"/auth/reset/request", body{"email": w.email}).Code
+			codes[i] = w.visit().Do("POST", app+"/auth/reset/request", body{"login": w.email, "as": "admin"}).Code
 		})
 	}
 	wg.Wait()

@@ -1,7 +1,11 @@
 -- The console also runs some of these with every hospital in sight: each one names its hospital.
 
 -- name: UserByEmail :one
-SELECT * FROM users WHERE tenant_id = $1 AND email = sqlc.arg(email)::text::citext;
+SELECT * FROM users WHERE tenant_id = $1 AND email <> '' AND email = sqlc.arg(email)::text::citext;
+
+-- A username never holds an @, so at most one row matches.
+-- name: UserByLogin :one
+SELECT * FROM users WHERE tenant_id = $1 AND ((email <> '' AND email = sqlc.arg(login)::text::citext) OR username = sqlc.arg(login)::text::citext);
 
 -- name: Person :one
 SELECT sqlc.embed(u),
@@ -21,11 +25,11 @@ WHERE u.tenant_id = $1 AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r
 ORDER BY u.created_at, u.id;
 
 -- name: CountUsers :one
-SELECT count(*) FROM users WHERE tenant_id = $1 AND status <> 'disabled';
+SELECT count(*) FROM users WHERE tenant_id = $1 AND status IN ('invited', 'active');
 
 -- name: CreateUser :one
 INSERT INTO users (tenant_id, name, email) VALUES ($1, $2, $3)
-ON CONFLICT (tenant_id, email) DO NOTHING RETURNING *;
+ON CONFLICT (tenant_id, email) WHERE email <> '' DO NOTHING RETURNING *;
 
 -- name: UpdateInvited :one
 UPDATE users SET name = $3, email = $4 WHERE tenant_id = $1 AND id = $2 AND status = 'invited' RETURNING *;
@@ -40,7 +44,8 @@ SELECT r.tenant_id, sqlc.arg(user_id)::uuid, r.id FROM roles r WHERE r.tenant_id
 
 -- name: Activate :execrows
 UPDATE users SET status = 'active', password_hash = $3, question = $4, answer_hash = $5,
-    failed_count = 0, lock_count = 0, locked_until = NULL
+    failed_count = 0, lock_count = 0, locked_until = NULL, must_change_password = false,
+    password_changed_at = sqlc.arg(at)::timestamptz, updated_at = sqlc.arg(at)::timestamptz
 WHERE tenant_id = $1 AND id = $2 AND status = 'invited';
 
 -- name: RecordFailure :one
@@ -158,7 +163,7 @@ UPDATE access_requests SET status = 'done', finished_at = sqlc.arg(at)::timestam
 WHERE tenant_id = $1 AND id = $2 AND status = 'otp_ok';
 
 -- name: SetPassword :execrows
-UPDATE users SET password_hash = $3, failed_count = 0, lock_count = 0, locked_until = NULL
+UPDATE users SET password_hash = $3, password_changed_at = now(), must_change_password = false, failed_count = 0, lock_count = 0, locked_until = NULL
 WHERE tenant_id = $1 AND id = $2 AND status = 'active';
 
 -- name: ForgetAllDevices :exec
@@ -247,3 +252,151 @@ GROUP BY u.tenant_id;
 
 -- name: ActivePeople :many
 SELECT id, name FROM users WHERE tenant_id = current_tenant_id() AND status = 'active' ORDER BY name, id;
+
+-- name: Grants :many
+SELECT ur.branch_id, r.system_key, rp.perm FROM user_roles ur
+JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
+LEFT JOIN role_permissions rp ON rp.tenant_id = r.tenant_id AND rp.role_id = r.id
+WHERE ur.tenant_id = $1 AND ur.user_id = $2;
+
+-- name: SeedRole :one
+INSERT INTO roles (tenant_id, name, system_key, description) VALUES ($1, $2, $3, $4)
+ON CONFLICT DO NOTHING RETURNING id;
+
+-- name: AddRolePerms :exec
+INSERT INTO role_permissions (tenant_id, role_id, perm) SELECT $1, $2, unnest(sqlc.arg(perms)::text[]) ON CONFLICT DO NOTHING;
+
+-- name: DropRolePerms :exec
+DELETE FROM role_permissions WHERE tenant_id = $1 AND role_id = $2 AND perm = ANY(sqlc.arg(perms)::text[]);
+
+-- name: Roles :many
+SELECT r.id, r.name, r.system_key, r.description,
+    coalesce((SELECT array_agg(rp.perm ORDER BY rp.perm) FROM role_permissions rp WHERE rp.tenant_id = r.tenant_id AND rp.role_id = r.id), '{}')::text[] AS perms,
+    (SELECT count(DISTINCT ur.user_id) FROM user_roles ur JOIN users u ON u.tenant_id = ur.tenant_id AND u.id = ur.user_id AND u.employed
+        WHERE ur.tenant_id = r.tenant_id AND ur.role_id = r.id)::integer AS people
+FROM roles r WHERE r.tenant_id = $1
+ORDER BY r.system_key = 'admin' DESC, r.system_key IS NULL, r.created_at, r.name;
+
+-- name: LockRole :one
+SELECT * FROM roles WHERE tenant_id = $1 AND id = $2 FOR UPDATE;
+
+-- name: RolePerms :many
+SELECT perm FROM role_permissions WHERE tenant_id = $1 AND role_id = $2 ORDER BY perm;
+
+-- name: NewRole :one
+INSERT INTO roles (tenant_id, name, description) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING id;
+
+-- name: RoleNameTaken :one
+SELECT EXISTS (SELECT 1 FROM roles WHERE tenant_id = $1 AND lower(name) = lower(sqlc.arg(name)) AND id <> $2);
+
+-- name: EditRole :exec
+UPDATE roles SET name = $3, description = $4, updated_at = sqlc.arg(at)::timestamptz WHERE tenant_id = $1 AND id = $2;
+
+-- name: RoleHolders :one
+SELECT count(*) FROM user_roles WHERE tenant_id = $1 AND role_id = $2;
+
+-- name: DropRole :execrows
+DELETE FROM roles r WHERE r.tenant_id = $1 AND r.id = $2 AND r.system_key IS NULL
+    AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.tenant_id = r.tenant_id AND ur.role_id = r.id);
+
+-- name: StaffList :many
+SELECT u.id, u.code, u.name, u.email, u.phone, u.username, u.job_type, u.department_id, u.branch_id, u.status,
+    u.employed, u.last_login_at, u.must_change_password, u.login_requested_at, u.role_pending,
+    EXISTS (SELECT 1 FROM user_invites i WHERE i.tenant_id = u.tenant_id AND i.user_id = u.id AND i.accepted_at IS NULL
+        AND i.revoked_at IS NULL AND i.expires_at > sqlc.arg(at)::timestamptz)::boolean AS link_open
+FROM users u
+WHERE u.tenant_id = $1 AND (sqlc.narg(branch)::uuid IS NULL OR u.branch_id = sqlc.narg(branch))
+ORDER BY u.employed DESC, u.seq;
+
+-- name: StaffRoles :many
+SELECT ur.user_id, ur.role_id, ur.branch_id, r.name, r.system_key FROM user_roles ur
+JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
+JOIN users u ON u.tenant_id = ur.tenant_id AND u.id = ur.user_id
+WHERE ur.tenant_id = $1 AND (sqlc.narg(user_id)::uuid IS NULL OR ur.user_id = sqlc.narg(user_id))
+    AND (sqlc.narg(branch)::uuid IS NULL OR u.branch_id = sqlc.narg(branch))
+ORDER BY r.name, ur.branch_id NULLS FIRST;
+
+-- name: AddStaff :one
+INSERT INTO users (tenant_id, name, email, phone, job_type, department_id, branch_id, gender, joined_on, status)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'none') RETURNING *;
+
+-- name: EditStaff :one
+UPDATE users SET name = $3, email = $4, phone = $5, job_type = $6, department_id = $7, branch_id = $8,
+    gender = $9, joined_on = $10, updated_at = sqlc.arg(at)::timestamptz
+WHERE tenant_id = $1 AND id = $2 RETURNING *;
+
+-- name: EmailTaken :one
+SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND email <> '' AND email = sqlc.arg(email)::text::citext AND id <> $2);
+
+-- name: UsernameTaken :one
+SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND username = sqlc.arg(username)::text::citext AND id <> $2);
+
+-- name: Usernames :many
+SELECT username::text FROM users WHERE tenant_id = $1 AND username LIKE sqlc.arg(prefix)::text || '%';
+
+-- name: SetEmployed :exec
+UPDATE users SET employed = $3, updated_at = sqlc.arg(at)::timestamptz WHERE tenant_id = $1 AND id = $2;
+
+-- name: SetLoginStatus :exec
+UPDATE users SET status = $3, updated_at = sqlc.arg(at)::timestamptz WHERE tenant_id = $1 AND id = $2;
+
+-- A new link: the old password stops working until the person sets one.
+-- name: LoginByLink :exec
+UPDATE users SET status = 'invited', username = sqlc.narg(username), password_hash = NULL, question = NULL, answer_hash = NULL,
+    must_change_password = false, failed_count = 0, lock_count = 0, locked_until = NULL, updated_at = sqlc.arg(at)::timestamptz
+WHERE tenant_id = $1 AND id = $2;
+
+-- name: LoginBySlip :exec
+UPDATE users SET status = 'active', username = $3, password_hash = $4, question = NULL, answer_hash = NULL,
+    must_change_password = true, failed_count = 0, lock_count = 0, locked_until = NULL, updated_at = sqlc.arg(at)::timestamptz
+WHERE tenant_id = $1 AND id = $2;
+
+-- name: SetOwnPassword :execrows
+UPDATE users SET password_hash = $3, question = coalesce(sqlc.narg(question), question), answer_hash = coalesce(sqlc.narg(answer_hash), answer_hash),
+    must_change_password = false, password_changed_at = sqlc.arg(at)::timestamptz, updated_at = sqlc.arg(at)::timestamptz
+WHERE tenant_id = $1 AND id = $2 AND status = 'active' AND must_change_password;
+
+-- name: AddUserRole :exec
+INSERT INTO user_roles (tenant_id, user_id, role_id, branch_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING;
+
+-- name: DropUserRole :exec
+DELETE FROM user_roles WHERE tenant_id = $1 AND user_id = $2 AND role_id = $3 AND branch_id IS NOT DISTINCT FROM sqlc.narg(branch_id)::uuid;
+
+-- name: ActiveAdmins :one
+SELECT count(DISTINCT u.id) FROM users u
+JOIN user_roles ur ON ur.tenant_id = u.tenant_id AND ur.user_id = u.id
+JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id AND r.system_key = 'admin'
+WHERE u.tenant_id = $1 AND u.status = 'active' AND u.employed AND u.id <> sqlc.arg(other_than)::uuid;
+
+-- name: LockAdmins :exec
+SELECT pg_advisory_xact_lock(hashtext('admins:' || sqlc.arg(tenant_id)::uuid::text));
+
+-- name: UserByID :one
+SELECT * FROM users WHERE tenant_id = $1 AND id = $2;
+
+-- The same lock the numbering trigger takes: two adds at once see each other.
+-- name: LockStaff :exec
+SELECT pg_advisory_xact_lock(hashtext('users_seq:' || sqlc.arg(tenant_id)::uuid::text));
+
+-- name: StaffTwin :one
+SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND lower(name) = lower(sqlc.arg(name)) AND phone = sqlc.arg(phone) AND employed);
+
+-- A staff member's own reset: no one has to approve it, so its window opens at once.
+-- name: CreateSelfRequest :one
+INSERT INTO access_requests (tenant_id, user_id, browser_hash, attempt, ip, user_agent, requested_at, pending_until, status,
+    decided_at, decided_by_name, window_expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, sqlc.arg(at)::timestamptz, sqlc.arg(at)::timestamptz, 'approved', sqlc.arg(at)::timestamptz, 'self (OTP)', sqlc.arg(window_until)::timestamptz)
+RETURNING *;
+
+-- name: ExpirePassword :exec
+UPDATE users SET must_change_password = true WHERE tenant_id = $1 AND id = $2 AND status = 'active';
+
+-- name: RequestLogin :execrows
+UPDATE users SET login_requested_at = sqlc.arg(at)::timestamptz, login_requested_by = sqlc.arg(by)::uuid
+WHERE tenant_id = $1 AND id = $2 AND status = 'none' AND employed AND login_requested_at IS NULL;
+
+-- name: ClearLoginRequest :exec
+UPDATE users SET login_requested_at = NULL, login_requested_by = NULL WHERE tenant_id = $1 AND id = $2;
+
+-- name: SetRolePending :exec
+UPDATE users SET role_pending = $3 WHERE tenant_id = $1 AND id = $2;

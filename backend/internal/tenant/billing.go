@@ -40,11 +40,14 @@ func (s *Service) BuyerOf(ctx context.Context, id uuid.UUID) (b Buyer, err error
 // SetBuyer changes the GSTIN and billing address the platform invoices to (Account Details, step 12c).
 // tx is the hospital's own db.InTenant transaction. An empty GSTIN: not registered.
 func SetBuyer(ctx context.Context, tx pgx.Tx, t Tenant, b Buyer) error {
-	var gst *string
-	if b.GSTIN != "" {
-		gst = &b.GSTIN
+	// Empty is "not given": NULL, as a hospital made before the wizard asked for it.
+	orNil := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
 	}
-	n, err := tenantdb.New(tx).SetBuyer(ctx, tenantdb.SetBuyerParams{ID: t.ID, Gstin: gst, State: &b.State, City: &b.City, Address: &b.Address})
+	n, err := tenantdb.New(tx).SetBuyer(ctx, tenantdb.SetBuyerParams{ID: t.ID, Gstin: orNil(b.GSTIN), State: orNil(b.State), City: orNil(b.City), Address: orNil(b.Address)})
 	if err != nil {
 		return fmt.Errorf("set buyer: %w", err)
 	}

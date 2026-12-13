@@ -4,8 +4,9 @@ import { fail, server } from '../../../test/server.ts'
 import HospitalApp from '../HospitalApp.tsx'
 import type { Me } from '../session.ts'
 import { importProblems } from './settings.ts'
+import { ADMIN_PERMS } from '../../../test/fixtures.ts'
 
-const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, modules: {}, terms: '', trustedUntil: null, subscription: null, contact: null, ...over })
+const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, perms: ADMIN_PERMS, modules: {}, terms: '', trustedUntil: null, subscription: null, contact: null, ...over })
 const branches = { branches: [{ id: 'b1', name: 'Main', area: 'Park Street', main: true, active: true }, { id: 'b2', name: 'Salt Lake', area: 'Sector V', main: false, active: true }], limit: 2 }
 const cardio = { id: 'd1', branchId: 'b1', name: 'Cardiology', location: 'OPD 2', clinical: true, headId: 'u1', active: true, services: ['ECG', 'Echo'] }
 const stores = { id: 'd2', branchId: 'b1', name: 'Stores', location: '', clinical: false, headId: null, active: false, services: [] }
@@ -69,7 +70,7 @@ test('the active switch keeps the rest of the department as it was', async () =>
 })
 
 test('staff have no departments page', async () => {
-  open('/departments', {}, me({ user: { id: 'u2', name: 'Ravi', email: 'r@sun.example', admin: false } }))
+  open('/departments', {}, me({ user: { id: 'u2', name: 'Ravi', email: 'r@sun.example', admin: false }, perms: [] }))
   await screen.findByText('No access')
   expect(screen.queryByRole('link', { name: 'Departments' })).toBeNull()
 })

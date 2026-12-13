@@ -4,15 +4,16 @@ import { Card } from '../../ui/display.tsx'
 import { Page } from '../../ui/Page.tsx'
 import { Empty } from '../../ui/states.tsx'
 import { SetupCard } from './settings/SetupCard.tsx'
-import { useHospital, useMe } from './session.ts'
+import { can, useHospital, useMe } from './session.ts'
 
 export default function HomePage() {
   const { t } = useTranslation()
-  const { user } = useMe()
+  const me = useMe()
+  const { user } = me
   const { name } = useHospital()
   return (
     <Page title={t('hshell.dashboard')} sub={t('hshell.sub', { name: user.name })} crumbs={[[name, '/'], [t('hshell.dashboard')]]}>
-      {user.admin && <SetupCard />}
+      {can(me, 'settings:manage') && <SetupCard />}
       <Card><Empty icon={LayoutDashboard} tone="teal" title={t('hshell.emptyTitle')} text={t('hshell.empty')} /></Card>
     </Page>
   )

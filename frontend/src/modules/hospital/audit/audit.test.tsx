@@ -3,8 +3,9 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { server } from '../../../test/server.ts'
 import HospitalApp from '../HospitalApp.tsx'
 import type { Me } from '../session.ts'
+import { ADMIN_PERMS } from '../../../test/fixtures.ts'
 
-const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, modules: {}, terms: '', trustedUntil: null, subscription: null, contact: null, ...over })
+const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, perms: ADMIN_PERMS, modules: {}, terms: '', trustedUntil: null, subscription: null, contact: null, ...over })
 const visit = { seq: 7, at: '2026-12-12T09:00:00Z', userId: 'u1', by: 'Asha Rao', action: 'support_session.started', targetType: 'user', targetId: 'u1', ip: '10.0.0.1', details: { by: 'Riya', reason: 'Ticket 42' } }
 
 function open(who: Me) {
@@ -24,7 +25,7 @@ test('the admin sees support visits in the log, and can export it', async () => 
 })
 
 test('staff have no audit log', async () => {
-  open(me({ user: { id: 'u2', name: 'Ravi', email: 'r@sun.example', admin: false } }))
+  open(me({ user: { id: 'u2', name: 'Ravi', email: 'r@sun.example', admin: false }, perms: [] }))
   await screen.findByText('No access')
   expect(screen.queryByRole('link', { name: 'Audit Log' })).toBeNull()
 })

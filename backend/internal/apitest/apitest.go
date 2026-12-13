@@ -116,7 +116,7 @@ func New(t *testing.T) *Server {
 	s.Set = settings.Open(deps.Data, deps.Redis, mods, tenants)
 	s.Set.Now = s.People.Now
 	s.Set.Files, s.Set.Box, s.Set.Mail, s.Set.Admins, s.Set.Team, s.Set.Room = store, auth.Box, s.Mail, s.People, auth, s.Use.Room
-	s.People.Policies = s.Set
+	s.People.Policies, s.People.Messages = s.Set, s.Notify
 	if err := s.Sys.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -128,6 +128,9 @@ func New(t *testing.T) *Server {
 func (s *Server) AddHospital(slug, name string) (id string) {
 	s.T.Helper()
 	if err := s.Deps.DB.QueryRow(context.Background(), "INSERT INTO tenants (slug, name) VALUES ($1, $2) RETURNING id::text", slug, name).Scan(&id); err != nil {
+		s.T.Fatal(err)
+	}
+	if err := s.People.SeedAllRoles(context.Background()); err != nil {
 		s.T.Fatal(err)
 	}
 	return id
@@ -184,6 +187,7 @@ type Browser struct {
 	Cookie *http.Cookie
 	Jar    map[string]*http.Cookie
 	UserID uuid.UUID
+	Branch string // sent as X-Branch-Id
 }
 
 func (s *Server) From(origin string) *Browser {
@@ -307,6 +311,9 @@ func (b *Browser) Do(method, path string, body any) Reply {
 	}
 	if b.Agent != "" {
 		r.Header.Set("User-Agent", b.Agent)
+	}
+	if b.Branch != "" {
+		r.Header.Set("X-Branch-Id", b.Branch)
 	}
 	w := httptest.NewRecorder()
 	b.s.mux.ServeHTTP(w, r)

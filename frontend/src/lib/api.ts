@@ -28,17 +28,21 @@ export function createApi(prefix: string) {
     onCall: () => {},
     /** Hospital pages: the subscription has ended since the page last asked. */
     onEnded: (() => {}) as (e: ApiError) => void,
+    /** Sent with every call (the hospital app's branch). */
+    headers: (): Record<string, string> => ({}),
+    /** The branch sent is no longer the person's: true when it was forgotten and the call may go again. */
+    onBranchGone: () => false,
   }
   let asking: Promise<boolean> | null = null
 
-  async function send<T>(method: Method, path: string, body?: unknown, blob = false): Promise<T> {
+  async function send<T>(method: Method, path: string, body?: unknown, blob = false, retried = false): Promise<T> {
     let res: Response
     const file = body instanceof Blob ? body : null
     try {
       res = await fetch(host + prefix + path, {
         method,
         credentials: 'include',
-        headers: body === undefined ? undefined : { 'Content-Type': file ? file.type : 'application/json' },
+        headers: { ...hooks.headers(), ...(body === undefined ? {} : { 'Content-Type': file ? file.type : 'application/json' }) },
         body: file ?? (body === undefined ? undefined : JSON.stringify(body)),
         signal: AbortSignal.timeout(30_000),
       })
@@ -51,6 +55,7 @@ export function createApi(prefix: string) {
     }
     const e = await res.json().then((b) => b?.error, () => null)
     const err = new ApiError(res.status, e?.code ?? 'server_error', e?.message ?? i18n.t('common.serverError'), e?.fields)
+    if (err.code === 'branch_forbidden' && !retried && hooks.onBranchGone()) return send<T>(method, path, body, blob, true)
     if (isSessionOver(err)) hooks.onSessionOver(err)
     if (res.status === 402 && (err.code === 'renew_only' || err.code === 'subscription_ended')) hooks.onEnded(err)
     throw err

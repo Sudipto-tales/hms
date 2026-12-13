@@ -59,6 +59,9 @@ type check struct {
 }
 
 func maskEmail(email string) string {
+	if email == "" {
+		return ""
+	}
 	name, domain, _ := strings.Cut(email, "@")
 	r := []rune(name)
 	return string(r[:1]) + "•••" + string(r[len(r)-1:]) + "@" + domain
@@ -194,6 +197,8 @@ func (s *Service) pass(ctx context.Context, t tenant.Tenant, p pending, how, dev
 
 // Codes by email, for the computer ("desk") and for the phone.
 
+var errNoEmail = &httpx.Error{Status: http.StatusConflict, Code: "no_email", Message: "You have no email address here, so no code can be sent. Use your security question."}
+
 func sealCode(p pending, code string) string {
 	sum := sha256.Sum256([]byte(p.key + code))
 	return hex.EncodeToString(sum[:])
@@ -201,6 +206,9 @@ func sealCode(p pending, code string) string {
 
 // sendCode returns how many seconds until another may be sent. Asking sooner sends nothing.
 func (s *Service) sendCode(ctx context.Context, t tenant.Tenant, p pending, place string) (wait int, err error) {
+	if p.user.Email == "" {
+		return 0, errNoEmail
+	}
 	if left := p.until(place + "_sent").Add(resendWait).Sub(s.Now()); left > 0 {
 		return int(left.Seconds()) + 1, nil
 	}

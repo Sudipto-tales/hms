@@ -39,7 +39,10 @@ func (w *payWorld) onPlan(t *testing.T) string {
 // paid makes the hospital active with a paid period ending in `left` days.
 func (w *payWorld) paid(t *testing.T, left int) time.Time {
 	t.Helper()
-	renews := time.Now().Truncate(time.Second).Add(time.Duration(left)*day + time.Hour)
+	// Noon IST, left calendar days ahead: days are counted by Indian date, so near midnight "+N days" could land a day later.
+	ist := time.FixedZone("IST", 19800)
+	y, m, d := time.Now().In(ist).Date()
+	renews := time.Date(y, m, d+left, 12, 0, 0, 0, ist)
 	w.sql(t, "UPDATE subscriptions SET status = 'active', renews_at = $2::timestamptz, started_at = $2::timestamptz - interval '1 year' WHERE tenant_id = $1", w.id, renews)
 	w.s.Deps.Redis.Del(ctx, "subscription:"+w.id)
 	return renews

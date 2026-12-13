@@ -1,6 +1,6 @@
 # Status
 
-**Current step:** 06–11 and 26a built, not user-tested: **Phase A (platform) is complete** pending the user's tests. 12a and 12b built, not user-tested; 12c Account details next (user said keep going, 2026-12-12; G30 decided). **Mode:** building. **Auto mode:** ON since 2026-12-11.
+**Current step:** 06–11 and 26a built, not user-tested: **Phase A (platform) is complete** pending the user's tests. 12a, 12b and 12c built, not user-tested. **04b and 04c built, not user-tested.** Next: 14 Doctors. Open question: ownership transfer / security PIN (DEFERRED gaps). G30 decided: manual KYC. **Mode:** building. **Auto mode:** ON since 2026-12-11.
 **Before anything:** read [DEFERRED](./DEFERRED.md). Frontend notes: end of i02.
 **Demo copied from:** commit `08b07fc`. If the demo changes, say which screens to update.
 
@@ -30,7 +30,8 @@ Start with what is listed; `CLAUDE.md` says when to read more. **Docs:** `i02` i
 | 26a | Deployments page | 14 §4 (A13) | platform: `deploys` | Live version shown |
 | **B. Records** | | | | |
 | 12 | Settings, departments | i12 | pages-ops: `renderSettings`; pages-care: `renderDepartments`; pages-admin: `renderAccount` | Department added |
-| 04b | Staff, roles | i04 | admin: `renderEmployees`, `wizBody`, `renderRoles`, `renderRoleEditor` | Role limits what staff can do |
+| 04b | Staff, roles, branch-scoped permissions, staff sign-in (username or email), first password (link or slip) | i04 ("04b scope") | admin: `renderEmployees`, `wizBody`, `renderRoles`, `renderRoleEditor`; app: `renderBranchMenu` | Role limits what staff can do |
+| 04c | Staff OTP self-reset, password expiry, staff support consent, login requests, Account "Owner & security" | i04 ("04c scope") · i09 end | admin: `doAction` (`request-login`); pages-admin: `renderAccount` | Staff resets own password by OTP |
 | 14 | Doctors | i14 | app: `renderDoctors`; pages-care: `renderSchedules` | Leave removes slots |
 | 21a | Wards and beds | i21 | pages-ops: `renderBeds` | Bed added, blocked |
 | 13 | Patients | i13 | pages-care: `renderPatients`, `renderRegister`, `openPatient` | Register and find |
@@ -46,6 +47,9 @@ Start with what is listed; `CLAUDE.md` says when to read more. **Docs:** `i02` i
 ## Done
 | Step | Date | Auto checks | User tested | Notes |
 |---|---|---|---|---|
+| 04c | 2026-12-13 | 8 of 8 (282 frontend tests) | not yet | Staff OTP reset: Staff/Admin paths, stand-in in Redis (`staffreset.go`). Hospital template `password_reset` for SMS/WhatsApp |
+| 04b | 2026-12-13 | 8 of 8 (277 frontend tests) | not yet | Read "As built (04b)" in i04 before any hospital route, page or branch-owned table |
+| 12c | 2026-12-13 | 8 of 8 (266 frontend tests) | not yet | Hospital re-auth: `.Again()` on hospital routes works now (ReauthDialog). Console perm `kyc:verify`. Bank number only through `crypto.Box` owner `bank:<tenant>` |
 | 12b | 2026-12-12 | 8 of 8 (258 frontend tests) | not yet | Prices: `settings_tariffs`; bills (17) copy price and tax per line |
 | 12a | 2026-12-12 | 8 of 8 (248 frontend tests) | not yet | Read "As built (12a)" in i12 before 12b/12c; checklist steps via `settings.Register` |
 | 26a | 2026-12-12 | 8 of 8 (242 frontend tests) | not yet | Deploy script must set `APP_VERSION`, `APP_COMMIT`, `DEPLOYED_BY` (step 18) |

@@ -25,6 +25,9 @@ const SupportAccessPage = lazy(() => import('./account/SupportAccessPage.tsx'))
 const AuditPage = lazy(() => import('./audit/AuditPage.tsx'))
 const SettingsPage = lazy(() => import('./settings/SettingsPage.tsx'))
 const DepartmentsPage = lazy(() => import('./settings/DepartmentsPage.tsx'))
+const AccountPage = lazy(() => import('./settings/AccountPage.tsx'))
+const StaffPage = lazy(() => import('./staff/StaffPage.tsx'))
+const RolesPage = lazy(() => import('./staff/RolesPage.tsx'))
 
 export default function HospitalApp() {
   const [queries] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
@@ -49,6 +52,9 @@ export default function HospitalApp() {
                   <Route path="/audit" element={<AuditPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="/departments" element={<DepartmentsPage />} />
+                  <Route path="/account" element={<AccountPage />} />
+                  <Route path="/staff" element={<StaffPage />} />
+                  <Route path="/roles" element={<RolesPage />} />
                   <Route path="*" element={<NotFound />} />
                 </Route>
               </Routes>

@@ -741,9 +741,9 @@ func (q *Queries) SaveProfile(ctx context.Context, arg SaveProfileParams) error 
 }
 
 const saveSecurity = `-- name: SaveSecurity :exec
-INSERT INTO settings_security (tenant_id, idle_minutes, staff_second_check, support_access, updated_at) VALUES ($1, $2, $3, $4, now())
+INSERT INTO settings_security (tenant_id, idle_minutes, staff_second_check, support_access, password_days, updated_at) VALUES ($1, $2, $3, $4, $5, now())
 ON CONFLICT (tenant_id) DO UPDATE SET idle_minutes = excluded.idle_minutes, staff_second_check = excluded.staff_second_check,
-    support_access = excluded.support_access, updated_at = now()
+    support_access = excluded.support_access, password_days = excluded.password_days, updated_at = now()
 `
 
 type SaveSecurityParams struct {
@@ -751,6 +751,7 @@ type SaveSecurityParams struct {
 	IdleMinutes      int16
 	StaffSecondCheck bool
 	SupportAccess    string
+	PasswordDays     int16
 }
 
 func (q *Queries) SaveSecurity(ctx context.Context, arg SaveSecurityParams) error {
@@ -759,24 +760,31 @@ func (q *Queries) SaveSecurity(ctx context.Context, arg SaveSecurityParams) erro
 		arg.IdleMinutes,
 		arg.StaffSecondCheck,
 		arg.SupportAccess,
+		arg.PasswordDays,
 	)
 	return err
 }
 
 const security = `-- name: Security :one
-SELECT idle_minutes, staff_second_check, support_access FROM settings_security WHERE tenant_id = $1
+SELECT idle_minutes, staff_second_check, support_access, password_days FROM settings_security WHERE tenant_id = $1
 `
 
 type SecurityRow struct {
 	IdleMinutes      int16
 	StaffSecondCheck bool
 	SupportAccess    string
+	PasswordDays     int16
 }
 
 func (q *Queries) Security(ctx context.Context, tenantID uuid.UUID) (SecurityRow, error) {
 	row := q.db.QueryRow(ctx, security, tenantID)
 	var i SecurityRow
-	err := row.Scan(&i.IdleMinutes, &i.StaffSecondCheck, &i.SupportAccess)
+	err := row.Scan(
+		&i.IdleMinutes,
+		&i.StaffSecondCheck,
+		&i.SupportAccess,
+		&i.PasswordDays,
+	)
 	return i, err
 }
 

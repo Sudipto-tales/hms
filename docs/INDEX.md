@@ -21,7 +21,7 @@ Print a section: `tools/map sec <id> "<heading>"`. Number = KB.
 - **i01** 01 — Repository layout, local stack, one-command start (5.9): 1. Repository layout 1.3 · 2. Local services and ports 1.3 · 3. Make commands 0.9 · 4. Health check 0.2 · Test setup 0.4 · Done when 0.6 · Notes / decisions 0.8
 - **i02** 02 — Platform login, team accounts, platform audit (module F1) (6.1): Purpose 0.5 · What we build 1.9 · How (in order) 1.3 · Client demo 0.4 · Done when 0.4 · Notes / decisions 1.6
 - **i03** 03 — Hospitals, branches, subdomains and data isolation (module F2) (5.5): Purpose 0.5 · What we build 2.0 · How (in order) 0.8 · Client demo 0.4 · Done when 0.3 · Notes / decisions 1.3
-- **i04** 04 — Hospital login, staff accounts, roles and permissions (module F3) (6.8): Purpose 0.6 · What we build 2.8 · How (in order) 0.9 · Client demo 0.6 · Done when 0.7 · Notes / decisions 1.0
+- **i04** 04 — Hospital login, staff accounts, roles and permissions (module F3) (10.5): Purpose 0.6 · What we build 2.8 · How (in order) 0.9 · Client demo 0.6 · Done when 0.7 · Notes / decisions 1.0 · 04b scope (user's answers, 2026-12-13) 1.3 · 04c scope 0.3 · As built (04b) 1.1 · As built (04c) 1.0
 - **i05** 05 — Plans, module catalogue and feature switches (module F4) (4.7): Purpose 0.5 · What we build 1.9 · How (in order) 0.6 · Client demo 0.4 · Done when 0.2 · Notes / decisions 1.1
 - **i06** 06 — New-hospital wizard, provisioning engine, theme (module P1) (4.4): Purpose 0.6 · What we build 1.9 · How (in order) 0.5 · Client demo 0.3 · Done when 0.2 · Notes / decisions 0.8
 - **i07** 07 — Communication channels: per-hospital email / SMS / WhatsApp (module P2) (5.8): Purpose 0.5 · What we build 1.4 · How (in order) 0.5 · Client demo 0.3 · Done when 0.2 · Notes / decisions 2.8
@@ -29,7 +29,7 @@ Print a section: `tools/map sec <id> "<heading>"`. Number = KB.
 - **i09** 09 — Access requests: approval-gated admin reset, persona (support) access (module P4) (5.6): Purpose 0.6 · What we build 1.9 · How (in order) 0.3 · Client demo 0.5 · Done when 0.2 · Notes / decisions 2.0
 - **i10** 10 — Console dashboard, platform team & roles, audit viewers (module P5) (4.9): Purpose 0.4 · What we build 1.0 · How (in order) 0.3 · Client demo 0.2 · Done when 0.3 · Notes / decisions 2.6
 - **i11** 11 — System Check page (module P6) (6.5): Purpose 0.5 · What we build 1.4 · How (in order) 0.4 · Client demo 0.4 · Done when 0.6 · Notes / decisions 3.1
-- **i12** 12 — Hospital settings, departments, account details (module H0) (6.7): Purpose 0.5 · What we build 1.1 · How (in order) 0.3 · Client demo 0.2 · Done when 0.2 · Notes / decisions 4.2
+- **i12** 12 — Hospital settings, departments, account details (module H0) (7.9): Purpose 0.5 · What we build 1.1 · How (in order) 0.3 · Client demo 0.2 · Done when 0.2 · Notes / decisions 5.4
 - **i13** 13 — Patients, profile and health card (module H1) (2.4): Purpose 0.4 · What we build 1.1 · How (in order) 0.4 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
 - **i14** 14 — Doctors and schedules (module H2) (1.4): Purpose 0.3 · What we build 0.5 · How (in order) 0.2 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
 - **i15** 15 — Appointments and OPD queue (module H3) (2.1): Purpose 0.4 · What we build 1.0 · How (in order) 0.2 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1

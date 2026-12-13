@@ -64,8 +64,11 @@ func (s *Service) personaPrincipal(ctx context.Context, t tenant.Tenant, token s
 	if err != nil || who.User.Status != "active" {
 		return p, false, err
 	}
-	return Principal{User: who.User, Admin: who.Admin, Accepted: who.Accepted, token: token,
-		Persona: &Persona{row.ID, row.PlatformUserName, row.CanWrite, row.ExpiresAt}}, true, nil
+	if p, err = s.principalOf(ctx, t, who); err != nil {
+		return p, false, err
+	}
+	p.token, p.Persona = token, &Persona{row.ID, row.PlatformUserName, row.CanWrite, row.ExpiresAt}
+	return p, true, nil
 }
 
 // The hospital's side: consent.
@@ -108,18 +111,23 @@ func (s *Service) consent(ctx context.Context, t tenant.Tenant, user uuid.UUID) 
 
 // setConsent: hours 0 means until turned off. Turning it off ends any session under way.
 func (s *Service) setConsent(ctx context.Context, t tenant.Tenant, p Principal, allow bool, hours int, c httpx.Client) error {
+	return s.setConsentFor(ctx, t, p, p.User.ID, allow, hours, c)
+}
+
+// setConsentFor: by someone for themselves, or by an admin for a staff member (Doc 09 §1).
+func (s *Service) setConsentFor(ctx context.Context, t tenant.Tenant, p Principal, user uuid.UUID, allow bool, hours int, c httpx.Client) error {
 	var ended []hospitaldb.PersonaSession
 	err := s.in(ctx, t, func(tx pgx.Tx, q *hospitaldb.Queries) error {
-		if _, err := q.RevokeConsent(ctx, hospitaldb.RevokeConsentParams{TenantID: t.ID, UserID: p.User.ID, At: s.Now()}); err != nil {
+		if _, err := q.RevokeConsent(ctx, hospitaldb.RevokeConsentParams{TenantID: t.ID, UserID: user, At: s.Now()}); err != nil {
 			return err
 		}
 		if !allow {
 			var err error
-			ended, err = q.EndUserPersonas(ctx, hospitaldb.EndUserPersonasParams{TenantID: t.ID, UserID: p.User.ID, Keep: uuid.Nil, At: s.Now(), How: "consent_off"})
+			ended, err = q.EndUserPersonas(ctx, hospitaldb.EndUserPersonasParams{TenantID: t.ID, UserID: user, Keep: uuid.Nil, At: s.Now(), How: "consent_off"})
 			if err != nil {
 				return err
 			}
-			return audit.Tenant(ctx, tx, t.ID, s.event(&p.User.ID, "support_access.revoked", c, nil))
+			return audit.Tenant(ctx, tx, t.ID, s.change(p, "support_access.revoked", user, c, nil))
 		}
 		var until *time.Time
 		details := map[string]string{"until": "turned off"}
@@ -127,10 +135,10 @@ func (s *Service) setConsent(ctx context.Context, t tenant.Tenant, p Principal, 
 			until = ptr(s.Now().Add(time.Duration(hours) * time.Hour))
 			details["until"] = until.UTC().Format(time.RFC3339)
 		}
-		if err := q.GrantConsent(ctx, hospitaldb.GrantConsentParams{TenantID: t.ID, UserID: p.User.ID, GrantedBy: p.User.ID, CreatedAt: s.Now(), ExpiresAt: until}); err != nil {
+		if err := q.GrantConsent(ctx, hospitaldb.GrantConsentParams{TenantID: t.ID, UserID: user, GrantedBy: p.User.ID, CreatedAt: s.Now(), ExpiresAt: until}); err != nil {
 			return err
 		}
-		return audit.Tenant(ctx, tx, t.ID, s.event(&p.User.ID, "support_access.allowed", c, details))
+		return audit.Tenant(ctx, tx, t.ID, s.change(p, "support_access.allowed", user, c, details))
 	})
 	if err != nil || len(ended) == 0 {
 		return err

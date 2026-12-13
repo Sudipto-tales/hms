@@ -83,7 +83,7 @@ func TestStaffSecondCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	signIn := func() map[string]any {
-		r := w.visit().Do("POST", app+"/auth/login", body{"email": staff, "password": password}).Want(t, 200, "")
+		r := w.visit().Do("POST", app+"/auth/login", body{"login": staff, "password": password}).Want(t, 200, "")
 		ck, _ := r.Body["check"].(map[string]any)
 		return ck
 	}

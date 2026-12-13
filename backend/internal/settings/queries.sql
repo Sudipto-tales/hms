@@ -53,12 +53,12 @@ ON CONFLICT (tenant_id, branch_id, day) DO NOTHING RETURNING id;
 DELETE FROM settings_holidays WHERE tenant_id = $1 AND id = $2 RETURNING name;
 
 -- name: Security :one
-SELECT idle_minutes, staff_second_check, support_access FROM settings_security WHERE tenant_id = $1;
+SELECT idle_minutes, staff_second_check, support_access, password_days FROM settings_security WHERE tenant_id = $1;
 
 -- name: SaveSecurity :exec
-INSERT INTO settings_security (tenant_id, idle_minutes, staff_second_check, support_access, updated_at) VALUES ($1, $2, $3, $4, now())
+INSERT INTO settings_security (tenant_id, idle_minutes, staff_second_check, support_access, password_days, updated_at) VALUES ($1, $2, $3, $4, $5, now())
 ON CONFLICT (tenant_id) DO UPDATE SET idle_minutes = excluded.idle_minutes, staff_second_check = excluded.staff_second_check,
-    support_access = excluded.support_access, updated_at = now();
+    support_access = excluded.support_access, password_days = excluded.password_days, updated_at = now();
 
 -- One save of the tax list at a time.
 -- name: LockTax :exec

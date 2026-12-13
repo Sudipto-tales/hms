@@ -97,17 +97,22 @@ func (s *Service) resetEvent(r hospitaldb.AccessRequest, action string, c httpx.
 	return e
 }
 
-// requestReset answers every email the same way, so it can't be used to find out who is an admin.
-func (s *Service) requestReset(ctx context.Context, t tenant.Tenant, email string, c httpx.Client) (browser string, err error) {
+// requestReset answers every account the same way on each path, so it can't be used to find out who
+// is an admin, or who works here. staff: the staff path (a code at once); else the admin path (HMS approves).
+func (s *Service) requestReset(ctx context.Context, t tenant.Tenant, login string, staff bool, c httpx.Client) (browser string, err error) {
 	if err := s.limit(ctx, t, "reset", c, 20); err != nil {
 		return "", err
 	}
 	browser = rand.Text() + rand.Text()
+	if staff {
+		browser = staffPrefix + browser
+	}
+	real := false
 	now := s.Now()
 	var made *hospitaldb.AccessRequest
 	var limited time.Duration
 	err = s.in(ctx, t, func(tx pgx.Tx, q *hospitaldb.Queries) error {
-		key := emailHash(email)
+		key := emailHash(login)
 		attempts := 0
 		// The row exists before it is locked, so two requests at once take turns.
 		if err := q.StartBackoff(ctx, hospitaldb.StartBackoffParams{TenantID: t.ID, EmailHash: key}); err != nil {
@@ -123,7 +128,7 @@ func (s *Service) requestReset(ctx context.Context, t tenant.Tenant, email strin
 				limited = left
 			}
 		}
-		u, err := q.UserByEmail(ctx, hospitaldb.UserByEmailParams{TenantID: t.ID, Email: email})
+		u, err := q.UserByLogin(ctx, hospitaldb.UserByLoginParams{TenantID: t.ID, Login: login})
 		known := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -139,12 +144,21 @@ func (s *Service) requestReset(ctx context.Context, t tenant.Tenant, email strin
 			Attempts: int32(attempts), NextAllowedAt: now.Add(nextWait(attempts))}); err != nil {
 			return err
 		}
-		if !known || u.Status != "active" {
+		if !known || u.Status != "active" || !u.Employed {
 			return nil
 		}
 		p, err := q.Person(ctx, hospitaldb.PersonParams{TenantID: t.ID, ID: u.ID, Terms: TermsVersion})
-		if err != nil || !p.Admin { // staff reset themselves by OTP (step 04b)
+		if err != nil || p.Admin == staff { // the other path's people look unknown here
 			return err
+		}
+		if staff {
+			r, err := q.CreateSelfRequest(ctx, hospitaldb.CreateSelfRequestParams{TenantID: t.ID, UserID: u.ID, BrowserHash: hashToken(browser),
+				Attempt: int32(attempts), Ip: c.IP, UserAgent: c.UserAgent, At: now, WindowUntil: now.Add(resetWindow)})
+			if err != nil {
+				return err
+			}
+			real = true
+			return audit.Tenant(ctx, tx, t.ID, s.resetEvent(r, "reset.self_started", c, map[string]string{"attempt": strconv.Itoa(attempts)}))
 		}
 		if _, err := q.ReplaceRequests(ctx, hospitaldb.ReplaceRequestsParams{TenantID: t.ID, UserID: u.ID}); err != nil {
 			return err
@@ -166,6 +180,9 @@ func (s *Service) requestReset(ctx context.Context, t tenant.Tenant, email strin
 	}
 	if made != nil {
 		s.tellTeam(ctx, t, *made)
+	}
+	if staff && !real {
+		return browser, s.startDecoy(ctx, t, browser)
 	}
 	return browser, nil
 }
@@ -226,6 +243,10 @@ func (s *Service) resetStatus(ctx context.Context, t tenant.Tenant, browser stri
 	}
 	err = s.in(ctx, t, func(tx pgx.Tx, q *hospitaldb.Queries) error {
 		r, err := s.byBrowser(ctx, q, tx, t, browser, c)
+		if errors.Is(err, errResetGone) && staffPath(browser) {
+			out, err = s.decoyStatus(ctx, t, browser)
+			return err
+		}
 		if errors.Is(err, errResetGone) {
 			out.State = "pending"
 			return nil
@@ -241,7 +262,9 @@ func (s *Service) resetStatus(ctx context.Context, t tenant.Tenant, browser stri
 			if err != nil {
 				return err
 			}
-			out.SentTo = maskEmail(u.Email)
+			if !staffPath(browser) { // a staff code may go to a phone or an email: where isn't shown, as for the stand-in
+				out.SentTo = maskEmail(u.Email)
+			}
 			if r.OtpSentAt != nil {
 				out.Wait = max(0, int(r.OtpSentAt.Add(resendWait).Sub(s.Now()).Seconds())+1)
 			}
@@ -265,8 +288,13 @@ func (s *Service) sendResetCode(ctx context.Context, t tenant.Tenant, browser st
 	var u hospitaldb.User
 	var code string
 	expired := false
+	gone := false
 	err = s.in(ctx, t, func(tx pgx.Tx, q *hospitaldb.Queries) error {
 		r, err := s.byBrowser(ctx, q, tx, t, browser, c)
+		if errors.Is(err, errResetGone) && staffPath(browser) {
+			gone = true
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -300,13 +328,23 @@ func (s *Service) sendResetCode(ctx context.Context, t tenant.Tenant, browser st
 			OtpExpiresAt: &until, OtpSentAt: ptr(s.Now())}); err != nil {
 			return err
 		}
-		return audit.Tenant(ctx, tx, t.ID, s.resetEvent(r, "otp.sent", c, map[string]string{"to": maskEmail(u.Email)}))
+		return audit.Tenant(ctx, tx, t.ID, s.resetEvent(r, "otp.sent", c, map[string]string{"to": sentTo(u, staffPath(browser))}))
 	})
+	if err == nil && gone {
+		return s.decoySend(ctx, t, browser)
+	}
 	if err == nil && expired {
 		err = errResetExpired
 	}
 	if err != nil || code == "" {
 		return wait, err
+	}
+	if staffPath(browser) {
+		if !s.deliver(ctx, t, u, code) {
+			// Nowhere to send it: the page looks the same; their admin can still give a new slip.
+			slog.Warn("staff reset code had nowhere to go", "user", u.ID)
+		}
+		return int(resendWait.Seconds()), nil
 	}
 	err = s.Mail.Send(ctx, mailer.Message{To: u.Email, Subject: "Your " + t.Name + " password reset code", Text: fmt.Sprintf(
 		"Hello %s,\n\nYour password reset code is %s. It works for 5 minutes, on the page where you asked for the reset.\n\nNever share this code. HMS staff will never ask for it.",
@@ -326,6 +364,10 @@ func (s *Service) resetCode(ctx context.Context, t tenant.Tenant, browser, code 
 	var reply error
 	err := s.in(ctx, t, func(tx pgx.Tx, q *hospitaldb.Queries) error {
 		r, err := s.byBrowser(ctx, q, tx, t, browser, c)
+		if errors.Is(err, errResetGone) && staffPath(browser) {
+			reply = s.decoyCode(ctx, t, browser)
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -471,6 +513,12 @@ func (s *Service) newPassword(ctx context.Context, t tenant.Tenant, browser, pw,
 	// The database says done; a Redis failure here must not let old sessions live on unnoticed.
 	if err := s.sessions(t).EndAll(ctx, u.ID); err != nil {
 		return "", false, fmt.Errorf("end sessions after reset: %w", err)
+	}
+	if staffPath(browser) {
+		s.alert(u.Email, "Your "+t.Name+" password was changed", fmt.Sprintf(
+			"Hello %s,\n\nYour password was reset at %s with a code sent to you. Every device was signed out.\n\nIP address: %s\nDevice: %s\n\nIf this wasn't you, tell your hospital's admin now.",
+			u.Name, clock(s.Now()), c.IP, deviceName(c.UserAgent)))
+		return "", true, nil
 	}
 	s.alert(u.Email, "Your "+t.Name+" password was changed", fmt.Sprintf(
 		"Hello %s,\n\nYour password was reset at %s, after HMS support approved the request. Every device was signed out.\n\nIP address: %s\nDevice: %s\n\nIf this wasn't you, tell HMS support now.",

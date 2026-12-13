@@ -23,7 +23,7 @@ const useTeam = () => useQuery({ queryKey: ['team'], queryFn: async () => (await
 
 // Doc 08 §3.1 with the Developer role (G5); the same matrix as platformauth/roles.go.
 const MATRIX: [string, string][] = [
-  ['tenants', 'o'], ['deactivate', 'o'], ['plans', 'o'], ['payments', 'of'], ['subscriptions', 'of'], ['accounts', 'o'],
+  ['tenants', 'o'], ['deactivate', 'o'], ['plans', 'o'], ['payments', 'of'], ['subscriptions', 'of'], ['kyc', 'of'], ['accounts', 'o'],
   ['resets', 'os'], ['persona', 'os'], ['system', 'od'], ['health', 'osvd'], ['deploys', 'od'], ['team', 'o'], ['view', 'ofsdv'],
 ]
 const MATRIX_ROLES: Role[] = ['owner', 'finance', 'support', 'developer', 'viewer']

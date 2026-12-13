@@ -588,9 +588,13 @@ type securityBody struct {
 	IdleMinutes      int    `json:"idleMinutes"`
 	StaffSecondCheck bool   `json:"staffSecondCheck"`
 	SupportAccess    string `json:"supportAccess"`
+	PasswordDays     int    `json:"passwordDays"` // 0: never
 }
 
 func (b *securityBody) Validate(f validate.Fields) {
+	if b.PasswordDays != 0 && (b.PasswordDays < 30 || b.PasswordDays > 365) {
+		f.Add("passwordDays", "Choose 30 to 365 days, or 0 for never.")
+	}
 	if b.IdleMinutes < 5 || b.IdleMinutes > hospitalauth.DefaultPolicy.IdleMinutes {
 		f.Add("idleMinutes", fmt.Sprintf("Choose 5 to %d minutes.", hospitalauth.DefaultPolicy.IdleMinutes))
 	}
@@ -602,7 +606,7 @@ func (s *Service) handleSecurity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	httpx.Write(w, http.StatusOK, securityBody{p.IdleMinutes, p.StaffSecondCheck, p.SupportAccess})
+	httpx.Write(w, http.StatusOK, securityBody{p.IdleMinutes, p.StaffSecondCheck, p.SupportAccess, p.PasswordDays})
 	return nil
 }
 
@@ -613,11 +617,11 @@ func (s *Service) handleSaveSecurity(w http.ResponseWriter, r *http.Request) err
 	}
 	ctx, t := r.Context(), tenant.From(r.Context())
 	err := s.in(ctx, t, func(tx pgx.Tx, q *settingsdb.Queries) error {
-		if err := q.SaveSecurity(ctx, settingsdb.SaveSecurityParams{TenantID: t.ID, IdleMinutes: int16(b.IdleMinutes), StaffSecondCheck: b.StaffSecondCheck, SupportAccess: b.SupportAccess}); err != nil { //nolint:gosec // 5–30
+		if err := q.SaveSecurity(ctx, settingsdb.SaveSecurityParams{TenantID: t.ID, IdleMinutes: int16(b.IdleMinutes), StaffSecondCheck: b.StaffSecondCheck, SupportAccess: b.SupportAccess, PasswordDays: int16(b.PasswordDays)}); err != nil { //nolint:gosec // 5–30, 0–365
 			return err
 		}
 		return s.record(ctx, tx, r, "security_saved", "tenant", t.ID.String(), map[string]string{"idleMinutes": strconv.Itoa(b.IdleMinutes),
-			"staffSecondCheck": strconv.FormatBool(b.StaffSecondCheck), "supportAccess": b.SupportAccess})
+			"staffSecondCheck": strconv.FormatBool(b.StaffSecondCheck), "supportAccess": b.SupportAccess, "passwordDays": strconv.Itoa(b.PasswordDays)})
 	})
 	if err != nil {
 		return err

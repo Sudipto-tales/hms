@@ -152,7 +152,7 @@ func (s *Service) newAdmin(ctx context.Context, q *hospitaldb.Queries, t tenant.
 	if u, err = q.CreateUser(ctx, hospitaldb.CreateUserParams{TenantID: t.ID, Name: name, Email: email}); err != nil {
 		return u, err
 	}
-	if err := q.AddAdminRole(ctx, t.ID); err != nil {
+	if err := s.SeedRoles(ctx, q, t); err != nil {
 		return u, err
 	}
 	_, err = q.MakeAdmin(ctx, hospitaldb.MakeAdminParams{TenantID: t.ID, UserID: u.ID})

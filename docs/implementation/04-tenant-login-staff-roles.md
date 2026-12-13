@@ -72,14 +72,14 @@ Permissions for a user + branch are cached in Redis and cleared when roles chang
 5. Priya logs in on a second browser: the first session is signed out.
 
 ## Done when
-- [ ] Every API route declares its permission; a test lists routes that don't.
-- [ ] The branch-scoping tests pass.
-- [ ] Nobody can raise their own access or take over an Admin (Doc 05 §4.4).
-- [ ] Every role × every route is tested: allowed roles succeed, all others get 403.
-- [ ] The form and CRUD standard (Doc 14 §2.1) passes for staff, roles, branches and departments.
+- [x] Every API route declares its permission; a test lists routes that don't (and permissions not in the catalogue).
+- [x] The branch-scoping tests pass.
+- [x] Nobody can raise their own access or take over an Admin (Doc 05 §4.4).
+- [x] Every role × every route is tested: allowed roles succeed, all others get 403 (`TestEveryRoleEveryRoute`).
+- [x] The form and CRUD standard (Doc 14 §2.1) passes for staff, roles, branches and departments.
 - [ ] Tenant Admin second check works with all four methods and is skipped on a trusted device for 30 days; staff follow the tenant setting.
 - [x] "This wasn't me" blocks the attempt and alerts the Tenant Admin.
-- [ ] Every staff and role change is written to `tenant_audit_log`.
+- [x] Every staff and role change is written to `tenant_audit_log`.
 
 ## Notes / decisions
 
@@ -91,3 +91,28 @@ Permissions for a user + branch are cached in Redis and cleared when roles chang
 - **Frontend:** add pages to `MENU` in `modules/hospital/menu.ts`, with the module they belong to. `useMe`, `useHospital` are in `modules/hospital/session.ts`. Calls that need no sign-in use `doorApi`, or they would count as activity and hide the idle sign-out.
 - **Session code** is shared by both apps: `lib/session.ts`, `lib/SessionProvider.tsx`.
 
+
+## 04b scope (user's answers, 2026-12-13)
+- **Sign-in:** username *or* email, one box ("Username or email"). Usernames: 3–40 of `a–z 0–9 . _ -`, no `@`, unique per hospital. Admins made at provisioning keep signing in by email.
+- **First password:** the admin picks per person: **email a link** (needs an email; the person sets password + security question) or **print a slip** (temporary password shown once; they must set their own password and question at first sign-in, nothing else opens until then).
+- **Staff:** employee record (job type, department, home branch, mobile, optional email, gender, joining date); a login is optional. Deactivate keeps history. Login actions: create, re-issue (new link or slip), disable, enable, sign out everywhere.
+- **Roles:** system roles seeded per hospital (Doc 05 §4.3 + demo); Admin locked with every permission; system roles editable, not deletable; custom roles new or cloned, deletable when nobody holds them. Picker grouped by module; a module off on the plan can't be granted.
+- **Branches:** a role is held at one branch or at every branch. The browser sends `X-Branch-Id`; a permission counts only from roles held there or everywhere. Header branch switcher when a person has more than one branch.
+- **Guardrails:** Doc 05 §4.4, each with a test. Every staff and role change is in `tenant_audit_log`.
+
+## 04c scope
+Staff OTP self-reset (i09 end), password expiry (12a gap), staff support-access consent granted by the admin, "Request login from admin" and "Role pending" (staff who may add people but not assign roles), Account "Owner & security" + "Recent changes" cards (12c gap).
+
+## As built (04b)
+- **Permissions:** the catalogue and system roles are in `hospitalauth/perms.go`. A new module adds its keys there (with its module key) and uses `access.Can("x:y")`; `TestEveryRouteIsGuarded` refuses a key not in the catalogue. `SeedAllRoles` runs at API start, so older hospitals get new system roles.
+- **Branch:** `hospitalauth.From(ctx).Branch` is the browser's branch (`X-Branch-Id`, checked). `p.Can(perm)` counts roles held there or everywhere; `p.CanAt(perm, branch)` for a record's own branch; `p.Everywhere(perm)`. Branch-owned records: check `CanAt` on the record's branch and answer 404 otherwise (see `employee()` in `staff.go`).
+- **People:** every employee is a `users` row (`status 'none'` = no login, `employed`, `code` EMP-0001 by trigger). Later modules (doctors, HR) point at `users.id`.
+- **Frontend:** `can(me, perm)` in `session.ts`; menu entries take `perm`. The branch is in `branch.ts`, sent by the API client. `ADMIN_PERMS` in `src/test/fixtures.ts` for test fixtures.
+- **Tests:** `crew` in `hospitalauth/staff_test.go`: a hospital with plan, two branches, `hire(role, branch)` signs a real person in.
+
+## As built (04c)
+- **Staff reset:** "Forgot password" asks Staff or Admin. Staff path: a code at once, by the hospital's OTP channel (`notify`, template `password_reset`) or HMS email; unknown names, admins and people without a way to get a code walk the same steps with a Redis stand-in. Admin path unchanged (HMS approves).
+- **Expiry:** Settings › Security "Password expiry (days)", default 90, 0 = never. Checked after the second check at sign-in; the person then chooses a new password (question kept).
+- **Requests:** `requestLogin` on add, `POST /staff/{id}/login/request`, `role_pending` when the adder can't assign roles; admins get an email; giving the login or a role clears them.
+- **Support access for staff:** an admin's own session only, 24 h or 7 days, `PUT /staff/{id}/support-access`.
+- **Account:** "Owner & security" (own password change after re-auth, `POST /auth/password/change`; `GET /account/me`) and "Recent changes" (`settings.account.*` from the audit log).

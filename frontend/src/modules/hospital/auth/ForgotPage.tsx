@@ -4,7 +4,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { ApiError } from '../../../lib/api.ts'
 import { Note } from '../../../ui/display.tsx'
-import { Field } from '../../../ui/form.tsx'
+import { Field, Segmented } from '../../../ui/form.tsx'
 import { Modal } from '../../../ui/Modal.tsx'
 import { OtpInput } from '../../../ui/OtpInput.tsx'
 import { useSubmit } from '../../../ui/useSubmit.ts'
@@ -76,30 +76,32 @@ function Ask({ onSent }: { onSent: () => void }) {
   const { t } = useTranslation()
   const { form, busy, error, fields, run } = useSubmit()
   const [email, setEmail] = useState('')
+  const [as, setAs] = useState<'staff' | 'admin'>('staff')
   return (
     <div>
       <span className="grid h-11 w-11 place-items-center rounded-2xl bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300"><KeyRound className="h-5 w-5" /></span>
-      <div className="mt-4"><Title sub={t('reset.askSub')}>{t('reset.title')}</Title></div>
+      <div className="mt-4"><Title sub={t(as === 'staff' ? 'reset.askStaffSub' : 'reset.askSub')}>{t('reset.title')}</Title></div>
       <form ref={form} className="mt-6 space-y-4" noValidate onSubmit={(e) => {
         e.preventDefault()
         void run(async () => {
-          await doorApi.post('/auth/reset/request', { email })
+          await doorApi.post('/auth/reset/request', { login: email, as })
           onSent()
         })
       }}>
+        <Segmented label={t('reset.who')} value={as} onChange={setAs} options={[['staff', t('reset.asStaff')], ['admin', t('reset.asAdmin')]]} />
         <div>
-          <label htmlFor="reset-email" className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">{t('hlogin.email')}</label>
+          <label htmlFor="reset-email" className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">{t('hlogin.resetEmail')}</label>
           <div className="relative">
             <UserRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input id="reset-email" type="email" autoComplete="username" autoFocus maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)}
-              aria-invalid={!!fields.email} aria-describedby={fields.email ? 'reset-email-err' : undefined} className={`${INPUT} pl-10 ${fields.email ? 'invalid' : ''}`} />
+            <input id="reset-email" type="text" autoCapitalize="none" spellCheck={false} autoComplete="username" autoFocus maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)}
+              aria-invalid={!!fields.login} aria-describedby={fields.login ? 'reset-email-err' : undefined} className={`${INPUT} pl-10 ${fields.login ? 'invalid' : ''}`} />
           </div>
-          {fields.email && <span id="reset-email-err" className="mt-1 block text-xs font-medium text-rose-600 dark:text-rose-400">{fields.email}</span>}
+          {fields.login && <span id="reset-email-err" className="mt-1 block text-xs font-medium text-rose-600 dark:text-rose-400">{fields.login}</span>}
         </div>
         <ErrorBox>{error}</ErrorBox>
-        <Primary busy={busy}>{t('reset.ask')}</Primary>
+        <Primary busy={busy}>{t(as === 'staff' ? 'reset.askStaff' : 'reset.ask')}</Primary>
       </form>
-      <div className="mt-5"><Note tone="sky" icon={LockKeyhole}>{t('reset.staffNote')}</Note></div>
+      <div className="mt-5"><Note tone="sky" icon={LockKeyhole}>{t(as === 'staff' ? 'reset.staffNote' : 'reset.adminNote')}</Note></div>
       <BackToSignIn />
     </div>
   )
@@ -158,7 +160,9 @@ function SendCode({ view, onMoved }: Step) {
   return (
     <div>
       <span className="grid h-11 w-11 place-items-center rounded-2xl bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300"><Mail className="h-5 w-5" /></span>
-      <div className="mt-4"><Title sub={<Trans i18nKey="reset.approvedSub" values={{ email: view.sentTo }} components={{ b: <Strong /> }} shouldUnescape />}>{t('reset.approved')}</Title></div>
+      <div className="mt-4">{view.sentTo
+        ? <Title sub={<Trans i18nKey="reset.approvedSub" values={{ email: view.sentTo }} components={{ b: <Strong /> }} shouldUnescape />}>{t('reset.approved')}</Title>
+        : <Title sub={t('reset.staffSendSub')}>{t('reset.staffSend')}</Title>}</div>
       <Countdown ends={view.ends} onEnd={() => onMoved()} />
       <div className="mt-6 space-y-4">
         <ErrorBox>{error}</ErrorBox>
@@ -191,7 +195,7 @@ function EnterCode({ view, onMoved }: Step) {
   return (
     <div>
       <span className="grid h-11 w-11 place-items-center rounded-2xl bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300"><Mail className="h-5 w-5" /></span>
-      <div className="mt-4"><Title sub={<Trans i18nKey="hlogin.codeSub" values={{ email: view.sentTo }} components={{ b: <Strong /> }} shouldUnescape />}>{t('hlogin.codeTitle')}</Title></div>
+      <div className="mt-4"><Title sub={view.sentTo ? <Trans i18nKey="hlogin.codeSub" values={{ email: view.sentTo }} components={{ b: <Strong /> }} shouldUnescape /> : t('reset.staffCodeSub')}>{t('hlogin.codeTitle')}</Title></div>
       <Countdown ends={view.ends} onEnd={() => onMoved()} />
       <form className="mt-6 space-y-4" noValidate onSubmit={(e) => { e.preventDefault(); check(digits.join('')) }}>
         <OtpInput digits={digits} onChange={setDigits} onComplete={check} disabled={busy} invalid={!!problem} />

@@ -12,7 +12,7 @@ import { CARD } from '../../../ui/styles.ts'
 import { toast } from '../../../ui/toast.ts'
 import { useSubmit } from '../../../ui/useSubmit.ts'
 import { hospital } from '../api.ts'
-import { useHospital, useMe, type Subscription } from '../session.ts'
+import { can, useHospital, useMe, type Subscription } from '../session.ts'
 import { PayDialog } from './PayDialog.tsx'
 import { ChangeDialog, PlanCards, type Offer, type Target } from './PlanCards.tsx'
 import { PendingChange, type PlanChange } from '../../../ui/QuoteBox.tsx'
@@ -49,12 +49,13 @@ async function openPDF(id: string, path = `/subscription/invoices/${id}/pdf`) {
 
 export default function SubscriptionPage() {
   const { t } = useTranslation()
-  const { user } = useMe()
+  const me = useMe()
+  const allowed = can(me, 'subscription:view')
   const { name } = useHospital()
-  const { data, isError, refetch } = useQuery({ queryKey: ['subscription'], queryFn: () => hospital.get<Data>('/subscription'), enabled: user.admin })
+  const { data, isError, refetch } = useQuery({ queryKey: ['subscription'], queryFn: () => hospital.get<Data>('/subscription'), enabled: allowed })
   return (
     <Page title={t('hsub.title')} sub={t('hsub.sub')} crumbs={[[name, '/'], [t('hsub.title')]]}>
-      {!user.admin ? <div className={CARD}><NoAccess /></div>
+      {!allowed ? <div className={CARD}><NoAccess /></div>
         : !data ? <div className={CARD}>{isError ? <Failed onRetry={() => void refetch()} /> : <Loading />}</div>
           : !data.subscription || !data.plan ? <div className={CARD}><Empty icon={Gem} title={t('hsub.none')} text={t('hsub.noneText')} /></div>
             : <Loaded data={data} sub={data.subscription} plan={data.plan} />}

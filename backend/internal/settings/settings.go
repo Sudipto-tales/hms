@@ -63,7 +63,7 @@ func (s *Service) Policy(ctx context.Context, t tenant.Tenant) (hospitalauth.Pol
 			p = hospitalauth.DefaultPolicy
 			return nil
 		}
-		p = hospitalauth.Policy{IdleMinutes: int(r.IdleMinutes), StaffSecondCheck: r.StaffSecondCheck, SupportAccess: r.SupportAccess}
+		p = hospitalauth.Policy{IdleMinutes: int(r.IdleMinutes), StaffSecondCheck: r.StaffSecondCheck, SupportAccess: r.SupportAccess, PasswordDays: int(r.PasswordDays)}
 		return err
 	})
 	if err != nil {
@@ -181,6 +181,23 @@ func ownSteps() []Step {
 				n, err := settingsdb.New(tx).PricedTariffs(ctx, t.ID)
 				return n > 0, err
 			}},
+		{Key: "account", Title: "Billing contact & account", Sub: "PAN, billing address, bank and KYC papers", Icon: "landmark", Nav: "/account", Required: true, Order: 90,
+			Done: func(ctx context.Context, tx pgx.Tx, t tenant.Tenant) (bool, error) {
+				q := settingsdb.New(tx)
+				a, err := q.Account(ctx, t.ID)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return false, nil
+				}
+				if err != nil || a.Pan == nil || a.Line1 == "" {
+					return false, err
+				}
+				if _, err := q.Bank(ctx, t.ID); err != nil {
+					return false, ignoreNoRows(err)
+				}
+				docs, err := q.Kyc(ctx, t.ID)
+				// Sent is enough: KYC review blocks nothing (G30).
+				return len(docs) >= 3, err
+			}},
 		{Key: "branches", Title: "Branches", Sub: "Name and area of each branch", Icon: "git-branch", Nav: "/settings?tab=branches", Order: 30, Categories: []string{"hospital"},
 			Done: func(ctx context.Context, tx pgx.Tx, t tenant.Tenant) (bool, error) {
 				bs, err := tenant.BranchesOf(ctx, tx, t)
@@ -208,4 +225,11 @@ func Open(data *db.DB, rdb *redis.Client, mods *modules.Service, tenants Tenants
 	s := &Service{DB: data, Redis: rdb, Modules: mods, Tenants: tenants, Now: time.Now}
 	s.Register(ownSteps()...)
 	return s
+}
+
+func ignoreNoRows(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	return err
 }

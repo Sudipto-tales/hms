@@ -83,19 +83,19 @@ function Password({ email, setEmail, problem, notice, onCheck, onDone }: Passwor
         e.preventDefault()
         setTried(true)
         void run(async () => {
-          const r = await hospital.post<{ me?: Me; check?: CheckInfo }>('/auth/login', { email, password })
+          const r = await hospital.post<{ me?: Me; check?: CheckInfo }>('/auth/login', { login: email, password })
           if (r.me) onDone(r.me)
           else onCheck(r.check!)
         })
       }}>
         {notice && !tried && !problem && <Note tone="amber" icon={InfoIcon}>{notice}</Note>}
         <div>
-          <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">{t('hlogin.email')}</label>
+          <label htmlFor="login" className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">{t('hlogin.email')}</label>
           <div className="relative">
             <UserRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input id="email" type="email" autoComplete="username" autoFocus maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} {...described('email')} className={`${INPUT} pl-10 ${fields.email ? 'invalid' : ''}`} />
+            <input id="login" type="text" autoCapitalize="none" spellCheck={false} autoComplete="username" autoFocus maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} {...described('login')} className={`${INPUT} pl-10 ${fields.login ? 'invalid' : ''}`} />
           </div>
-          {below('email')}
+          {below('login')}
         </div>
         <div>
           <div className="mb-1.5 flex items-center justify-between">

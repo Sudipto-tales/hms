@@ -159,3 +159,42 @@ test('usage tab: a failed load can be retried', async () => {
   await screen.findByText('Laboratory (LIS)')
   expect(s.count('GET /tenants/a/usage')).toBe(2)
 })
+
+const account = {
+  slug: 'sun', org: { legalName: 'Sun Hospitals Pvt Ltd', displayName: 'Sun', businessType: '', pan: 'AAACS1234F', gstin: '', cin: '', regNo: '', website: '' },
+  contact: { name: '', designation: '', email: '', mobile: '', alt: '', line1: '', line2: '', city: '', state: '', pin: '' },
+  bank: { holder: 'Sun Hospitals Pvt Ltd', last4: '6789', ifsc: 'HDFC0000052', type: 'current', changedAt: '2026-12-01T10:00:00Z', status: 'pending', reason: '', reviewedAt: null },
+  docs: [{ kind: 'pan', fileName: 'pan.pdf', size: 9, uploadedAt: '2026-12-01T11:00:00Z', status: 'pending', reason: '', reviewedAt: null }],
+}
+
+test('KYC: a rejection needs a reason; a replaced paper reloads', async () => {
+  const s = open('/tenants/a/kyc', {
+    'GET /tenants/a/account': [{ body: account }, { body: account }, { body: { ...account, docs: [] } }],
+    'POST /tenants/a/kyc/pan/review': [fail(409, 'changed', 'The hospital sent a new one since you opened this.'), { status: 204 }],
+    'POST /tenants/a/bank/review': { status: 204 },
+  }, me('console:view', 'kyc:verify'))
+  await screen.findByText('•••• 6789 · HDFC0000052 · Current')
+  const pan = screen.getByText(/^pan.pdf · /).closest('li')!
+  await userEvent.click(within(pan).getByRole('button', { name: 'Reject' }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Reject' }))
+  await within(dialog).findByText('Say what is wrong, so the hospital can fix it.')
+  expect(s.count('POST /tenants/a/kyc/pan/review')).toBe(0)
+  await userEvent.type(within(dialog).getByLabelText(/What is wrong/), 'Blurred')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Reject' }))
+  await within(dialog).findByText('The hospital sent a new one since you opened this.')
+  expect(body(s, 'POST /tenants/a/kyc/pan/review')).toEqual({ status: 'rejected', reason: 'Blurred', seen: '2026-12-01T11:00:00Z' })
+  await waitFor(() => expect(s.count('GET /tenants/a/account')).toBeGreaterThan(1))
+})
+
+test('KYC: verifying the bank sends what was seen; others see no access', async () => {
+  const s = open('/tenants/a/kyc', { 'GET /tenants/a/account': { body: account }, 'POST /tenants/a/bank/review': { status: 204 } }, me('console:view', 'kyc:verify'))
+  await screen.findByText('•••• 6789 · HDFC0000052 · Current')
+  await userEvent.click(screen.getAllByRole('button', { name: 'Verify' })[0])
+  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Verify' }))
+  await waitFor(() => expect(body(s, 'POST /tenants/a/bank/review')).toEqual({ status: 'verified', reason: '', seen: '2026-12-01T10:00:00Z' }))
+  document.body.innerHTML = ''
+  const t = open('/tenants/a/kyc', { 'GET /tenants/a/account': { body: account } }, me('console:view'))
+  await screen.findByText('No access')
+  expect(t.count('GET /tenants/a/account')).toBe(0)
+})

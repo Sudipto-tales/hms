@@ -19,7 +19,9 @@ type reauthBody struct {
 	Password string `json:"password"`
 }
 
-func (b *reauthBody) Validate(f validate.Fields) { f.Secret("password", b.Password, password.MaxLength) }
+func (b *reauthBody) Validate(f validate.Fields) {
+	f.Secret("password", b.Password, password.MaxLength)
+}
 
 func (s *Service) handleReauth(w http.ResponseWriter, r *http.Request) error {
 	var b reauthBody

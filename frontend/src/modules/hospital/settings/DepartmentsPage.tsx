@@ -14,7 +14,7 @@ import { CARD, TONES } from '../../../ui/styles.ts'
 import { toast } from '../../../ui/toast.ts'
 import { useSubmit } from '../../../ui/useSubmit.ts'
 import { hospital } from '../api.ts'
-import { useMe } from '../session.ts'
+import { can, useMe } from '../session.ts'
 import { useBranches, useDepartments, type Branch, type Department, type Person } from './settings.ts'
 
 type Kind = 'all' | 'clinical' | 'support'
@@ -24,7 +24,7 @@ export default function DepartmentsPage() {
   const { t } = useTranslation()
   const me = useMe()
   const crumbs: [string, string?][] = [[t('hshell.overview'), '/'], [t('dept.title')]]
-  if (!me.user.admin) return <Page title={t('dept.title')} crumbs={crumbs}><NoAccess /></Page>
+  if (!can(me, 'settings:manage')) return <Page title={t('dept.title')} crumbs={crumbs}><NoAccess /></Page>
   return <Page title={t('dept.title')} sub={t('dept.sub')} crumbs={crumbs}><Loaded /></Page>
 }
 

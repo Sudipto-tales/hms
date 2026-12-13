@@ -60,7 +60,8 @@ func (q *Queries) AcceptTerms(ctx context.Context, arg AcceptTermsParams) (int64
 
 const activate = `-- name: Activate :execrows
 UPDATE users SET status = 'active', password_hash = $3, question = $4, answer_hash = $5,
-    failed_count = 0, lock_count = 0, locked_until = NULL
+    failed_count = 0, lock_count = 0, locked_until = NULL, must_change_password = false,
+    password_changed_at = $6::timestamptz, updated_at = $6::timestamptz
 WHERE tenant_id = $1 AND id = $2 AND status = 'invited'
 `
 
@@ -70,6 +71,7 @@ type ActivateParams struct {
 	PasswordHash *string
 	Question     *string
 	AnswerHash   *string
+	At           time.Time
 }
 
 func (q *Queries) Activate(ctx context.Context, arg ActivateParams) (int64, error) {
@@ -79,11 +81,31 @@ func (q *Queries) Activate(ctx context.Context, arg ActivateParams) (int64, erro
 		arg.PasswordHash,
 		arg.Question,
 		arg.AnswerHash,
+		arg.At,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const activeAdmins = `-- name: ActiveAdmins :one
+SELECT count(DISTINCT u.id) FROM users u
+JOIN user_roles ur ON ur.tenant_id = u.tenant_id AND ur.user_id = u.id
+JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id AND r.system_key = 'admin'
+WHERE u.tenant_id = $1 AND u.status = 'active' AND u.employed AND u.id <> $2::uuid
+`
+
+type ActiveAdminsParams struct {
+	TenantID  uuid.UUID
+	OtherThan uuid.UUID
+}
+
+func (q *Queries) ActiveAdmins(ctx context.Context, arg ActiveAdminsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, activeAdmins, arg.TenantID, arg.OtherThan)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const activePeople = `-- name: ActivePeople :many
@@ -141,6 +163,106 @@ func (q *Queries) AddAdminRole(ctx context.Context, tenantID uuid.UUID) error {
 	return err
 }
 
+const addRolePerms = `-- name: AddRolePerms :exec
+INSERT INTO role_permissions (tenant_id, role_id, perm) SELECT $1, $2, unnest($3::text[]) ON CONFLICT DO NOTHING
+`
+
+type AddRolePermsParams struct {
+	TenantID uuid.UUID
+	RoleID   uuid.UUID
+	Perms    []string
+}
+
+func (q *Queries) AddRolePerms(ctx context.Context, arg AddRolePermsParams) error {
+	_, err := q.db.Exec(ctx, addRolePerms, arg.TenantID, arg.RoleID, arg.Perms)
+	return err
+}
+
+const addStaff = `-- name: AddStaff :one
+INSERT INTO users (tenant_id, name, email, phone, job_type, department_id, branch_id, gender, joined_on, status)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'none') RETURNING id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone, code, seq, username, job_type, department_id, branch_id, gender, joined_on, employed, must_change_password, password_changed_at, updated_at, login_requested_at, login_requested_by, role_pending
+`
+
+type AddStaffParams struct {
+	TenantID     uuid.UUID
+	Name         string
+	Email        string
+	Phone        *string
+	JobType      string
+	DepartmentID *uuid.UUID
+	BranchID     *uuid.UUID
+	Gender       *string
+	JoinedOn     *time.Time
+}
+
+func (q *Queries) AddStaff(ctx context.Context, arg AddStaffParams) (User, error) {
+	row := q.db.QueryRow(ctx, addStaff,
+		arg.TenantID,
+		arg.Name,
+		arg.Email,
+		arg.Phone,
+		arg.JobType,
+		arg.DepartmentID,
+		arg.BranchID,
+		arg.Gender,
+		arg.JoinedOn,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Name,
+		&i.Email,
+		&i.Status,
+		&i.PasswordHash,
+		&i.Question,
+		&i.AnswerHash,
+		&i.FailedCount,
+		&i.LockCount,
+		&i.LockedUntil,
+		&i.LastLoginAt,
+		&i.CreatedAt,
+		&i.Phone,
+		&i.Code,
+		&i.Seq,
+		&i.Username,
+		&i.JobType,
+		&i.DepartmentID,
+		&i.BranchID,
+		&i.Gender,
+		&i.JoinedOn,
+		&i.Employed,
+		&i.MustChangePassword,
+		&i.PasswordChangedAt,
+		&i.UpdatedAt,
+		&i.LoginRequestedAt,
+		&i.LoginRequestedBy,
+		&i.RolePending,
+	)
+	return i, err
+}
+
+const addUserRole = `-- name: AddUserRole :exec
+INSERT INTO user_roles (tenant_id, user_id, role_id, branch_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING
+`
+
+type AddUserRoleParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+	RoleID   uuid.UUID
+	BranchID *uuid.UUID
+}
+
+func (q *Queries) AddUserRole(ctx context.Context, arg AddUserRoleParams) error {
+	_, err := q.db.Exec(ctx, addUserRole,
+		arg.TenantID,
+		arg.UserID,
+		arg.RoleID,
+		arg.BranchID,
+	)
+	return err
+}
+
 const adminSafety = `-- name: AdminSafety :many
 SELECT u.tenant_id, count(*) FILTER (WHERE u.status = 'active')::integer AS active,
     count(*) FILTER (WHERE u.status = 'active' AND u.question IS NULL)::integer AS no_question
@@ -177,7 +299,7 @@ func (q *Queries) AdminSafety(ctx context.Context) ([]AdminSafetyRow, error) {
 }
 
 const admins = `-- name: Admins :many
-SELECT u.id, u.tenant_id, u.name, u.email, u.status, u.password_hash, u.question, u.answer_hash, u.failed_count, u.lock_count, u.locked_until, u.last_login_at, u.created_at, u.phone FROM users u
+SELECT u.id, u.tenant_id, u.name, u.email, u.status, u.password_hash, u.question, u.answer_hash, u.failed_count, u.lock_count, u.locked_until, u.last_login_at, u.created_at, u.phone, u.code, u.seq, u.username, u.job_type, u.department_id, u.branch_id, u.gender, u.joined_on, u.employed, u.must_change_password, u.password_changed_at, u.updated_at, u.login_requested_at, u.login_requested_by, u.role_pending FROM users u
 WHERE u.tenant_id = $1 AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
     WHERE ur.tenant_id = u.tenant_id AND ur.user_id = u.id AND r.system_key = 'admin')
 ORDER BY u.created_at, u.id
@@ -207,6 +329,21 @@ func (q *Queries) Admins(ctx context.Context, tenantID uuid.UUID) ([]User, error
 			&i.LastLoginAt,
 			&i.CreatedAt,
 			&i.Phone,
+			&i.Code,
+			&i.Seq,
+			&i.Username,
+			&i.JobType,
+			&i.DepartmentID,
+			&i.BranchID,
+			&i.Gender,
+			&i.JoinedOn,
+			&i.Employed,
+			&i.MustChangePassword,
+			&i.PasswordChangedAt,
+			&i.UpdatedAt,
+			&i.LoginRequestedAt,
+			&i.LoginRequestedBy,
+			&i.RolePending,
 		); err != nil {
 			return nil, err
 		}
@@ -267,6 +404,20 @@ func (q *Queries) Backoff(ctx context.Context, arg BackoffParams) (ResetBackoff,
 		&i.NextAllowedAt,
 	)
 	return i, err
+}
+
+const clearLoginRequest = `-- name: ClearLoginRequest :exec
+UPDATE users SET login_requested_at = NULL, login_requested_by = NULL WHERE tenant_id = $1 AND id = $2
+`
+
+type ClearLoginRequestParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) ClearLoginRequest(ctx context.Context, arg ClearLoginRequestParams) error {
+	_, err := q.db.Exec(ctx, clearLoginRequest, arg.TenantID, arg.ID)
+	return err
 }
 
 const consent = `-- name: Consent :one
@@ -411,7 +562,7 @@ func (q *Queries) CountOTPTry(ctx context.Context, arg CountOTPTryParams) (int32
 }
 
 const countUsers = `-- name: CountUsers :one
-SELECT count(*) FROM users WHERE tenant_id = $1 AND status <> 'disabled'
+SELECT count(*) FROM users WHERE tenant_id = $1 AND status IN ('invited', 'active')
 `
 
 func (q *Queries) CountUsers(ctx context.Context, tenantID uuid.UUID) (int64, error) {
@@ -549,9 +700,66 @@ func (q *Queries) CreateRequest(ctx context.Context, arg CreateRequestParams) (A
 	return i, err
 }
 
+const createSelfRequest = `-- name: CreateSelfRequest :one
+INSERT INTO access_requests (tenant_id, user_id, browser_hash, attempt, ip, user_agent, requested_at, pending_until, status,
+    decided_at, decided_by_name, window_expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $7::timestamptz, 'approved', $7::timestamptz, 'self (OTP)', $8::timestamptz)
+RETURNING id, tenant_id, user_id, status, browser_hash, attempt, ip, user_agent, requested_at, pending_until, decided_by, decided_by_name, decided_at, reason, window_expires_at, otp_hash, otp_expires_at, otp_sent_at, otp_tries, sum_answer, finished_at
+`
+
+type CreateSelfRequestParams struct {
+	TenantID    uuid.UUID
+	UserID      uuid.UUID
+	BrowserHash []byte
+	Attempt     int32
+	Ip          string
+	UserAgent   string
+	At          time.Time
+	WindowUntil time.Time
+}
+
+// A staff member's own reset: no one has to approve it, so its window opens at once.
+func (q *Queries) CreateSelfRequest(ctx context.Context, arg CreateSelfRequestParams) (AccessRequest, error) {
+	row := q.db.QueryRow(ctx, createSelfRequest,
+		arg.TenantID,
+		arg.UserID,
+		arg.BrowserHash,
+		arg.Attempt,
+		arg.Ip,
+		arg.UserAgent,
+		arg.At,
+		arg.WindowUntil,
+	)
+	var i AccessRequest
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.UserID,
+		&i.Status,
+		&i.BrowserHash,
+		&i.Attempt,
+		&i.Ip,
+		&i.UserAgent,
+		&i.RequestedAt,
+		&i.PendingUntil,
+		&i.DecidedBy,
+		&i.DecidedByName,
+		&i.DecidedAt,
+		&i.Reason,
+		&i.WindowExpiresAt,
+		&i.OtpHash,
+		&i.OtpExpiresAt,
+		&i.OtpSentAt,
+		&i.OtpTries,
+		&i.SumAnswer,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (tenant_id, name, email) VALUES ($1, $2, $3)
-ON CONFLICT (tenant_id, email) DO NOTHING RETURNING id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone
+ON CONFLICT (tenant_id, email) WHERE email <> '' DO NOTHING RETURNING id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone, code, seq, username, job_type, department_id, branch_id, gender, joined_on, employed, must_change_password, password_changed_at, updated_at, login_requested_at, login_requested_by, role_pending
 `
 
 type CreateUserParams struct {
@@ -578,6 +786,21 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.Phone,
+		&i.Code,
+		&i.Seq,
+		&i.Username,
+		&i.JobType,
+		&i.DepartmentID,
+		&i.BranchID,
+		&i.Gender,
+		&i.JoinedOn,
+		&i.Employed,
+		&i.MustChangePassword,
+		&i.PasswordChangedAt,
+		&i.UpdatedAt,
+		&i.LoginRequestedAt,
+		&i.LoginRequestedBy,
+		&i.RolePending,
 	)
 	return i, err
 }
@@ -667,6 +890,169 @@ type DropOldDevicesParams struct {
 func (q *Queries) DropOldDevices(ctx context.Context, arg DropOldDevicesParams) error {
 	_, err := q.db.Exec(ctx, dropOldDevices, arg.TenantID, arg.UserID, arg.At)
 	return err
+}
+
+const dropRole = `-- name: DropRole :execrows
+DELETE FROM roles r WHERE r.tenant_id = $1 AND r.id = $2 AND r.system_key IS NULL
+    AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.tenant_id = r.tenant_id AND ur.role_id = r.id)
+`
+
+type DropRoleParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) DropRole(ctx context.Context, arg DropRoleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, dropRole, arg.TenantID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const dropRolePerms = `-- name: DropRolePerms :exec
+DELETE FROM role_permissions WHERE tenant_id = $1 AND role_id = $2 AND perm = ANY($3::text[])
+`
+
+type DropRolePermsParams struct {
+	TenantID uuid.UUID
+	RoleID   uuid.UUID
+	Perms    []string
+}
+
+func (q *Queries) DropRolePerms(ctx context.Context, arg DropRolePermsParams) error {
+	_, err := q.db.Exec(ctx, dropRolePerms, arg.TenantID, arg.RoleID, arg.Perms)
+	return err
+}
+
+const dropUserRole = `-- name: DropUserRole :exec
+DELETE FROM user_roles WHERE tenant_id = $1 AND user_id = $2 AND role_id = $3 AND branch_id IS NOT DISTINCT FROM $4::uuid
+`
+
+type DropUserRoleParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+	RoleID   uuid.UUID
+	BranchID *uuid.UUID
+}
+
+func (q *Queries) DropUserRole(ctx context.Context, arg DropUserRoleParams) error {
+	_, err := q.db.Exec(ctx, dropUserRole,
+		arg.TenantID,
+		arg.UserID,
+		arg.RoleID,
+		arg.BranchID,
+	)
+	return err
+}
+
+const editRole = `-- name: EditRole :exec
+UPDATE roles SET name = $3, description = $4, updated_at = $5::timestamptz WHERE tenant_id = $1 AND id = $2
+`
+
+type EditRoleParams struct {
+	TenantID    uuid.UUID
+	ID          uuid.UUID
+	Name        string
+	Description string
+	At          time.Time
+}
+
+func (q *Queries) EditRole(ctx context.Context, arg EditRoleParams) error {
+	_, err := q.db.Exec(ctx, editRole,
+		arg.TenantID,
+		arg.ID,
+		arg.Name,
+		arg.Description,
+		arg.At,
+	)
+	return err
+}
+
+const editStaff = `-- name: EditStaff :one
+UPDATE users SET name = $3, email = $4, phone = $5, job_type = $6, department_id = $7, branch_id = $8,
+    gender = $9, joined_on = $10, updated_at = $11::timestamptz
+WHERE tenant_id = $1 AND id = $2 RETURNING id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone, code, seq, username, job_type, department_id, branch_id, gender, joined_on, employed, must_change_password, password_changed_at, updated_at, login_requested_at, login_requested_by, role_pending
+`
+
+type EditStaffParams struct {
+	TenantID     uuid.UUID
+	ID           uuid.UUID
+	Name         string
+	Email        string
+	Phone        *string
+	JobType      string
+	DepartmentID *uuid.UUID
+	BranchID     *uuid.UUID
+	Gender       *string
+	JoinedOn     *time.Time
+	At           time.Time
+}
+
+func (q *Queries) EditStaff(ctx context.Context, arg EditStaffParams) (User, error) {
+	row := q.db.QueryRow(ctx, editStaff,
+		arg.TenantID,
+		arg.ID,
+		arg.Name,
+		arg.Email,
+		arg.Phone,
+		arg.JobType,
+		arg.DepartmentID,
+		arg.BranchID,
+		arg.Gender,
+		arg.JoinedOn,
+		arg.At,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Name,
+		&i.Email,
+		&i.Status,
+		&i.PasswordHash,
+		&i.Question,
+		&i.AnswerHash,
+		&i.FailedCount,
+		&i.LockCount,
+		&i.LockedUntil,
+		&i.LastLoginAt,
+		&i.CreatedAt,
+		&i.Phone,
+		&i.Code,
+		&i.Seq,
+		&i.Username,
+		&i.JobType,
+		&i.DepartmentID,
+		&i.BranchID,
+		&i.Gender,
+		&i.JoinedOn,
+		&i.Employed,
+		&i.MustChangePassword,
+		&i.PasswordChangedAt,
+		&i.UpdatedAt,
+		&i.LoginRequestedAt,
+		&i.LoginRequestedBy,
+		&i.RolePending,
+	)
+	return i, err
+}
+
+const emailTaken = `-- name: EmailTaken :one
+SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND email <> '' AND email = $3::text::citext AND id <> $2)
+`
+
+type EmailTakenParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	Email    string
+}
+
+func (q *Queries) EmailTaken(ctx context.Context, arg EmailTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, emailTaken, arg.TenantID, arg.ID, arg.Email)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const endPersona = `-- name: EndPersona :one
@@ -765,6 +1151,20 @@ func (q *Queries) EndUserPersonas(ctx context.Context, arg EndUserPersonasParams
 	return items, nil
 }
 
+const expirePassword = `-- name: ExpirePassword :exec
+UPDATE users SET must_change_password = true WHERE tenant_id = $1 AND id = $2 AND status = 'active'
+`
+
+type ExpirePasswordParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) ExpirePassword(ctx context.Context, arg ExpirePasswordParams) error {
+	_, err := q.db.Exec(ctx, expirePassword, arg.TenantID, arg.ID)
+	return err
+}
+
 const expireRequest = `-- name: ExpireRequest :exec
 UPDATE access_requests SET status = 'expired' WHERE tenant_id = $1 AND id = $2
 `
@@ -854,6 +1254,53 @@ func (q *Queries) GrantConsent(ctx context.Context, arg GrantConsentParams) erro
 	return err
 }
 
+const grants = `-- name: Grants :many
+SELECT ur.branch_id, r.system_key, rp.perm FROM user_roles ur
+JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
+LEFT JOIN role_permissions rp ON rp.tenant_id = r.tenant_id AND rp.role_id = r.id
+WHERE ur.tenant_id = $1 AND ur.user_id = $2
+`
+
+type GrantsParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+}
+
+type GrantsRow struct {
+	BranchID  *uuid.UUID
+	SystemKey *string
+	Perm      *string
+}
+
+func (q *Queries) Grants(ctx context.Context, arg GrantsParams) ([]GrantsRow, error) {
+	rows, err := q.db.Query(ctx, grants, arg.TenantID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GrantsRow
+	for rows.Next() {
+		var i GrantsRow
+		if err := rows.Scan(&i.BranchID, &i.SystemKey, &i.Perm); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockAdmins = `-- name: LockAdmins :exec
+SELECT pg_advisory_xact_lock(hashtext('admins:' || $1::uuid::text))
+`
+
+func (q *Queries) LockAdmins(ctx context.Context, tenantID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockAdmins, tenantID)
+	return err
+}
+
 const lockRequest = `-- name: LockRequest :one
 SELECT id, tenant_id, user_id, status, browser_hash, attempt, ip, user_agent, requested_at, pending_until, decided_by, decided_by_name, decided_at, reason, window_expires_at, otp_hash, otp_expires_at, otp_sent_at, otp_tries, sum_answer, finished_at FROM access_requests WHERE tenant_id = $1 AND id = $2 FOR UPDATE
 `
@@ -892,8 +1339,42 @@ func (q *Queries) LockRequest(ctx context.Context, arg LockRequestParams) (Acces
 	return i, err
 }
 
+const lockRole = `-- name: LockRole :one
+SELECT id, tenant_id, name, system_key, created_at, description, updated_at FROM roles WHERE tenant_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockRoleParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) LockRole(ctx context.Context, arg LockRoleParams) (Role, error) {
+	row := q.db.QueryRow(ctx, lockRole, arg.TenantID, arg.ID)
+	var i Role
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Name,
+		&i.SystemKey,
+		&i.CreatedAt,
+		&i.Description,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockStaff = `-- name: LockStaff :exec
+SELECT pg_advisory_xact_lock(hashtext('users_seq:' || $1::uuid::text))
+`
+
+// The same lock the numbering trigger takes: two adds at once see each other.
+func (q *Queries) LockStaff(ctx context.Context, tenantID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockStaff, tenantID)
+	return err
+}
+
 const lockUser = `-- name: LockUser :one
-SELECT id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone FROM users WHERE tenant_id = $1 AND id = $2 FOR UPDATE
+SELECT id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone, code, seq, username, job_type, department_id, branch_id, gender, joined_on, employed, must_change_password, password_changed_at, updated_at, login_requested_at, login_requested_by, role_pending FROM users WHERE tenant_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockUserParams struct {
@@ -919,8 +1400,72 @@ func (q *Queries) LockUser(ctx context.Context, arg LockUserParams) (User, error
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.Phone,
+		&i.Code,
+		&i.Seq,
+		&i.Username,
+		&i.JobType,
+		&i.DepartmentID,
+		&i.BranchID,
+		&i.Gender,
+		&i.JoinedOn,
+		&i.Employed,
+		&i.MustChangePassword,
+		&i.PasswordChangedAt,
+		&i.UpdatedAt,
+		&i.LoginRequestedAt,
+		&i.LoginRequestedBy,
+		&i.RolePending,
 	)
 	return i, err
+}
+
+const loginByLink = `-- name: LoginByLink :exec
+UPDATE users SET status = 'invited', username = $3, password_hash = NULL, question = NULL, answer_hash = NULL,
+    must_change_password = false, failed_count = 0, lock_count = 0, locked_until = NULL, updated_at = $4::timestamptz
+WHERE tenant_id = $1 AND id = $2
+`
+
+type LoginByLinkParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	Username *string
+	At       time.Time
+}
+
+// A new link: the old password stops working until the person sets one.
+func (q *Queries) LoginByLink(ctx context.Context, arg LoginByLinkParams) error {
+	_, err := q.db.Exec(ctx, loginByLink,
+		arg.TenantID,
+		arg.ID,
+		arg.Username,
+		arg.At,
+	)
+	return err
+}
+
+const loginBySlip = `-- name: LoginBySlip :exec
+UPDATE users SET status = 'active', username = $3, password_hash = $4, question = NULL, answer_hash = NULL,
+    must_change_password = true, failed_count = 0, lock_count = 0, locked_until = NULL, updated_at = $5::timestamptz
+WHERE tenant_id = $1 AND id = $2
+`
+
+type LoginBySlipParams struct {
+	TenantID     uuid.UUID
+	ID           uuid.UUID
+	Username     *string
+	PasswordHash *string
+	At           time.Time
+}
+
+func (q *Queries) LoginBySlip(ctx context.Context, arg LoginBySlipParams) error {
+	_, err := q.db.Exec(ctx, loginBySlip,
+		arg.TenantID,
+		arg.ID,
+		arg.Username,
+		arg.PasswordHash,
+		arg.At,
+	)
+	return err
 }
 
 const makeAdmin = `-- name: MakeAdmin :execrows
@@ -939,6 +1484,23 @@ func (q *Queries) MakeAdmin(ctx context.Context, arg MakeAdminParams) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const newRole = `-- name: NewRole :one
+INSERT INTO roles (tenant_id, name, description) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING id
+`
+
+type NewRoleParams struct {
+	TenantID    uuid.UUID
+	Name        string
+	Description string
+}
+
+func (q *Queries) NewRole(ctx context.Context, arg NewRoleParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, newRole, arg.TenantID, arg.Name, arg.Description)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const openInvite = `-- name: OpenInvite :one
@@ -974,7 +1536,7 @@ func (q *Queries) OpenInvite(ctx context.Context, arg OpenInviteParams) (OpenInv
 }
 
 const person = `-- name: Person :one
-SELECT u.id, u.tenant_id, u.name, u.email, u.status, u.password_hash, u.question, u.answer_hash, u.failed_count, u.lock_count, u.locked_until, u.last_login_at, u.created_at, u.phone,
+SELECT u.id, u.tenant_id, u.name, u.email, u.status, u.password_hash, u.question, u.answer_hash, u.failed_count, u.lock_count, u.locked_until, u.last_login_at, u.created_at, u.phone, u.code, u.seq, u.username, u.job_type, u.department_id, u.branch_id, u.gender, u.joined_on, u.employed, u.must_change_password, u.password_changed_at, u.updated_at, u.login_requested_at, u.login_requested_by, u.role_pending,
     EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
         WHERE ur.tenant_id = u.tenant_id AND ur.user_id = u.id AND r.system_key = 'admin')::boolean AS admin,
     EXISTS (SELECT 1 FROM terms_acceptances a
@@ -1012,6 +1574,21 @@ func (q *Queries) Person(ctx context.Context, arg PersonParams) (PersonRow, erro
 		&i.User.LastLoginAt,
 		&i.User.CreatedAt,
 		&i.User.Phone,
+		&i.User.Code,
+		&i.User.Seq,
+		&i.User.Username,
+		&i.User.JobType,
+		&i.User.DepartmentID,
+		&i.User.BranchID,
+		&i.User.Gender,
+		&i.User.JoinedOn,
+		&i.User.Employed,
+		&i.User.MustChangePassword,
+		&i.User.PasswordChangedAt,
+		&i.User.UpdatedAt,
+		&i.User.LoginRequestedAt,
+		&i.User.LoginRequestedBy,
+		&i.User.RolePending,
 		&i.Admin,
 		&i.Accepted,
 	)
@@ -1122,7 +1699,7 @@ UPDATE users SET
         THEN $3::timestamptz + interval '15 minutes' * power(2, least(lock_count, 6))
         ELSE NULL END
 WHERE tenant_id = $1 AND id = $2 AND (locked_until IS NULL OR locked_until <= $3::timestamptz)
-RETURNING id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone
+RETURNING id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone, code, seq, username, job_type, department_id, branch_id, gender, joined_on, employed, must_change_password, password_changed_at, updated_at, login_requested_at, login_requested_by, role_pending
 `
 
 type RecordFailureParams struct {
@@ -1149,6 +1726,21 @@ func (q *Queries) RecordFailure(ctx context.Context, arg RecordFailureParams) (U
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.Phone,
+		&i.Code,
+		&i.Seq,
+		&i.Username,
+		&i.JobType,
+		&i.DepartmentID,
+		&i.BranchID,
+		&i.Gender,
+		&i.JoinedOn,
+		&i.Employed,
+		&i.MustChangePassword,
+		&i.PasswordChangedAt,
+		&i.UpdatedAt,
+		&i.LoginRequestedAt,
+		&i.LoginRequestedBy,
+		&i.RolePending,
 	)
 	return i, err
 }
@@ -1266,6 +1858,31 @@ func (q *Queries) RequestByBrowser(ctx context.Context, arg RequestByBrowserPara
 	return i, err
 }
 
+const requestLogin = `-- name: RequestLogin :execrows
+UPDATE users SET login_requested_at = $3::timestamptz, login_requested_by = $4::uuid
+WHERE tenant_id = $1 AND id = $2 AND status = 'none' AND employed AND login_requested_at IS NULL
+`
+
+type RequestLoginParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	At       time.Time
+	By       uuid.UUID
+}
+
+func (q *Queries) RequestLogin(ctx context.Context, arg RequestLoginParams) (int64, error) {
+	result, err := q.db.Exec(ctx, requestLogin,
+		arg.TenantID,
+		arg.ID,
+		arg.At,
+		arg.By,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const requests = `-- name: Requests :many
 SELECT r.id, r.tenant_id, r.user_id, r.status, r.attempt, r.ip, r.requested_at, r.pending_until, r.decided_by_name,
     r.decided_at, r.reason, r.window_expires_at, r.finished_at, u.name AS user_name, u.email AS user_email, u.phone AS user_phone
@@ -1364,6 +1981,137 @@ func (q *Queries) RevokeInvites(ctx context.Context, arg RevokeInvitesParams) er
 	return err
 }
 
+const roleHolders = `-- name: RoleHolders :one
+SELECT count(*) FROM user_roles WHERE tenant_id = $1 AND role_id = $2
+`
+
+type RoleHoldersParams struct {
+	TenantID uuid.UUID
+	RoleID   uuid.UUID
+}
+
+func (q *Queries) RoleHolders(ctx context.Context, arg RoleHoldersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, roleHolders, arg.TenantID, arg.RoleID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const roleNameTaken = `-- name: RoleNameTaken :one
+SELECT EXISTS (SELECT 1 FROM roles WHERE tenant_id = $1 AND lower(name) = lower($3) AND id <> $2)
+`
+
+type RoleNameTakenParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	Name     string
+}
+
+func (q *Queries) RoleNameTaken(ctx context.Context, arg RoleNameTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, roleNameTaken, arg.TenantID, arg.ID, arg.Name)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const rolePerms = `-- name: RolePerms :many
+SELECT perm FROM role_permissions WHERE tenant_id = $1 AND role_id = $2 ORDER BY perm
+`
+
+type RolePermsParams struct {
+	TenantID uuid.UUID
+	RoleID   uuid.UUID
+}
+
+func (q *Queries) RolePerms(ctx context.Context, arg RolePermsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, rolePerms, arg.TenantID, arg.RoleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var perm string
+		if err := rows.Scan(&perm); err != nil {
+			return nil, err
+		}
+		items = append(items, perm)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const roles = `-- name: Roles :many
+SELECT r.id, r.name, r.system_key, r.description,
+    coalesce((SELECT array_agg(rp.perm ORDER BY rp.perm) FROM role_permissions rp WHERE rp.tenant_id = r.tenant_id AND rp.role_id = r.id), '{}')::text[] AS perms,
+    (SELECT count(DISTINCT ur.user_id) FROM user_roles ur JOIN users u ON u.tenant_id = ur.tenant_id AND u.id = ur.user_id AND u.employed
+        WHERE ur.tenant_id = r.tenant_id AND ur.role_id = r.id)::integer AS people
+FROM roles r WHERE r.tenant_id = $1
+ORDER BY r.system_key = 'admin' DESC, r.system_key IS NULL, r.created_at, r.name
+`
+
+type RolesRow struct {
+	ID          uuid.UUID
+	Name        string
+	SystemKey   *string
+	Description string
+	Perms       []string
+	People      int32
+}
+
+func (q *Queries) Roles(ctx context.Context, tenantID uuid.UUID) ([]RolesRow, error) {
+	rows, err := q.db.Query(ctx, roles, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RolesRow
+	for rows.Next() {
+		var i RolesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.SystemKey,
+			&i.Description,
+			&i.Perms,
+			&i.People,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const seedRole = `-- name: SeedRole :one
+INSERT INTO roles (tenant_id, name, system_key, description) VALUES ($1, $2, $3, $4)
+ON CONFLICT DO NOTHING RETURNING id
+`
+
+type SeedRoleParams struct {
+	TenantID    uuid.UUID
+	Name        string
+	SystemKey   *string
+	Description string
+}
+
+func (q *Queries) SeedRole(ctx context.Context, arg SeedRoleParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, seedRole,
+		arg.TenantID,
+		arg.Name,
+		arg.SystemKey,
+		arg.Description,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const setBackoff = `-- name: SetBackoff :exec
 UPDATE reset_backoff SET day_key = $3, attempts = $4, next_allowed_at = $5 WHERE tenant_id = $1 AND email_hash = $2
 `
@@ -1387,8 +2135,80 @@ func (q *Queries) SetBackoff(ctx context.Context, arg SetBackoffParams) error {
 	return err
 }
 
+const setEmployed = `-- name: SetEmployed :exec
+UPDATE users SET employed = $3, updated_at = $4::timestamptz WHERE tenant_id = $1 AND id = $2
+`
+
+type SetEmployedParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	Employed bool
+	At       time.Time
+}
+
+func (q *Queries) SetEmployed(ctx context.Context, arg SetEmployedParams) error {
+	_, err := q.db.Exec(ctx, setEmployed,
+		arg.TenantID,
+		arg.ID,
+		arg.Employed,
+		arg.At,
+	)
+	return err
+}
+
+const setLoginStatus = `-- name: SetLoginStatus :exec
+UPDATE users SET status = $3, updated_at = $4::timestamptz WHERE tenant_id = $1 AND id = $2
+`
+
+type SetLoginStatusParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	Status   string
+	At       time.Time
+}
+
+func (q *Queries) SetLoginStatus(ctx context.Context, arg SetLoginStatusParams) error {
+	_, err := q.db.Exec(ctx, setLoginStatus,
+		arg.TenantID,
+		arg.ID,
+		arg.Status,
+		arg.At,
+	)
+	return err
+}
+
+const setOwnPassword = `-- name: SetOwnPassword :execrows
+UPDATE users SET password_hash = $3, question = coalesce($4, question), answer_hash = coalesce($5, answer_hash),
+    must_change_password = false, password_changed_at = $6::timestamptz, updated_at = $6::timestamptz
+WHERE tenant_id = $1 AND id = $2 AND status = 'active' AND must_change_password
+`
+
+type SetOwnPasswordParams struct {
+	TenantID     uuid.UUID
+	ID           uuid.UUID
+	PasswordHash *string
+	Question     *string
+	AnswerHash   *string
+	At           time.Time
+}
+
+func (q *Queries) SetOwnPassword(ctx context.Context, arg SetOwnPasswordParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setOwnPassword,
+		arg.TenantID,
+		arg.ID,
+		arg.PasswordHash,
+		arg.Question,
+		arg.AnswerHash,
+		arg.At,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setPassword = `-- name: SetPassword :execrows
-UPDATE users SET password_hash = $3, failed_count = 0, lock_count = 0, locked_until = NULL
+UPDATE users SET password_hash = $3, password_changed_at = now(), must_change_password = false, failed_count = 0, lock_count = 0, locked_until = NULL
 WHERE tenant_id = $1 AND id = $2 AND status = 'active'
 `
 
@@ -1467,6 +2287,21 @@ func (q *Queries) SetRequestStatus(ctx context.Context, arg SetRequestStatusPara
 	return err
 }
 
+const setRolePending = `-- name: SetRolePending :exec
+UPDATE users SET role_pending = $3 WHERE tenant_id = $1 AND id = $2
+`
+
+type SetRolePendingParams struct {
+	TenantID    uuid.UUID
+	ID          uuid.UUID
+	RolePending bool
+}
+
+func (q *Queries) SetRolePending(ctx context.Context, arg SetRolePendingParams) error {
+	_, err := q.db.Exec(ctx, setRolePending, arg.TenantID, arg.ID, arg.RolePending)
+	return err
+}
+
 const signedIn = `-- name: SignedIn :execrows
 UPDATE users SET failed_count = 0, lock_count = 0, locked_until = NULL, last_login_at = $3::timestamptz
 WHERE tenant_id = $1 AND id = $2 AND status = 'active' AND (locked_until IS NULL OR locked_until <= $3::timestamptz)
@@ -1484,6 +2319,144 @@ func (q *Queries) SignedIn(ctx context.Context, arg SignedInParams) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const staffList = `-- name: StaffList :many
+SELECT u.id, u.code, u.name, u.email, u.phone, u.username, u.job_type, u.department_id, u.branch_id, u.status,
+    u.employed, u.last_login_at, u.must_change_password, u.login_requested_at, u.role_pending,
+    EXISTS (SELECT 1 FROM user_invites i WHERE i.tenant_id = u.tenant_id AND i.user_id = u.id AND i.accepted_at IS NULL
+        AND i.revoked_at IS NULL AND i.expires_at > $2::timestamptz)::boolean AS link_open
+FROM users u
+WHERE u.tenant_id = $1 AND ($3::uuid IS NULL OR u.branch_id = $3)
+ORDER BY u.employed DESC, u.seq
+`
+
+type StaffListParams struct {
+	TenantID uuid.UUID
+	At       time.Time
+	Branch   *uuid.UUID
+}
+
+type StaffListRow struct {
+	ID                 uuid.UUID
+	Code               string
+	Name               string
+	Email              string
+	Phone              *string
+	Username           *string
+	JobType            string
+	DepartmentID       *uuid.UUID
+	BranchID           *uuid.UUID
+	Status             string
+	Employed           bool
+	LastLoginAt        *time.Time
+	MustChangePassword bool
+	LoginRequestedAt   *time.Time
+	RolePending        bool
+	LinkOpen           bool
+}
+
+func (q *Queries) StaffList(ctx context.Context, arg StaffListParams) ([]StaffListRow, error) {
+	rows, err := q.db.Query(ctx, staffList, arg.TenantID, arg.At, arg.Branch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaffListRow
+	for rows.Next() {
+		var i StaffListRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.Email,
+			&i.Phone,
+			&i.Username,
+			&i.JobType,
+			&i.DepartmentID,
+			&i.BranchID,
+			&i.Status,
+			&i.Employed,
+			&i.LastLoginAt,
+			&i.MustChangePassword,
+			&i.LoginRequestedAt,
+			&i.RolePending,
+			&i.LinkOpen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffRoles = `-- name: StaffRoles :many
+SELECT ur.user_id, ur.role_id, ur.branch_id, r.name, r.system_key FROM user_roles ur
+JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
+JOIN users u ON u.tenant_id = ur.tenant_id AND u.id = ur.user_id
+WHERE ur.tenant_id = $1 AND ($2::uuid IS NULL OR ur.user_id = $2)
+    AND ($3::uuid IS NULL OR u.branch_id = $3)
+ORDER BY r.name, ur.branch_id NULLS FIRST
+`
+
+type StaffRolesParams struct {
+	TenantID uuid.UUID
+	UserID   *uuid.UUID
+	Branch   *uuid.UUID
+}
+
+type StaffRolesRow struct {
+	UserID    uuid.UUID
+	RoleID    uuid.UUID
+	BranchID  *uuid.UUID
+	Name      string
+	SystemKey *string
+}
+
+func (q *Queries) StaffRoles(ctx context.Context, arg StaffRolesParams) ([]StaffRolesRow, error) {
+	rows, err := q.db.Query(ctx, staffRoles, arg.TenantID, arg.UserID, arg.Branch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaffRolesRow
+	for rows.Next() {
+		var i StaffRolesRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.RoleID,
+			&i.BranchID,
+			&i.Name,
+			&i.SystemKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staffTwin = `-- name: StaffTwin :one
+SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND lower(name) = lower($2) AND phone = $3 AND employed)
+`
+
+type StaffTwinParams struct {
+	TenantID uuid.UUID
+	Name     string
+	Phone    *string
+}
+
+func (q *Queries) StaffTwin(ctx context.Context, arg StaffTwinParams) (bool, error) {
+	row := q.db.QueryRow(ctx, staffTwin, arg.TenantID, arg.Name, arg.Phone)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const startBackoff = `-- name: StartBackoff :exec
@@ -1594,7 +2567,7 @@ func (q *Queries) TrustedUntil(ctx context.Context, arg TrustedUntilParams) (tim
 }
 
 const updateInvited = `-- name: UpdateInvited :one
-UPDATE users SET name = $3, email = $4 WHERE tenant_id = $1 AND id = $2 AND status = 'invited' RETURNING id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone
+UPDATE users SET name = $3, email = $4 WHERE tenant_id = $1 AND id = $2 AND status = 'invited' RETURNING id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone, code, seq, username, job_type, department_id, branch_id, gender, joined_on, employed, must_change_password, password_changed_at, updated_at, login_requested_at, login_requested_by, role_pending
 `
 
 type UpdateInvitedParams struct {
@@ -1627,6 +2600,21 @@ func (q *Queries) UpdateInvited(ctx context.Context, arg UpdateInvitedParams) (U
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.Phone,
+		&i.Code,
+		&i.Seq,
+		&i.Username,
+		&i.JobType,
+		&i.DepartmentID,
+		&i.BranchID,
+		&i.Gender,
+		&i.JoinedOn,
+		&i.Employed,
+		&i.MustChangePassword,
+		&i.PasswordChangedAt,
+		&i.UpdatedAt,
+		&i.LoginRequestedAt,
+		&i.LoginRequestedBy,
+		&i.RolePending,
 	)
 	return i, err
 }
@@ -1673,7 +2661,7 @@ func (q *Queries) UsageByRole(ctx context.Context, arg UsageByRoleParams) ([]Usa
 
 const userByEmail = `-- name: UserByEmail :one
 
-SELECT id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone FROM users WHERE tenant_id = $1 AND email = $2::text::citext
+SELECT id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone, code, seq, username, job_type, department_id, branch_id, gender, joined_on, employed, must_change_password, password_changed_at, updated_at, login_requested_at, login_requested_by, role_pending FROM users WHERE tenant_id = $1 AND email <> '' AND email = $2::text::citext
 `
 
 type UserByEmailParams struct {
@@ -1700,6 +2688,114 @@ func (q *Queries) UserByEmail(ctx context.Context, arg UserByEmailParams) (User,
 		&i.LastLoginAt,
 		&i.CreatedAt,
 		&i.Phone,
+		&i.Code,
+		&i.Seq,
+		&i.Username,
+		&i.JobType,
+		&i.DepartmentID,
+		&i.BranchID,
+		&i.Gender,
+		&i.JoinedOn,
+		&i.Employed,
+		&i.MustChangePassword,
+		&i.PasswordChangedAt,
+		&i.UpdatedAt,
+		&i.LoginRequestedAt,
+		&i.LoginRequestedBy,
+		&i.RolePending,
+	)
+	return i, err
+}
+
+const userByID = `-- name: UserByID :one
+SELECT id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone, code, seq, username, job_type, department_id, branch_id, gender, joined_on, employed, must_change_password, password_changed_at, updated_at, login_requested_at, login_requested_by, role_pending FROM users WHERE tenant_id = $1 AND id = $2
+`
+
+type UserByIDParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) UserByID(ctx context.Context, arg UserByIDParams) (User, error) {
+	row := q.db.QueryRow(ctx, userByID, arg.TenantID, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Name,
+		&i.Email,
+		&i.Status,
+		&i.PasswordHash,
+		&i.Question,
+		&i.AnswerHash,
+		&i.FailedCount,
+		&i.LockCount,
+		&i.LockedUntil,
+		&i.LastLoginAt,
+		&i.CreatedAt,
+		&i.Phone,
+		&i.Code,
+		&i.Seq,
+		&i.Username,
+		&i.JobType,
+		&i.DepartmentID,
+		&i.BranchID,
+		&i.Gender,
+		&i.JoinedOn,
+		&i.Employed,
+		&i.MustChangePassword,
+		&i.PasswordChangedAt,
+		&i.UpdatedAt,
+		&i.LoginRequestedAt,
+		&i.LoginRequestedBy,
+		&i.RolePending,
+	)
+	return i, err
+}
+
+const userByLogin = `-- name: UserByLogin :one
+SELECT id, tenant_id, name, email, status, password_hash, question, answer_hash, failed_count, lock_count, locked_until, last_login_at, created_at, phone, code, seq, username, job_type, department_id, branch_id, gender, joined_on, employed, must_change_password, password_changed_at, updated_at, login_requested_at, login_requested_by, role_pending FROM users WHERE tenant_id = $1 AND ((email <> '' AND email = $2::text::citext) OR username = $2::text::citext)
+`
+
+type UserByLoginParams struct {
+	TenantID uuid.UUID
+	Login    string
+}
+
+// A username never holds an @, so at most one row matches.
+func (q *Queries) UserByLogin(ctx context.Context, arg UserByLoginParams) (User, error) {
+	row := q.db.QueryRow(ctx, userByLogin, arg.TenantID, arg.Login)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Name,
+		&i.Email,
+		&i.Status,
+		&i.PasswordHash,
+		&i.Question,
+		&i.AnswerHash,
+		&i.FailedCount,
+		&i.LockCount,
+		&i.LockedUntil,
+		&i.LastLoginAt,
+		&i.CreatedAt,
+		&i.Phone,
+		&i.Code,
+		&i.Seq,
+		&i.Username,
+		&i.JobType,
+		&i.DepartmentID,
+		&i.BranchID,
+		&i.Gender,
+		&i.JoinedOn,
+		&i.Employed,
+		&i.MustChangePassword,
+		&i.PasswordChangedAt,
+		&i.UpdatedAt,
+		&i.LoginRequestedAt,
+		&i.LoginRequestedBy,
+		&i.RolePending,
 	)
 	return i, err
 }
@@ -1726,6 +2822,52 @@ func (q *Queries) UserNames(ctx context.Context, ids []uuid.UUID) ([]UserNamesRo
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const usernameTaken = `-- name: UsernameTaken :one
+SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND username = $3::text::citext AND id <> $2)
+`
+
+type UsernameTakenParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	Username string
+}
+
+func (q *Queries) UsernameTaken(ctx context.Context, arg UsernameTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, usernameTaken, arg.TenantID, arg.ID, arg.Username)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const usernames = `-- name: Usernames :many
+SELECT username::text FROM users WHERE tenant_id = $1 AND username LIKE $2::text || '%'
+`
+
+type UsernamesParams struct {
+	TenantID uuid.UUID
+	Prefix   string
+}
+
+func (q *Queries) Usernames(ctx context.Context, arg UsernamesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, usernames, arg.TenantID, arg.Prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var username string
+		if err := rows.Scan(&username); err != nil {
+			return nil, err
+		}
+		items = append(items, username)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

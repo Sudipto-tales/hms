@@ -49,9 +49,9 @@ hours. The checklist ticks each step automatically. Moving to another branch sho
 hours and price overrides.
 
 ## Done when
-- [ ] Every setting is branch-aware where the demo shows it.
-- [ ] Checklist items tick from real data, never by hand.
-- [ ] GSTIN and PAN are validated; bank details are encrypted and shown masked.
+- [x] Every setting is branch-aware where the demo shows it.
+- [x] Checklist items tick from real data, never by hand.
+- [x] GSTIN and PAN are validated; bank details are encrypted and shown masked.
 
 ## Notes / decisions
 - **G30 decided by the user (2026-12-12): manual KYC, no automatic bank check.**
@@ -70,5 +70,6 @@ hours and price overrides.
   - Setup checklist: `settings.Register(step{key, done func})` read by a dashboard card; ticks from real data.
   - **As built (12a):** migration 000024 (`settings_*`, `branches.area/main`, `one_main_branch`). Policy is read by `hospitalauth` through `Policies` (Redis 1 min, dropped on save): idle 5–30 (not 60: never longer than the platform's 30), staff second check, support never → `support_off`. Single session is always on (shown, not a switch). Password expiry → 04b (needs staff passwords). PUT security is `.Own()`; add `.Again()` when 12c builds hospital re-auth. Tax in basis points (`rate_bp`); "rate" typed as percent text. Tax step ticks on first save (`tax_reviewed_at`). Logo stays in the platform theme (step 06). Other modules add checklist steps with `Set.Register` (pass `*settings.Service`).
 - [x] 12b Departments page (pages-care `renderDepartments`, `deptForm`): head of department, linked services; service tariffs with per-branch override and CSV import/export with a row-level error report. Built 2026-12-12.
+  - **As built (12c):** migration 000026 (`settings_account`, `settings_kyc`, `settings_bank`; hms_app may update tenants' gstin/state/city/address). Org: legal name + reg no stay in `settings_profile`; GSTIN through `tenant.SetBuyer` (checksum, PAN inside, state code: `validate.GSTINChecks`). Contact: lines kept in `settings_account`, one-line address + city + state into `tenants` (state must match the GSTIN). Bank: `.Again().Own()`, sealed with `crypto.Box` owner `bank:<tenant>`, only last 4 shown/logged, back to Pending, every admin emailed. KYC: PUT `/account/kyc/{pan|gst|registration|cheque}` raw body (PDF/PNG/JPEG by content, 5 MB, `usage.Room`), old file removed after commit. Console: tab "KYC & bank", perm `kyc:verify` (Owner, Finance); review sends `seen` (uploadedAt/changedAt) → 409 `changed` if replaced; audited in both logs; a rejection emails the admins the reason. Hospital re-auth: POST `/auth/reauth` (password, 5 min, wrong ones count toward the lock); PUT `/settings/security` now `.Again()`. Checklist step `account` (PAN, address, bank, 3 papers sent; review blocks nothing). Not built: the demo's "Owner & security" and "Recent changes" cards (the Audit Log page covers changes).
   - **As built (12b):** migration 000025. Departments stay per branch (tenant functions in `tenant/departments.go`); head = an active hospital account (`hospitalauth.People`, no key into `users`). The demo's "Services offered" text field became a note linking to Settings › Service prices (no demo screen; built from the kit): a service is a tariff with a department, so the card's chips are real prices. Tariffs: `settings_tariffs` (code unique, paise, tax rule id) + `settings_tariff_prices` (branch's own price). Tax rules now keep their ids on save; one used by a price can't be removed (`tax_in_use`). CSV: `code,name,department,tax,price,price: <branch>`; ₹ text, never floats; 1 MB, 2000 rows; all or nothing; problems keyed `row.column`, first 100 shown; export escapes formulas. Checklist: `departments`, `fees`.
-- [ ] 12c Account Details (pages-admin `renderAccount`): PAN + GSTIN checks, billing address; manual KYC (G30 above) with the console review on the Tenant page; bank account encrypted and masked.
+- [x] 12c Account Details (pages-admin `renderAccount`): PAN + GSTIN checks, billing address; manual KYC (G30 above) with the console review on the Tenant page; bank account encrypted and masked.

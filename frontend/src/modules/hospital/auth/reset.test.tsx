@@ -4,8 +4,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { fail, server, type Reply } from '../../../test/server.ts'
 import HospitalApp from '../HospitalApp.tsx'
 import type { Me } from '../session.ts'
+import { ADMIN_PERMS } from '../../../test/fixtures.ts'
 
-const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, modules: {}, terms: '', trustedUntil: null, subscription: null, contact: null, ...over })
+const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, perms: ADMIN_PERMS, modules: {}, terms: '', trustedUntil: null, subscription: null, contact: null, ...over })
 const out = fail(401, 'not_signed_in')
 const ok: Reply = { status: 204 }
 const approved = { state: 'approved', seconds: 290, sentTo: 'a•••o@sun.example' }
@@ -45,10 +46,11 @@ test('the whole reset: ask, wait, approved, code, password, captcha, done', asyn
     'POST /auth/reset/code': [fail(401, 'bad_code', 'That code is wrong or has expired.'), ok],
     'POST /auth/reset/password': [{ body: { done: false, sum: '20 + 3' } }, { body: { done: false, sum: '30 + 4' } }, { body: { done: true, sum: '' } }],
   })
-  await type('Email', 'asha@sun.example')
+  await click('The hospital’s admin')
+  await type('Username or email', 'asha@sun.example')
   await click('Send request')
   await screen.findByText('Sent to HMS support')
-  expect(s.calls.find((c) => c.route === 'POST /auth/reset/request')?.body).toEqual({ email: 'asha@sun.example' })
+  expect(s.calls.find((c) => c.route === 'POST /auth/reset/request')?.body).toEqual({ login: 'asha@sun.example', as: 'admin' })
   // Asked again every 3 seconds until approved.
   await tick(3000)
   await tick(3000)
@@ -83,15 +85,16 @@ test('try later, rejected, and expired', async () => {
     'POST /auth/reset/status': [{ body: { state: 'none' } }, { body: { state: 'rejected', reason: 'Owner says they didn’t ask' } }],
     'POST /auth/reset/request': [fail(429, 'try_later', 'A request was sent a short while ago. Try again in 5 min.'), { body: { state: 'pending' } }],
   })
-  await type('Email', 'asha@sun.example')
+  await click('The hospital’s admin')
+  await type('Username or email', 'asha@sun.example')
   await click('Send request')
   await screen.findByText('A request was sent a short while ago. Try again in 5 min.')
-  expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('asha@sun.example')
+  expect((screen.getByLabelText('Username or email') as HTMLInputElement).value).toBe('asha@sun.example')
   await click('Send request')
   await screen.findByText('Not approved')
   screen.getByText('Reason: Owner says they didn’t ask')
   await click('Ask again')
-  await screen.findByRole('button', { name: 'Send request' })
+  await screen.findByRole('button', { name: 'Continue' }) // the form starts over, on the staff path
 })
 
 test('the window running out asks the server, which says expired', async () => {
@@ -161,4 +164,18 @@ test('in a support session the consent switch is locked', async () => {
   await screen.findByText('Allowed until you turn it off.')
   expect((screen.getByRole('switch', { name: 'Allow platform support to access my account' }) as HTMLButtonElement).disabled).toBe(true)
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+})
+
+test('staff: a code at once, sent to the phone or email on file', async () => {
+  const s = open('/forgot', {
+    'POST /auth/reset/status': [{ body: { state: 'none' } }, { body: { state: 'approved', seconds: 300 } }, { body: { state: 'otp_sent', seconds: 290, wait: 30 } }],
+    'POST /auth/reset/request': { body: { state: 'approved' } },
+    'POST /auth/reset/send': { body: { wait: 30 } },
+  })
+  await type('Username or email', 'priya.das')
+  await click('Continue')
+  await screen.findByText('Get a code — finish within 5 minutes')
+  expect(s.calls.find((c) => c.route === 'POST /auth/reset/request')?.body).toEqual({ login: 'priya.das', as: 'staff' })
+  await click('Send the code')
+  await screen.findByText(/sent to the phone or email on your account/)
 })

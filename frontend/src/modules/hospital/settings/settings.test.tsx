@@ -4,8 +4,9 @@ import { fail, server } from '../../../test/server.ts'
 import HospitalApp from '../HospitalApp.tsx'
 import type { Me } from '../session.ts'
 import { bpToPercent } from './settings.ts'
+import { ADMIN_PERMS } from '../../../test/fixtures.ts'
 
-const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, modules: {}, terms: '', trustedUntil: null, subscription: null, contact: null, ...over })
+const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, perms: ADMIN_PERMS, modules: {}, terms: '', trustedUntil: null, subscription: null, contact: null, ...over })
 const profile = { profile: { legalName: 'Sun Hospitals Pvt Ltd', regNo: 'WB/1', phone: '033 2456 7890', email: 'desk@sun.in', address: '12 Park Street' }, name: 'Sun', slug: 'sun', gstin: '19AAACS1234F1Z5', state: 'West Bengal' }
 const branches = { branches: [{ id: 'b1', name: 'Main', area: 'Park Street', main: true, active: true }, { id: 'b2', name: 'Salt Lake', area: 'Sector V', main: false, active: true }], limit: 2 }
 const tax = { rules: [{ id: 't1', service: 'Consultation', code: '9993', exempt: true, rateBp: 0 }, { id: 't2', service: 'Medicines', code: '3004', exempt: false, rateBp: 500 }], invoicePrefix: 'INV-', rounding: 'rupee', fyStart: 4, reviewed: false }
@@ -132,7 +133,7 @@ test('hours: closing before opening is caught here; holidays add and remove', as
 
 test('security: idle range checked here, support never explained, a support session can’t save', async () => {
   const s = open('/settings?tab=security', {
-    'GET /settings/security': { body: { idleMinutes: 30, staffSecondCheck: false, supportAccess: 'approval' } },
+    'GET /settings/security': { body: { idleMinutes: 30, staffSecondCheck: false, supportAccess: 'approval', passwordDays: 90 } },
     'PUT /settings/security': (b: any) => ({ body: b }),
   })
   const idle = await screen.findByLabelText('Auto sign-out after (min)')
@@ -145,7 +146,7 @@ test('security: idle range checked here, support never explained, a support sess
   screen.getByText(/can’t open any account in your hospital/)
   fireEvent.click(screen.getByRole('button', { name: 'Save security' }))
   await screen.findByText('Security saved')
-  expect(s.calls.find((c) => c.route === 'PUT /settings/security')?.body).toEqual({ idleMinutes: 10, staffSecondCheck: true, supportAccess: 'never' })
+  expect(s.calls.find((c) => c.route === 'PUT /settings/security')?.body).toEqual({ idleMinutes: 10, staffSecondCheck: true, supportAccess: 'never', passwordDays: 90 })
 })
 
 test('a support session sees security but has no save button', async () => {
@@ -166,7 +167,7 @@ test('plan tab lists modules, and a load failure offers retry', async () => {
 })
 
 test('staff have no settings', async () => {
-  open('/settings', {}, me({ user: { id: 'u2', name: 'Ravi', email: 'r@sun.example', admin: false } }))
+  open('/settings', {}, me({ user: { id: 'u2', name: 'Ravi', email: 'r@sun.example', admin: false }, perms: [] }))
   await screen.findByText('No access')
   expect(screen.queryByRole('link', { name: 'Settings' })).toBeNull()
 })

@@ -35,6 +35,13 @@ func (f Fields) Text(field string, s *string, limit int) {
 	}
 }
 
+// Optional is Text that may be left empty.
+func (f Fields) Optional(field string, s *string, limit int) {
+	if *s = strings.TrimSpace(*s); *s != "" {
+		f.Text(field, s, limit)
+	}
+}
+
 // Note is optional text that may run over several lines.
 func (f Fields) Note(field string, s *string, limit int) {
 	*s = strings.TrimSpace(strings.ReplaceAll(*s, "\r\n", "\n"))
@@ -61,6 +68,20 @@ func (f Fields) Email(field string, s *string) {
 	local, domain, _ := strings.Cut(*s, "@")
 	if len(local) > 64 || !emailDomain.MatchString(domain) {
 		f.Add(field, "Enter a valid email address.")
+	}
+}
+
+var username = regexp.MustCompile(`^[a-z0-9._-]{3,40}$`)
+
+// Username is a sign-in name: 3–40 of a–z 0–9 . _ -, kept in lower case. It never holds an @.
+func (f Fields) Username(field string, s *string) {
+	f.Text(field, s, 40)
+	if _, bad := f[field]; bad {
+		return
+	}
+	*s = strings.ToLower(*s)
+	if !username.MatchString(*s) {
+		f.Add(field, "Use 3–40 letters, digits, dots, dashes or underscores.")
 	}
 }
 

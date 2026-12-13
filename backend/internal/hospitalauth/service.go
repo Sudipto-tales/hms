@@ -63,6 +63,7 @@ type Service struct {
 	Subscriptions Subscriptions
 	Team          Team     // told of password reset requests
 	Policies      Policies // nil: DefaultPolicy
+	Messages      Messages // the hospital's own channels; nil: HMS's email only
 }
 
 func (s *Service) sessions(t tenant.Tenant) *session.Store {
@@ -154,6 +155,9 @@ func clock(at time.Time) string {
 
 // alert emails in the background: a mail failure doesn't fail the request.
 func (s *Service) alert(to, subject, text string) {
+	if to == "" { // staff without email
+		return
+	}
 	safe.Go("email", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -170,13 +174,13 @@ type signedIn struct {
 }
 
 // login gives a session, or the second check an admin needs on a new device.
-func (s *Service) login(ctx context.Context, t tenant.Tenant, email, pw, device string, c httpx.Client) (in *signedIn, ck *check, err error) {
+func (s *Service) login(ctx context.Context, t tenant.Tenant, login, pw, device string, c httpx.Client) (in *signedIn, ck *check, err error) {
 	if err := s.limit(ctx, t, "login", c, 100); err != nil {
 		return nil, nil, err
 	}
 	var u hospitaldb.User
 	err = s.in(ctx, t, func(_ pgx.Tx, q *hospitaldb.Queries) error {
-		u, err = q.UserByEmail(ctx, hospitaldb.UserByEmailParams{TenantID: t.ID, Email: email})
+		u, err = q.UserByLogin(ctx, hospitaldb.UserByLoginParams{TenantID: t.ID, Login: login})
 		return err
 	})
 	known := err == nil
@@ -194,7 +198,7 @@ func (s *Service) login(ctx context.Context, t tenant.Tenant, email, pw, device 
 	}
 	switch {
 	case !known:
-		// The typed email isn't logged: people sometimes type their password there.
+		// What was typed isn't logged: people sometimes type their password there.
 		err = s.log(ctx, t, s.event(nil, "login.failed", c, map[string]string{"reason": "unknown account"}))
 	case !usable:
 		reason := u.Status
@@ -223,7 +227,8 @@ func (s *Service) admit(ctx context.Context, t tenant.Tenant, u hospitaldb.User,
 	if err != nil {
 		return nil, nil, err
 	}
-	if p.Admin || pol.StaffSecondCheck {
+	// A printed slip's first sign-in can only set a password, and then signs out: the check comes next time.
+	if (p.Admin || pol.StaffSecondCheck) && (!u.MustChangePassword || u.Question != nil) {
 		until, err := s.trustedUntil(ctx, t, u.ID, device)
 		if err != nil {
 			return nil, nil, err
@@ -284,6 +289,9 @@ func (s *Service) finish(ctx context.Context, t tenant.Tenant, user uuid.UUID, f
 				return err
 			}
 		}
+		if err := s.expire(ctx, t, q, user); err != nil {
+			return err
+		}
 		return audit.Tenant(ctx, tx, t.ID, s.event(&user, "login.success", f.client, map[string]string{"check": f.how}))
 	})
 	if err != nil {
@@ -308,7 +316,11 @@ func (s *Service) finish(ctx context.Context, t tenant.Tenant, user uuid.UUID, f
 			"Hello %s,\n\nYour account signed in on a new device.\n\nTime: %s\nIP address: %s\nDevice: %s\n\nIf this wasn't you, tell HMS support now.",
 			p.User.Name, clock(s.Now()), f.client.IP, deviceName(f.client.UserAgent)))
 	}
-	out.me, err = s.me(ctx, t, Principal{User: p.User, Admin: p.Admin, Accepted: p.Accepted}, device)
+	who, err := s.principalOf(ctx, t, p)
+	if err != nil {
+		return nil, err
+	}
+	out.me, err = s.me(ctx, t, who, device)
 	return out, err
 }
 
@@ -406,7 +418,7 @@ func (s *Service) acceptInvite(ctx context.Context, t tenant.Tenant, b *acceptBo
 		if n != 1 {
 			return errInvite
 		}
-		n, err = q.Activate(ctx, hospitaldb.ActivateParams{TenantID: t.ID, ID: inv.UserID, PasswordHash: &hash, Question: &b.Question, AnswerHash: &answer})
+		n, err = q.Activate(ctx, hospitaldb.ActivateParams{TenantID: t.ID, ID: inv.UserID, PasswordHash: &hash, Question: &b.Question, AnswerHash: &answer, At: s.Now()})
 		if err != nil {
 			return err
 		}

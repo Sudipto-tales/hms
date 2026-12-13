@@ -1,4 +1,4 @@
-import { ChevronDown, CircleX, HeartPulse, Hospital, LaptopMinimalCheck, LifeBuoy, LogOut, VenetianMask } from 'lucide-react'
+import { Building2, Check, ChevronDown, ChevronsUpDown, CircleX, HeartPulse, Hospital, LaptopMinimalCheck, LifeBuoy, LogOut, VenetianMask } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
@@ -10,7 +10,10 @@ import { Failed, Loading } from '../../ui/states.tsx'
 import { initials, TONES } from '../../ui/styles.ts'
 import { toast } from '../../ui/toast.ts'
 import { hospital } from './api.ts'
+import { ReauthDialog } from './auth/ReauthDialog.tsx'
 import { TermsPage } from './auth/TermsPage.tsx'
+import { OwnPasswordPage } from './auth/OwnPasswordPage.tsx'
+import { branchId, setBranch } from './branch.ts'
 import { MENU, OPEN_WHEN_ENDED, visible } from './menu.ts'
 import { hasEnded, useHospital, useMe, useSession, type Me } from './session.ts'
 import { Banner, Ended } from './subscription/Ended.tsx'
@@ -21,8 +24,22 @@ export function RequireSession() {
   if (state.status === 'loading') return <Loading />
   if (state.status === 'failed') return <Failed onRetry={retry} />
   if (state.status === 'out') return <Navigate to="/login" replace state={{ from: pathname + search }} />
+  if (state.me.user.mustChangePassword) return <OwnPasswordPage me={state.me} />
   if (state.me.terms) return <TermsPage me={state.me} />
+  if (!state.me.branch && state.me.branches?.length) return <PickBranch me={state.me} />
   return <Shell />
+}
+
+/** Chooses the branch to work in (the last one used, else the first) and asks what it allows there. */
+function PickBranch({ me }: { me: Me }) {
+  const { signIn } = useSession()
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const ids = (me.branches ?? []).map((b) => b.id)
+    setBranch(ids.includes(branchId()) ? branchId() : ids[0])
+    hospital.get<Me>('/auth/me').then(signIn, (e) => { if (!isSessionOver(e)) setFailed(true) })
+  }, [me, signIn])
+  return failed ? <Failed onRetry={() => window.location.reload()} /> : <Loading />
 }
 
 function Shell() {
@@ -83,15 +100,43 @@ function Shell() {
     </Menu>
   )
 
-  const place = (
-    <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 p-2 dark:border-slate-700">
+  const branches = me.branches ?? []
+  const here = branches.find((b) => b.id === me.branch)
+  const switchTo = (id: string) => {
+    setBranch(id)
+    hospital.get<Me>('/auth/me').then((next) => {
+      signIn(next)
+      toast(t('hshell.branchSwitched'), branches.find((b) => b.id === id)?.name ?? '', 'teal', Building2)
+    }, (e) => { if (!isSessionOver(e)) toast((e as ApiError).message, '', 'rose', CircleX) })
+  }
+  const placeInner = (
+    <>
       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900"><Hospital className="h-4 w-4" /></span>
-      <span className="sb-label min-w-0 flex-1">
+      <span className="sb-label min-w-0 flex-1 text-left">
         <span className="block truncate text-[13px] font-semibold text-slate-900 dark:text-white">{name}</span>
-        <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{window.location.hostname}</span>
+        <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{here?.name ?? window.location.hostname}</span>
       </span>
-    </div>
+    </>
   )
+  const place = branches.length > 1 ? (
+    <Menu
+      label={t('hshell.branches', { name })}
+      width="w-64"
+      className="flex w-full items-center gap-2.5 rounded-xl border border-slate-200 p-2 text-left transition hover:border-teal-300 hover:bg-teal-50/40 dark:border-slate-700 dark:hover:border-teal-700 dark:hover:bg-teal-500/5"
+      trigger={<>{placeInner}<ChevronsUpDown className="sb-label h-4 w-4 text-slate-400" /></>}
+    >
+      {(close) => (
+        <>
+          <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{t('hshell.branches', { name })}</p>
+          {branches.map((b) => (
+            <button key={b.id} type="button" role="menuitem" className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-slate-100 dark:hover:bg-slate-700" onClick={() => { close(); if (b.id !== me.branch) switchTo(b.id) }}>
+              <Building2 className="h-4 w-4 text-slate-400" /><span className="flex-1">{b.name}</span>{b.id === me.branch && <Check className="h-4 w-4 text-teal-600" />}
+            </button>
+          ))}
+        </>
+      )}
+    </Menu>
+  ) : <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 p-2 dark:border-slate-700">{placeInner}</div>
 
   return (
     <AppShell
@@ -103,6 +148,7 @@ function Shell() {
     >
       {me.persona && <PersonaBar persona={me.persona} name={me.user.name} onEnd={() => void signOut()} />}
       {closed ? <Ended /> : <><Banner /><Outlet /></>}
+      <ReauthDialog />
     </AppShell>
   )
 }

@@ -4,10 +4,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { fail, server } from '../../../test/server.ts'
 import HospitalApp from '../HospitalApp.tsx'
 import type { Me, Subscription } from '../session.ts'
+import { ADMIN_PERMS } from '../../../test/fixtures.ts'
 
 const sub = (status: Subscription['status'], daysLeft = 9): Subscription => ({ status, renewsAt: '2027-01-04T00:00:00Z', graceEndsAt: '2027-01-11T00:00:00Z', daysLeft })
-const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, modules: {}, terms: '', trustedUntil: null, subscription: sub('active', 40), contact: null, ...over })
-const staff = (over: Partial<Me> = {}) => me({ user: { id: 'u2', name: 'Priya Das', email: 'priya@sun.example', admin: false }, ...over })
+const me = (over: Partial<Me> = {}): Me => ({ user: { id: 'u1', name: 'Asha Rao', email: 'asha@sun.example', admin: true }, perms: ADMIN_PERMS, modules: {}, terms: '', trustedUntil: null, subscription: sub('active', 40), contact: null, ...over })
+const staff = (over: Partial<Me> = {}) => me({ user: { id: 'u2', name: 'Priya Das', email: 'priya@sun.example', admin: false }, perms: [], ...over })
 const invoice = { id: 'i1', number: 'HMS/26-27/00042', issuedAt: '2026-12-20T10:00:00Z', dueAt: '2027-01-04T00:00:00Z', periodStart: '2027-01-04', periodEnd: '2028-01-03', taxPaise: 1799820, totalPaise: 11798800, paidPaise: 0, status: 'issued' }
 const page = (s: Subscription, more: object = {}) => ({ body: { subscription: s, plan: { planId: 'p2', versionId: 'v2', name: 'Hospital Pro', cycle: 'yearly', pricePaise: 9999000, limits: { branches: 5, users: 150 } }, invoices: [invoice], usage: { logins: 12, branches: 1 }, payments: [], creditPaise: 0, gstin: '19ABCDE1234F1Z5', legalName: 'Sun Hospital', change: null, offers: [], ...more } })
 

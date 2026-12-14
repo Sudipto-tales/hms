@@ -34,8 +34,15 @@ A-07. The display shows "A-07 → Room 3". Dr. Rao calls the next patient, and e
 at once.
 
 ## Done when
-- [ ] Double booking is impossible, even with two clerks at the same moment (test).
-- [ ] Queue updates reach all screens in < 2 s.
-- [ ] Reminders respect the patient's channel and opt-in.
+- [x] Double booking is impossible, even with two clerks at the same moment (test).
+- [x] Queue updates reach all screens in < 2 s.
+- [x] Reminders respect the patient's channel and opt-in.
 
 ## Notes / decisions
+
+## As built (15)
+- Migration 000034: `appointments` (status booked → checked_in → with_doctor → completed; no_show, cancelled final; token per doctor per day; `remind`, `reminded` 0/1/2), `appointment_events` (`by_user` NULL = nightly job). Unique `one_booking_a_slot` (doctor, starts_at) where not cancelled; `one_token`.
+- Code `internal/appointments`: `appointments.go` (routes, `CanMove` state machine, per-doctor-day advisory lock), `http.go` (book, move, cancel, check-in, no-show, call, call-next, complete, list, slots, get), `live.go` (SSE via Redis topic `appointments:<tenant>:<branch>`, display link + public `/display/{token}`), `jobs.go` (`Jobs.Remind` every 10 min, `Jobs.Missed` 00:10 IST; registered in cmd/worker).
+- Other modules: `patients.Many`, `patients.ErrNoPatient`; `doctors.Roster` (doctors with clinical details, their branches). `modules.Switcher(key)` for jobs.
+- Permissions: `appointment:read|create|cancel`, new `queue:run`. Statuses and `token` are for 16 (consultation opens from with_doctor) and 17 (bill after completed).
+- Frontend `modules/hospital/appointments/`: CalendarPage (demo renderCalendar), QueuePage (renderQueue), dialogs (apptModal booking, openDetail + reschedule/cancel, built from the kit), DisplayPage (q-tv, full screen, public route). `useLive(path, key)` = EventSource that invalidates queries.

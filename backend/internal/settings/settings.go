@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/redis/go-redis/v9"
 
 	"hms/internal/crypto"
@@ -103,6 +105,7 @@ var defaultHours = map[string][2]string{"opd": {"09:00", "19:00"}, "lab": {"07:0
 type Step struct {
 	Key, Title, Sub, Icon, Nav string
 	Categories                 []string // hospital, clinic, shop; empty: all
+	Module                     string   // shown only while this module is on; empty: always
 	Required                   bool
 	Order                      int
 	Done                       func(ctx context.Context, tx pgx.Tx, t tenant.Tenant) (bool, error)
@@ -135,9 +138,13 @@ func (s *Service) Checklist(ctx context.Context, t tenant.Tenant) ([]Item, error
 	steps := slices.Clone(s.steps)
 	s.mu.Unlock()
 	out := []Item{}
-	err := s.DB.InTenant(ctx, t.ID, func(tx pgx.Tx) error {
+	mods, err := s.Modules.State(ctx, t)
+	if err != nil {
+		return nil, fmt.Errorf("checklist modules: %w", err)
+	}
+	err = s.DB.InTenant(ctx, t.ID, func(tx pgx.Tx) error {
 		for _, st := range steps {
-			if len(st.Categories) > 0 && !slices.Contains(st.Categories, t.Category) {
+			if len(st.Categories) > 0 && !slices.Contains(st.Categories, t.Category) || st.Module != "" && mods.Modules[st.Module] != modules.On {
 				continue
 			}
 			done, err := st.Done(ctx, tx, t)
@@ -232,4 +239,119 @@ func ignoreNoRows(err error) error {
 		return nil
 	}
 	return err
+}
+
+// Holidays are each branch's closed days from..to (dates, both included), for the doctors' slots.
+// tx is the caller's db.InTenant transaction.
+func Holidays(ctx context.Context, tx pgx.Tx, from, to time.Time) (map[uuid.UUID][]time.Time, error) {
+	rows, err := settingsdb.New(tx).HolidaysBetween(ctx, settingsdb.HolidaysBetweenParams{
+		Day: pgtype.Date{Time: from, Valid: true}, Day_2: pgtype.Date{Time: to, Valid: true}})
+	if err != nil {
+		return nil, fmt.Errorf("holidays: %w", err)
+	}
+	out := map[uuid.UUID][]time.Time{}
+	for _, r := range rows {
+		out[r.BranchID] = append(out[r.BranchID], r.Day.Time)
+	}
+	return out, nil
+}
+
+// Price is a price-list row as billed at one branch.
+type Price struct {
+	ID         uuid.UUID `json:"id"`
+	Code       string    `json:"code"`
+	Name       string    `json:"name"`
+	PricePaise int64     `json:"pricePaise"`
+	Active     bool      `json:"active"`
+}
+
+// PricesAt lists the price list with each row's price at branch. tx is the caller's db.InTenant transaction.
+func PricesAt(ctx context.Context, tx pgx.Tx, branch uuid.UUID) ([]Price, error) {
+	rows, err := settingsdb.New(tx).PricesAt(ctx, branch)
+	if err != nil {
+		return nil, fmt.Errorf("prices: %w", err)
+	}
+	out := make([]Price, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Price{r.ID, r.Code, r.Name, r.PricePaise, r.Active})
+	}
+	return out, nil
+}
+
+// ErrNoTariff: no such service in the price list.
+var ErrNoTariff = errors.New("no such tariff")
+
+// BilledTariff is a price-list service as billed at one branch, with its tax.
+type BilledTariff struct {
+	ID           uuid.UUID
+	TariffCode   string
+	Name         string
+	DepartmentID *uuid.UUID
+	Active       bool
+	PricePaise   int64
+	Code         string // HSN or SAC
+	Exempt       bool
+	RateBP       int
+}
+
+// TariffAt reads one service's price at branch; tx is the caller's db.InTenant transaction.
+func TariffAt(ctx context.Context, tx pgx.Tx, id, branch uuid.UUID) (BilledTariff, error) {
+	r, err := settingsdb.New(tx).TariffAt(ctx, settingsdb.TariffAtParams{ID: id, Branch: branch})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return BilledTariff{}, ErrNoTariff
+	}
+	if err != nil {
+		return BilledTariff{}, fmt.Errorf("tariff: %w", err)
+	}
+	return BilledTariff{r.ID, r.TariffCode, r.Name, r.DepartmentID, r.Active, r.PricePaise, r.TaxCode, r.Exempt, int(r.RateBp)}, nil
+}
+
+// ConsultationTax is the saved tax type whose name starts with "Consultation"; until the admin
+// saves one, the default (exempt healthcare, SAC 9993).
+func ConsultationTax(ctx context.Context, tx pgx.Tx) (TaxRule, error) {
+	rows, err := settingsdb.New(tx).TaxRules(ctx, tenant.From(ctx).ID)
+	if err != nil {
+		return TaxRule{}, fmt.Errorf("tax rules: %w", err)
+	}
+	for _, r := range rows {
+		if strings.HasPrefix(strings.ToLower(r.Service), "consultation") {
+			return TaxRule{&r.ID, r.Service, r.Code, r.Exempt, int(r.RateBp)}, nil
+		}
+	}
+	return DefaultTax[0], nil
+}
+
+// Billing is how bills are numbered and rounded.
+type Billing struct {
+	Prefix   string
+	Rounding string // rupee or none
+	FYStart  int    // 4: April, 1: January
+	TaxSaved bool   // the admin saved the tax list
+}
+
+func BillingOf(ctx context.Context, tx pgx.Tx) (Billing, error) {
+	r, err := settingsdb.New(tx).Billing(ctx, tenant.From(ctx).ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Billing{"INV-", "rupee", 4, false}, nil
+	}
+	if err != nil {
+		return Billing{}, fmt.Errorf("billing: %w", err)
+	}
+	return Billing{r.InvoicePrefix, r.Rounding, int(r.FyStart), r.TaxReviewedAt != nil}, nil
+}
+
+// Letterhead is the hospital's profile as bills print it.
+type Letterhead struct {
+	LegalName, RegNo, Phone, Email, Address string
+}
+
+func LetterheadOf(ctx context.Context, tx pgx.Tx) (Letterhead, error) {
+	r, err := settingsdb.New(tx).Profile(ctx, tenant.From(ctx).ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Letterhead{}, nil
+	}
+	if err != nil {
+		return Letterhead{}, fmt.Errorf("profile: %w", err)
+	}
+	return Letterhead{r.LegalName, r.RegNo, r.Phone, r.Email, r.Address}, nil
 }

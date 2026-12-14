@@ -15,6 +15,9 @@ textarea.field { @apply h-auto py-2; }
 .field.invalid, .otp-box.invalid { @apply border-rose-400 ring-4 ring-rose-500/10; }
 .nav-link { @apply flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white; }
 .nav-link.active { @apply bg-teal-50 text-teal-700 dark:bg-teal-500/10 dark:text-teal-300; }
+.slot { @apply rounded-lg border border-slate-200 py-2 text-[13px] font-medium transition hover:border-teal-400 dark:border-slate-700; }
+.slot.active { @apply border-teal-600 bg-teal-600 text-white; }
+.slot:disabled { @apply cursor-not-allowed border-dashed text-slate-300 line-through hover:border-slate-200 dark:text-slate-600; }
 .vt.active { @apply bg-white text-teal-700 shadow-sm dark:bg-slate-700 dark:text-teal-300; }
 .vt:not(.active) { @apply text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white; }
 .otp-box { @apply h-12 w-full rounded-xl border border-slate-200 bg-white text-center font-mono text-lg font-semibold outline-none transition focus:border-teal-400 focus:ring-4 focus:ring-teal-500/10 dark:border-slate-700 dark:bg-slate-800; }
@@ -89,3 +92,11 @@ main .grid > * { min-width: 0; }
 .ptab { @apply whitespace-nowrap border-b-2 px-1 pb-3 text-sm font-semibold transition; }
 .ptab.active { @apply border-teal-600 text-teal-700 dark:text-teal-300; }
 .ptab:not(.active) { @apply border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white; }
+
+/* Printing a single document (invoice, slip, health card): demo app.css */
+@media print {
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area { position: absolute !important; left: 0; top: 0; width: 100%; max-width: 760px; }
+  .print-area .pc-in { transform: none !important; }
+}

@@ -42,4 +42,18 @@ photographs a paper prescription instead, and it appears on Rahul's profile.
 - [ ] The prescription prints correctly on A4 and A5.
 - [ ] Every open of an encounter is audited.
 
+## As built (16a)
+- Migration 000036: `icd10_codes` (platform list, seeded), `encounters` (one per appointment; vitals and the four notes as draft columns; `rev`; `signed_at/by`), `encounter_diagnoses`, `encounter_addenda` (version 2, 3…). Triggers `encounter_is_final`, `diagnosis_is_open`, `addendum_rules` freeze signed records.
+- Code `internal/encounters`; module gate `emr` (marked built). Routes: `GET /encounters/today[?mine=1]`, `POST /encounters {appointmentId}` (idempotent), `GET /encounters/{id}` (audited), `PUT /encounters/{id}` (draft, `rev`), `POST /encounters/{id}/sign`, `POST /encounters/{id}/addenda {key, body}`, `GET /encounters?patient=`, `GET /icd10?q=`.
+- From appointments: `appointments.GetVisit`, `VisitsOn`, `Today`, `Service.Finish` (with_doctor → completed), `Service.Changed`. From hospitalauth: `NamesOf`.
+- Frontend `modules/hospital/consult/` (`/consult`, `?appt=` picks a visit); queue card "Open EMR" for the visit's doctor.
+- For other modules: `encounters.Get(ctx, tx, id)` → `Brief` (branch, patient, doctor, signed).
+
+## As built (16b)
+- Migration 000037: `rx_sequences`, `prescriptions` (`RX-000001`; kind typed|scan; `doctor_id` or `outside_doctor`; status issued → sent → dispensed; `client_key`), `medication_orders` (lines; `item_id` when from the item list), `rx_pages` (uploaded loose, then attached). Triggers `prescription_is_final`, `rx_child_is_final`, `rx_page_rules`.
+- Code `internal/prescriptions`; module gate `prescriptions` (marked built). Routes: `GET /prescriptions[?mine=1|?patient=]`, `GET /prescriptions/{id}` (audited), `GET /prescriptions/drugs?q=` (inventory gate; `available:false` when off), `GET /prescriptions/doctors`, `POST /prescriptions` (doctor only), `POST /prescriptions/pages` (raw body), `POST /prescriptions/scans`, `GET /prescriptions/{id}/pages/{n}` (signed link, audited).
+- Perms: `prescription:read` (new), `prescription:write`, `prescription:upload`. Uses `doctors.Roster` (now with `RegNo`, `Qualification`), `inventory.Get/Search`, `patients.Get`, `encounters.Get`.
+- Frontend `modules/hospital/prescriptions/` (`/prescriptions`); "Write prescription" in a consultation; Prescriptions tab on the patient record. Print: `printSheet` adds `@page { size: A4|A5 }` and `.print-area`.
+- **20 (pharmacy):** move status to `sent`/`dispensed` with a plain UPDATE of `status` only; everything else is frozen.
+
 ## Notes / decisions

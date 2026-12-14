@@ -16,7 +16,8 @@ function open(routes: Parameters<typeof server>[1] = {}, who: unknown = owner) {
   return s
 }
 const last = (s: ReturnType<typeof server>, route: string) => s.calls.findLast((c) => c.route === route)?.body
-const row = async (name: RegExp) => screen.findByRole('row', { name })
+// The first test also waits for the lazy page to load, slow under a full make check.
+const row = async (name: RegExp) => screen.findByRole('row', { name }, { timeout: 5000 })
 
 beforeEach(() => { vi.spyOn(window, 'scrollTo').mockImplementation(() => {}) })
 

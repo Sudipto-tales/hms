@@ -36,3 +36,9 @@ the on-call doctor gets a WhatsApp alert.
 - [ ] Merging an emergency record moves all its data to the real patient.
 
 ## Notes / decisions
+
+## As built (21a, 2026-12-13)
+- Migration 000032 (`wards`, `beds`). Code `internal/wards` (module gate `ipd`). Routes: `GET /beds` (board, `bed:manage`), `PUT /beds/{id}/status` (available/cleaning/blocked), `GET|POST /wards`, `PUT /wards/{id}`, `PUT /wards/{id}/active`, `POST /wards/{id}/beds` (prefix/from/count), `PUT /beds/{id}/active` (all `ward:manage`). Board picks `?branch=`, else the browser's branch, else the main one.
+- New permission `ward:manage` (Set up wards & beds). Price per bed-day = `wards.tariff_id` → price list; read through `settings.PricesAt(ctx, tx, branch)`.
+- **For 21:** an admission sets `beds.status = 'occupied'` (only it may), with the bed row locked; the "occupied" refusals (`occupied`, `ward_in_use`) are already in place. Bed board SSE waits for step 15's stream.
+- Checklist step `wards` (hospital category, module ipd). Frontend `modules/hospital/beds/` (BedsPage = demo renderBeds; WardsPage built from the kit).

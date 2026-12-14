@@ -1,10 +1,10 @@
-import { Gem, IdCard, Landmark, LayoutDashboard, LayoutGrid, ScrollText, Settings, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { FlaskConical, FlaskRound, Link2, ScanLine, PlugZap, Sheet, BedDouble, BedSingle, CalendarClock, CalendarDays, ClipboardList, FileText, Receipt, ListOrdered, Gem, Package, IdCard, Landmark, LayoutDashboard, LayoutGrid, ScrollText, Settings, ShieldCheck, Stethoscope, Users, type LucideIcon } from 'lucide-react'
 import { can, hasEnded, type Me } from './session.ts'
 
 /** Each step adds its own pages here. module: the plan module the page belongs to; none: always there. perm: what it needs. */
 export type Entry = {
   to: string
-  label: 'dashboard' | 'people' | 'roles' | 'subscription' | 'audit' | 'settings' | 'departments' | 'account'
+  label: 'dashboard' | 'people' | 'roles' | 'subscription' | 'audit' | 'settings' | 'departments' | 'account' | 'doctors' | 'schedules' | 'beds' | 'wards' | 'patients' | 'appointments' | 'queue' | 'items' | 'consult' | 'prescriptions' | 'lab' | 'labTests' | 'radiology' | 'billing' | 'paylinks' | 'paysheet' | 'gateways'
   icon: LucideIcon
   module?: string
   perm?: string
@@ -14,6 +14,23 @@ export const MENU: Entry[] = [
   { to: '/', label: 'dashboard', icon: LayoutDashboard },
   { to: '/staff', label: 'people', icon: IdCard, perm: 'staff:read' },
   { to: '/roles', label: 'roles', icon: ShieldCheck, perm: 'role:manage' },
+  { to: '/patients', label: 'patients', icon: Users, module: 'patients', perm: 'patient:read' },
+  { to: '/appointments', label: 'appointments', icon: CalendarDays, module: 'appointments', perm: 'appointment:read' },
+  { to: '/appointments/queue', label: 'queue', icon: ListOrdered, module: 'appointments', perm: 'appointment:read' },
+  { to: '/consult', label: 'consult', icon: ClipboardList, module: 'emr', perm: 'encounter:read' },
+  { to: '/prescriptions', label: 'prescriptions', icon: FileText, module: 'prescriptions', perm: 'prescription:read' },
+  { to: '/lab', label: 'lab', icon: FlaskRound, module: 'lab', perm: 'lab:read' },
+  { to: '/lab/tests', label: 'labTests', icon: FlaskConical, module: 'lab', perm: 'lab:setup' },
+  { to: '/radiology', label: 'radiology', icon: ScanLine, module: 'radiology', perm: 'rad:read' },
+  { to: '/billing', label: 'billing', icon: Receipt, module: 'billing', perm: 'invoice:create' },
+  { to: '/payments/links', label: 'paylinks', icon: Link2, module: 'billing', perm: 'payment:collect' },
+  { to: '/payments/sheet', label: 'paysheet', icon: Sheet, module: 'billing', perm: 'report:finance' },
+  { to: '/payments/gateways', label: 'gateways', icon: PlugZap, module: 'billing', perm: 'settings:manage' },
+  { to: '/doctors', label: 'doctors', icon: Stethoscope, module: 'doctors', perm: 'doctor:read' },
+  { to: '/doctors/schedules', label: 'schedules', icon: CalendarClock, module: 'doctors', perm: 'doctor:read' },
+  { to: '/items', label: 'items', icon: Package, module: 'inventory', perm: 'stock:view' },
+  { to: '/beds', label: 'beds', icon: BedDouble, module: 'ipd', perm: 'bed:manage' },
+  { to: '/beds/setup', label: 'wards', icon: BedSingle, module: 'ipd', perm: 'ward:manage' },
   { to: '/subscription', label: 'subscription', icon: Gem, perm: 'subscription:view' },
   { to: '/audit', label: 'audit', icon: ScrollText, perm: 'audit:view' },
   { to: '/departments', label: 'departments', icon: LayoutGrid, perm: 'settings:manage' },

@@ -157,3 +157,166 @@ sql:
         emit_pointers_for_null_types: true
         omit_unused_structs: true
         overrides: *overrides
+  - engine: postgresql
+    schema: migrations
+    queries: internal/doctors/queries.sql
+    gen:
+      go:
+        package: doctorsdb
+        out: internal/doctors/doctorsdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: date, go_type: time.Time }
+          - { db_type: pg_catalog.date, go_type: time.Time }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/wards/queries.sql
+    gen:
+      go:
+        package: wardsdb
+        out: internal/wards/wardsdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/patients/queries.sql
+    gen:
+      go:
+        package: patientsdb
+        out: internal/patients/patientsdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
+          - { db_type: date, go_type: time.Time }
+          - { db_type: date, nullable: true, go_type: { import: time, type: Time, pointer: true } }
+          - { db_type: pg_catalog.date, nullable: true, go_type: { import: time, type: Time, pointer: true } }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/appointments/queries.sql
+    gen:
+      go:
+        package: appointmentsdb
+        out: internal/appointments/appointmentsdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: pg_catalog.timestamptz, go_type: time.Time }
+          - { db_type: date, go_type: time.Time }
+          - { db_type: pg_catalog.date, go_type: time.Time }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/inventory/queries.sql
+    gen:
+      go:
+        package: inventorydb
+        out: internal/inventory/inventorydb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: pg_catalog.timestamptz, go_type: time.Time }
+          - { db_type: date, go_type: time.Time }
+          - { db_type: pg_catalog.date, go_type: time.Time }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/encounters/queries.sql
+    gen:
+      go:
+        package: encountersdb
+        out: internal/encounters/encountersdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: pg_catalog.timestamptz, go_type: time.Time }
+          - { db_type: date, go_type: time.Time }
+          - { db_type: pg_catalog.date, go_type: time.Time }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/prescriptions/queries.sql
+    gen:
+      go:
+        package: prescriptionsdb
+        out: internal/prescriptions/prescriptionsdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: pg_catalog.timestamptz, go_type: time.Time }
+          - { db_type: date, go_type: time.Time }
+          - { db_type: pg_catalog.date, go_type: time.Time }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/billing/queries.sql
+    gen:
+      go:
+        package: billingdb
+        out: internal/billing/billingdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
+          - { db_type: pg_catalog.timestamptz, go_type: time.Time }
+          - { db_type: date, go_type: time.Time }
+          - { db_type: pg_catalog.date, go_type: time.Time }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/lab/queries.sql
+    gen:
+      go:
+        package: labdb
+        out: internal/lab/labdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
+          - { db_type: pg_catalog.timestamptz, go_type: time.Time }
+          - { db_type: date, go_type: time.Time }
+          - { db_type: pg_catalog.date, go_type: time.Time }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/radiology/queries.sql
+    gen:
+      go:
+        package: radiologydb
+        out: internal/radiology/radiologydb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides

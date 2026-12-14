@@ -72,7 +72,7 @@ full", "Discharge"); the Tenant Admin picks the hospital's default.
 
 ### Permissions
 `invoice:create` (build and issue) · `charge:add` · `charge:cancel` · `invoice:discount` ·
-`invoice:show-diagnosis` · `payment:collect` · `payment:refund`
+`invoice:show_diagnosis` · `payment:collect` · `payment:refund`
 
 ## What we build
 - **Tables:**
@@ -128,9 +128,31 @@ matches.
 - [ ] A reprint matches the original, even after a tariff or template change.
 - [ ] Diagnosis never prints unless it was ticked by someone with the permission.
 - [ ] Invoice numbers have no gaps per branch per financial year (parallel test).
-- [ ] The same webhook received twice records one payment.
-- [ ] The day-end report equals the sum of the payment ledger.
-- [ ] Gateway keys are never returned to the browser.
+- [x] The same webhook received twice records one payment.
+- [x] The day-end report equals the sum of the payment ledger.
+- [x] Gateway keys are never returned to the browser.
+
+## As built (17a)
+- Migration 000038: `charges` (source consultation|tariff, `source_ref` unique per source, `visit_at`, status unbilled|billed|cancelled), `bill_sequences`, `bills` (frozen snapshot: header, choices, template, diagnosis), `bill_lines` (one charge on one bill: unique), `print_presets`. Triggers `bill_is_final`, `charge_rules`.
+- Code `internal/billing`; module gate `billing` (built). Routes: `GET/POST /bills`, `GET /bills/{id}`, `POST /bills/{id}/reprint` (audited), `GET /billing/patients/{id}` (builder data), `GET /billing/services`, `POST /charges`, `POST /charges/{id}/cancel`, `POST /billing/presets`, `DELETE /billing/presets/{id}`, `PUT /billing/presets/{id}/default`.
+- `billing.VisitDone` runs on `appointments.Service.OnComplete` (inside the completing transaction). Other steps add charges by inserting through billing's Go API (to add: `billing.Post(ctx, tx, Charge)` when lab/pharmacy arrive).
+- Uses `settings.TariffAt/ConsultationTax/BillingOf/LetterheadOf`, `doctors.FeesOf`, `encounters.DiagnosisOf`, `patients.Get` (now with Address), `tenant.BranchesOf`, `tenant.Service.BuyerOf` (GSTIN).
+- Frontend `modules/hospital/billing/` (`/billing`, `/billing/patient/:id`); templates `templates.tsx` (classic, minimal, modern from pages-invoice). `lib/print.ts` `printSheet`, `lib/money.ts` `amountInWords`.
+- **17b:** payments ledger against `bills.total_paise`; status (due/partial/paid) computed from payments; credit note releases charges (needs a new bill_lines rule: the unique charge index must allow a credited line).
+
+## As built (17b)
+- Migration 000039: `charges.source` adds `rebill`; `doc_sequences` (receipt|refund|credit per branch per FY), `payments` (payment|refund, method cash|upi|card|other, number, IST `day`, client key), `credit_notes` (one per bill), `day_closures` (report snapshot, cash counted, note). Ledger rows are frozen by `bill_is_final`.
+- Routes: `POST /bills/{id}/payments` (payment:collect), `POST /bills/{id}/refunds` and `POST /bills/{id}/credit` (payment:refund), `GET /billing/day?date=`, `POST /billing/day/close` (report:finance). All audited (`bill.paid`, `bill.refunded`, `bill.credited`, `billing.day_closed`); all idempotent by client key.
+- Bill responses carry `paidPaise`, `refundedPaise`, `duePaise`, `status`, `creditNumber`, `payments[]` (code `payments.go` `ledger`). A bill-level advisory lock serialises money on one bill; a day lock serialises money against closing.
+- Bills' `created_at` now comes from the app clock (so the day report and tests agree).
+- Frontend `billing/pay.tsx`: CollectDialog, RefundDialog, CreditDialog, Ledger + receipt slip, DayDialog.
+
+## As built (17c)
+- Migration 000040: `payment_gateways` (provider razorpay|fake, mode, key hint, sealed keys, default, last webhook), `payment_links` (bill, amount, kind link|counter, ref, url, status pending→paid|cancelled, trigger), `payments` gains `gateway_id`, `gateway_ref` (unique), `link_id`, `fee_paise`, `fee_tax_paise`; `created_by` is empty for online payments.
+- `providers.go`: `Gateway` adapter (Check, Create, Cancel), Razorpay over its REST API, a fake for local/tests; `signed` (HMAC-SHA256 hex). `billing.Open` now takes master keys and `*Gateways`.
+- Routes: `GET /billing/gateways` (payment:collect), `PUT /billing/gateways/{provider}`, `POST …/default`, `POST …/off` (settings:manage, fresh password); `POST /bills/{id}/links`, `GET /billing/links[?bill=]`, `POST /billing/links/{id}/cancel` (payment:collect); `GET /billing/online?from&to` (report:finance).
+- Gateway callers: new router area `/api/v1/hooks/{slug}` (`tenant.ByPath`), `POST /pay/{gateway}` webhook, `GET|POST /fake/{ref}` test checkout (local only). Audit: `gateway.saved/default/off`, `bill.link_created`, `bill.link_cancelled`, `bill.paid_online`.
+- Frontend `billing/OnlinePages.tsx` (GatewaysPage, LinksPage, LinkDialog, LinkView with QR polling, SheetPage), `online.ts`; `lib/qr.ts` shared with the health card.
 
 ## Notes / decisions
 - 2026-12-11: the biller selects both charges and printed details. Charges are separate from bills, so unselected ones are never lost.

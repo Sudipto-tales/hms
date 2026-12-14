@@ -415,3 +415,17 @@ UPDATE users SET owner = true WHERE tenant_id = $1 AND id = $2 AND status = 'act
 
 -- name: LockOwner :exec
 SELECT pg_advisory_xact_lock(hashtext('owner:' || sqlc.arg(tenant_id)::uuid::text));
+
+-- name: DoctorPeople :many
+SELECT id, code, name, branch_id, department_id, status FROM users
+WHERE tenant_id = current_tenant_id() AND job_type = 'doctor' AND employed ORDER BY name, id;
+
+-- name: DoctorPerson :one
+SELECT id, code, name, branch_id, department_id, status FROM users
+WHERE tenant_id = current_tenant_id() AND id = $1 AND job_type = 'doctor' AND employed;
+
+-- name: NamesOf :many
+SELECT id, name FROM users WHERE tenant_id = current_tenant_id() AND id = ANY(@ids::uuid[]);
+
+-- name: UserContact :one
+SELECT name, email, phone FROM users WHERE tenant_id = current_tenant_id() AND id = $1;

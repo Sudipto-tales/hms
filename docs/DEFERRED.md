@@ -5,6 +5,99 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Decisions taken, change if you disagree
 | Step | Decision | Why | Cost to change |
 |---|---|---|---|
+| 19c | Radiology is its own module (`radiology`, in Hospital Pro, not Standard). New permissions `rad:order`, `rad:read`, `rad:work` (scan, images), `rad:report` (sign); new roles **Radiographer** and **Radiologist**. New hospitals' Doctor and Receptionist roles get `rad:order` + `rad:read`; existing hospitals keep their roles as they are (the admin adds them) | Like lab; seeded roles never change once a hospital has them | Low |
+| 19c | One order = one study (modality X-Ray/CT/MRI/USG/Other + body part text), billed as one price-list service (required with Billing on), with slot date-time, room (default per modality), contrast yes/no. Numbers `RAD-000001`. Charge posted at order (source `radiology`); cancel only before the scan, with its unbilled charge | Demo rad-new; i19 billing rule | Low |
+| 19c | Statuses scheduled → scanning → awaiting report → reported, or cancelled; forward only (database trigger). Images: JPG/PNG/PDF up to 10 MB, 12 per study, uploaded while scanning or awaiting report; staff open each by a short signed link (audited). No DICOM/PACS | No PACS account; same as paper Rx pages | Medium |
+| 19c | Report: findings + impression + critical box, signed by `rad:report`; never edited. A later version (addendum/correction) needs a reason; the print shows the newest one with "Amended report (version N)". First signature completes the study and sends the patient's 30-day link (`/imaging#token`, report text only, no images; template `rad_report`, purpose Reports). A critical box alerts the ordering hospital doctor (`rad_critical`, purpose Alert: doctor, patient, mrn, study, impression, order, hospital) and puts it on the Radiology page's critical card until a doctor (`rad:order`) acknowledges | User's lab choices applied to imaging; demo rad-report | Low |
+| 19c | Patient record gets an Imaging tab; the consultation gets "Order imaging" and "Imaging of this visit" | Demo openPatient | Low |
+| 19b | Results: each save is a new version (`lab_results`), each line copies the range it was judged against. The range is the first that fits the patient's sex and age **at collection** (age from the date of birth; a range with an age limit never fits a patient without one). Flags: L/H outside normal, LL/HH beyond critical limits, A when a text isn't the normal answer | i19 "corrections are new versions"; age/sex flags | Medium |
+| 19b | Enter (`lab:result`) from Processing or Awaiting verification; verify (`lab:verify`) releases the newest version only. The same person may enter and verify (one-pathologist labs); both are audited by name | Small labs have one pathologist | Medium |
+| 19b | A released report is corrected only by `lab:verify`, with a reason: a new verified version; the old one stays in the history; the report says "Corrected report (version N)". A correction doesn't re-send the patient's message (the link shows the new version); a critical value in it alerts the doctor again | i19 rules | Low |
+| 19b | The patient's message (purpose Reports, template `lab_report`, data name/order/link/days/hospital) goes once per order, when its last test is released or cancelled. Critical alert: purpose Alert, template `lab_critical` (doctor, patient, mrn, test, line, value, flag, order, hospital), to the ordering hospital doctor's phone/email; an outside doctor or self request gets none (the lab is told to call) | Doc 07 purposes | Low |
+| 19b | Critical results card on the Lab page: the branch's unacknowledged criticals of the last 7 days (newest version only); acknowledge needs `lab:order` (doctors, front desk). Report link opens `https://<hospital>/report#token`: the token is after # so it never reaches server logs, and the page sends it in a POST body | Demo renderClinical; no-logs rule | Low |
+| 19b | Report print: A4 from the browser on the letterhead (Settings › Account details), not a worker PDF. Patient record gets a Lab tab | Same as Rx and bills | Low |
+| 19b | **User 2026-12-14:** the patient's report link is the link only (no extra code), valid 30 days | User's choice (recommended was link + last 4 mobile digits) | Low |
+| 19b | **User 2026-12-14:** critical values alert the ordering doctor at entry (before verification), message with patient name, MRN, test, line and value; the app also lists criticals | User's choice, as recommended | Low |
+| 19a | Step 19 split in three: **19a** test list (CSV), orders, samples + barcodes; **19b** results with flags, verify & release, report, critical alerts; **19c** radiology | Size, like 16 and 17 | Low |
+| 19a | A test's report lines and reference ranges (by sex, age from/to as 30d/6m/18y; low/high, critical low/high) live on the test as JSON; the first range that fits is used. Price = one service of Settings › Service prices (no second price list). Tests are stopped, never deleted; past orders copy code, name, section and sample | Doc i19 "copy what you used"; prices already have tax and branch overrides | Medium |
+| 19a | New permissions `lab:result` (collect samples, enter results: Lab Technician, Pathologist) and `lab:setup` (test list: Pathologist, Admin). New system role **Pathologist** (verifies and keeps the test list). Receptionist and Doctor get `lab:order` + `lab:read` | Doc 02 roles | Low |
+| 19a | Orders: from a consultation (the consultation's doctor is the orderer, the visit groups the bill) or at the lab desk (a hospital doctor, an outside doctor's name, or the patient's own request). Numbers `LAB-000001` per hospital, samples `S00000001`. With Billing on, each test posts its charge at once at the branch price; a test whose service is off can't be ordered | i19 "order items post charges" | Low |
+| 19a | One tube per order per sample kind: collecting one test collects every test of that order taking the same sample, under one barcode (Code 128). Labels print from the browser at 50 × 25 mm (thermal roll), no label-printer driver | Demo "Print barcode labels" | Low |
+| 19a | Only a test not yet collected can be cancelled (`lab:order`, reason); its unbilled charge is cancelled with it, a billed one needs a credit note. Statuses only move forward (database trigger) | Ledger rules | Low |
+| 19a | Worklist = this branch's tests not finished, plus those released or cancelled in the last 3 days. "Enter results" / "Verify & release" buttons come with 19b | Demo renderLab | Low |
+| 16 | Step 16 split in two: 16a consultations (EMR), 16b prescriptions and paper Rx | Size, like 13a/13b | Low |
+| 16a | A consultation opens only from a visit that is with the doctor (or already completed), and only the visit's own doctor writes, signs and adds addenda. Signing needs ≥1 ICD-10 code, saves the last draft and completes the visit in the queue. One set of vitals per visit, kept on the consultation (not a separate vitals table) | Demo; Doc 02 lists vitals separately but nurses' vitals come with IPD (21) | Medium |
+| 16a | New permission `encounter:read` (view records; Doctor and Nurse roles), `encounter:write` now means write & sign. Every open of a record is audited (`encounter.viewed`); audit details never hold clinical text | i16 Done when | Low |
+| 16a | ICD-10: a platform table seeded with ~190 codes common in Indian OPDs (WHO ICD-10 titles). No full list yet | No offline copy of the WHO list | Medium |
+| 16a | Signed = frozen by database triggers (encounters, diagnoses, addenda) that refuse UPDATE/DELETE even for the table owner; drafts use `rev` for "saved elsewhere meanwhile" | Doc 14 rule | Low |
+| 16b | Prescriptions are their own module (`prescriptions`); typed ones are written and signed only by a doctor with clinical details, and are frozen by database triggers. Only the status may move forward (issued → sent → dispensed) for pharmacy steps | Doc 14 rule | Low |
+| 16b | Medicines come from the item list (Inventory) when it's on; a listed medicine keeps its name as the list had it that day. Inventory off or medicine not listed → free text | i16 | Low |
+| 16b | New permission `prescription:read` (Doctor, Nurse, Receptionist, Pharmacist roles). Front desk and nurses upload paper prescriptions (`prescription:upload`); "Written by" is one of the hospital's doctors or a named outside doctor | Demo rxscan | Low |
+| 16b | Paper pages upload one by one (JPG, PNG, PDF; ≤10 MB, ≤10 pages), then one save attaches them; only the uploader can attach a page. Every view and page open is audited without clinical words | Same as patient files | Low |
+| 16b | Numbers `RX-000001` per hospital. List shows the branch's last 7 days (a doctor sees their own); older ones on the patient record's Prescriptions tab | Demo | Low |
+| 16b | Allergy check is a warning by drug family words, never a block | Doctor decides | Medium |
+| 16b | "Send to pharmacy" and WhatsApp to the patient are not built: the pharmacy queue comes with step 20 | Pharmacy step owns the queue | Low |
+| 17a | **G35 (accountant still to confirm):** tax comes per charge from Settings › Tax (consultation: the saved tax type whose name starts with "Consultation", else exempt SAC 9993). Bill title follows its lines: all exempt → "Bill of Supply", all taxed → "Tax Invoice", mixed → "Tax Invoice cum Bill of Supply". Billing needs the tax list saved first | G35 recommendation | **High: ask the accountant** |
+| 17a | GST is always CGST + SGST (place of supply = the hospital, where the service is given); tax per line, half up to the paisa; total rounds to the rupee per Settings with a "Round off" line | GST law for services at a location | Medium |
+| 17a | Numbers `INV-2627/00001` per branch per financial year (Settings prefix and FY start), no gaps (locked counter row). Branches after the first add their position: `INV-2627-2/00001`. The database also refuses a repeated number | GST: unique series, ≤16 characters | Medium |
+| 17a | A completed visit posts its fee in the same transaction (appointments `OnComplete` hook → `billing.VisitDone`): follow-up fee if the same doctor's last visit was within their follow-up days; a ₹0 fee posts nothing | i17 "how" step 2; no outbox exists yet | Low |
+| 17a | No draft bills: the biller ticks charges and issues in one step; the charge rows are locked, so two billers can't bill one charge. Bills and lines are frozen by triggers; charges can't be repriced or deleted | i17 rules | Low |
+| 17a | Only this branch's charges go on this branch's bill. Discounts are per line, need `invoice:discount` and one reason per bill | i17 | Low |
+| 17a | Print presets never save "Diagnosis"; it's ticked per bill by someone with `invoice:show_diagnosis` (Doc said `invoice:show-diagnosis`; permission names can't have "-"). Only `settings:manage` sets the default or deletes presets | i17 | Low |
+| 17c | G27 taken as recommended: the hospital's own gateway, v1 **Razorpay** (payment links; the counter QR is a 20-minute link shown as a QR); Cashfree/PayU/PhonePe shown as "coming later". A **Test gateway** (fake, with its own pretend checkout page) exists only when `APP_ENV=local` and in tests | i17 "v1 = Razorpay"; user: accounts only as fake + manual test | Medium |
+| 17c | Keys checked with the gateway before saving, sealed with the master keys (like channel credentials), write-only; the screen shows only the first 12 characters of the key id. Saving, default and off need `settings:manage` with a fresh password check | i17 Done when "keys never returned" | Low |
+| 17c | Webhooks at `/api/v1/hooks/{slug}/pay/{gatewayId}` (hospital found from the path, not the browser origin), HMAC-SHA256 signature (Razorpay scheme); one payment per gateway payment id, so a repeated webhook changes nothing. Money that arrives is always recorded: if today is closed it goes on the next open day; if it overpays a bill, the bill shows paid and the extra can be refunded | i17 | Medium |
+| 17c | Links are for a bill's due only (amount ≤ due); advances/deposits without a bill wait for IPD (21). No partial-pay links, no auto-reminders. Sending is "Share on WhatsApp" from the staff member's own phone (wa.me), not through notify | Notify templates for payments don't exist yet | Low |
+| 17c | Payment sheet = online payments with the gateway's fee and GST from the webhook, net, CSV export (formulas defused). Settlements (UTR, bank) need Razorpay's settlement API: later | Demo has settlements | Low |
+| 17c | New menu: Payment Links (`payment:collect`), Payment Sheet (`report:finance`), Payment Gateways (`settings:manage`) | Demo Payments group | Low |
+| 17b | 17 split: **17b** counter payments, receipts, refunds, credit notes, day close; **17c** gateways (fake provider + Razorpay adapter), payment links, payment sheet, counter UPI QR, webhooks | Too big for one step, like 16 | Low |
+| 17b | Payments ledger (`payments`: payment or refund, never edited or deleted). Bill status (due, part paid, paid, refunded, cancelled) is worked out from the ledger, not stored. A payment can't exceed what's due; a refund can't exceed what was paid in. Split payments = several payments | i17 "Money comes from ledgers" | Low |
+| 17b | Receipt `RCT-2627/00001`, refund `RFD-…`, credit note `CN-…`: own gap-free series per branch per FY (non-main branches add `-2` etc.), like bills | i17 "Receipt / credit note: own series" | Medium |
+| 17b | Refunds: own route, `payment:refund`, reason required, method chosen (demo had none; the ledger needs it). Credit note (`payment:refund`): only when nothing net is paid; cancels the bill and puts copies of its charges back as unbilled ("rebill") | i17 rules | Medium |
+| 17b | Day close (`report:finance`) per branch per IST day: snapshot of the report, cash counted and note; after that the branch can't take payments, refunds or issue bills dated that day. Today or an earlier open day only. Receptionist gets `payment:collect`; closing stays with Accountant/Admin (a hospital can give `report:finance` to a custom role) | Demo: Amit closes; report:finance is broad | Medium |
+| 17b | Receipts print from the browser (A5 slip, no demo screen: built from the kit), not a worker PDF; "receipt sent on WhatsApp" waits for notify templates | Same as bills and Rx | Low |
+| 17a | New permissions `charge:add` (Receptionist, Accountant), `charge:cancel`, `invoice:discount`, `invoice:show_diagnosis` (Accountant) | i17 | Low |
+| 16a | Patient record gains a Visits tab (consultations list) | Gap from 16a | Low |
+| 15a | Item upload is CSV only (Excel: Save As › CSV UTF-8), up to 2 MB / 5,000 rows; rows matched by item code (new code added, known code updated); any wrong row → nothing imported, up to 100 problems listed by row and column. Download CSV is the template and a full export | No xlsx parser on the server | Low |
+| 15a | GST per item is one of 0/5/18/40 % (GST 2.0 slabs); schedule OTC/G/H/H1/X for medicines only; at most 2 pack sizes (the CSV has two pack columns). Items are stopped, never deleted | Safe default | Low |
+| 15a | New permissions `stock:view` (see the list) and `item:manage` (add, edit, upload); system role Pharmacy account gets both | i20a | Low |
+| 15 | No double booking: unique index on (hospital, doctor, start) for every status but cancelled; booking and moving also take a per-doctor-day lock. The "business-invariant check in step 11" isn't built: step 11 has no such framework, and the index makes the case impossible | i15 rule | Low |
+| 15 | Bookings must hit one of the doctor's real slots (doctors.Slots). Walk-ins book a free slot today and are checked in at once with a token. "Online" is kept for the patient portal; staff choose desk, phone or walk-in | Simple, no overbooking | Low |
+| 15 | Tokens count per doctor per day (1, 2, 3…), given at check-in. Call next takes the lowest waiting token; calling a patient completes whoever was with that doctor (as in the demo) | Demo behaviour | Low |
+| 15 | New permission `queue:run` (call in, complete), given to Receptionist and Doctor system roles; check-in and no-show use `appointment:create`. Existing hospitals get it when the API starts (SeedAllRoles) | Doctors had no appointment:create | Low |
+| 15 | Live updates: Server-Sent Events, one Redis channel per branch carrying only "changed"; each screen reloads with its own permissions. Streams end after 25 s (router timeout 30 s) and the browser reconnects and reloads (decides Doc 11 G24 for the queue) | G24 | Low |
+| 15 | Waiting-room display: `/display/<token>`, no sign-in; the token is the branch id sealed for this hospital (crypto.Box), never expires; shows token numbers, doctor, specialty and room only. To revoke a link: rotate the master key (no per-link revoke yet) | DPDP: no names | Medium |
+| 15 | Reminders: "Send confirmation and reminders" per booking (on by default) is the patient's opt-in; the channel is the hospital's route for purpose `appointment` (WhatsApp/SMS/email). Templates `appointment_booked`, `appointment_reminder`, `appointment_moved`, `appointment_cancelled` with {{name}} {{doctor}} {{date}} {{time}} {{hospital}}. Reminder job every 10 min sends the day-before (within 24 h) and 2-hours-before; a booking made inside those windows skips them. No route or template: the message is logged as failed, booking still works | i15 Done-when | Low |
+| 15 | No-show job at 00:10 IST marks yesterday's still-booked appointments no-show. Checked-in or with-doctor ones left at the end of the day stay as they are | Safe default | Low |
+| 15 | Calendar shows 09:00–18:00 plus any hour with a booking; the demo's "Lunch" row isn't shown (each doctor's hours differ). Teleconsult visit type not offered (no video yet) | Demo differs | Low |
+| 13b | Health card QR = `/card#<card details>~<token>`: details stay in the fragment (never sent to a server); the token is the patient id sealed for this hospital, so a scan opens the record only for signed-in staff of this hospital. Anyone with the link sees the card (demo: "anyone with it sees this card") | Doc i13 | Low |
+| 13b | The card shows no hospital phone or logo yet ("if found, call <hospital name>"): the profile/logo come from settings later | Small | Low |
+| 13b | Patient files: PDF, PNG or JPEG up to 10 MB, counted in storage; Remove only hides a file (kept, may be part of the record). No demo screen for the Files tab: built from the kit | Records are kept | Low |
+| 13b | Added `qrcode-generator` 1.4.4 (the demo's QR library) | Same QR as the demo | Low |
+| 13a | Step 13 split: 13a = registry, register, search, profile (Overview), consent; 13b = health card + QR + print, patient files | Size | Low |
+| 13a | Aadhaar keeps only its last 4 digits (Aadhaar Act s.29: no full number without an Aadhaar vault). ABHA, voter ID and passport are sealed with the app key and shown masked. One ID proof per patient, as the demo form | Doc i13 "masked" | Low |
+| 13a | MRN = hospital address up to its first dash, in capitals, + 6 digits (SUN-000001); one counter per hospital, gap-free even under parallel registration (tested) | Demo MRN shape | Low |
+| 13a | Consent to the privacy notice is always needed to register; no hospital setting yet. Registering an unconscious emergency patient without consent comes with Emergency (21) | DPDP; Doc i13 said "(setting)" | Low |
+| 13a | Same mobile + name + birth date is refused unless "Register anyway"; same mobile alone only warns | Families share phones | Low |
+| 13a | Full phone numbers (patient and next of kin) only for people with patient:update; others see the last 4 digits. Every record open writes `patient.viewed`; audit details never hold patient data (tested) | Demo masks phones | Low |
+| 13a | Patients list: "Last visit" and "Doctor" columns become "Registered" until appointments (15); Since 15 the patient record has "Book appointment"; the list columns and a "book" choice after registering still wait (need a last-visit read from appointments). Payers are the demo's list until the insurance step | Not built yet | Low |
+| 13a | Search (user's choice 2026-12-14, option 1): terms table `patient_search_terms` (name words, mobile 10 digits and last 4, MRN), matched by prefix with only `>=`/`<`, because under row security `LIKE` and `||` can't use an index. Searches need 2+ characters; no substring match inside a word. Few matches: candidates first; many: walk newest patients. 7–23 ms at 200k | Doc i13 Done-when | Low |
+| 13a | The search speed test (200k patients) adds about 2 min to `make check`; its rows are deleted after | Done-when needs proof | Low |
+| 21a | Wards and beds are set up on their own page (Wards & beds, new permission `ward:manage`, module ipd); the demo only says "in Settings" and has no screen. The board needs `bed:manage` | Nurses run the board; setting up wards is an admin job | Low |
+| 21a | A ward's bed-day price is a row of the price list (Settings › Service prices), optional until admissions (21) need it; per-branch prices apply | Bills (17) copy price and tax from the price list (12b) | Low |
+| 21a | Bed statuses: available, occupied, cleaning, blocked (Doc i21). The demo's "Discharge due" and "Reserved" wait for admissions (21). Occupied is set only by an admission; blocked needs a reason | Doc i21 | Low |
+| 21a | Beds are added in batches (prefix + numbers, up to 100); a code is unique per branch; a batch with any taken code adds nothing. Beds and wards are taken out of use, never deleted | Keeps history for admissions | Low |
+| 21a | The console still shows IPD as "planned": admissions, transfers and discharge (21) aren't built | Only wards and beds exist | Low |
+| 21a | Fixed a flaky 04d/04c test: a random test name could be six digits and was read as the code | Test bug, not product | Low |
+| 14 | Clinical details (specialty, reg. no., fees, room) are added on the Doctors page, not in the Add employee wizard as in the demo; "Add doctor" opens Staff & Users | Staff is core, Doctors is a plan module; keeps the two apart | Low |
+| 14 | Registration no. 4–30 of A–Z 0–9 / . -, stored in capitals without spaces, unique per hospital. Specialty from a fixed list of 23 | Duplicates are almost always typing mistakes | Low |
+| 14 | Fee and follow-up fee 0–₹1,00,000 in paise; follow-up within 0–90 days and never dearer than the fee. Bills (17) read the fee from here | Doc i14 | Low |
+| 14 | Weekly hours per branch, several sessions a day; slot 5/10/15/20/30/45/60 min; max patients per session optional. A doctor's sessions may never overlap, at any branch. Not limited to the branch's OPD hours | Done when; night/emergency doctors | Low |
+| 14 | Leave = whole days at every branch, up to a year ahead; overlapping leave refused; past leave can't be removed. A one-day change (off or other hours) is per branch and date | Simple and testable; half-day leave = a one-day change | Low |
+| 14 | Leave is set by schedule:manage at the doctor's home branch; hours by schedule:manage at that branch. A doctor is seen from the home branch and from any branch they work at, so a doctor's first hours at another branch are set by someone who sees them (admin or an every-branch planner) | Doc 05 §3.3 branch rule | Low |
+| 14 | Slots use India time (fixed since 06); slots already started today are left out. Bookings are subtracted in step 15. Teleconsult flag (demo) waits for the tele module | No appointments yet | Low |
+| 14 | The demo's "Duty" (In OPD / In surgery) is replaced by today's status from the schedule (working hours, leave, holiday, off); "Last sign-in" column dropped | No live duty data exists | Low |
+| 14 | Setup checklist step "Doctors & schedules" (required) ticks once a doctor has weekly hours; shown only while the module is on | Demo platform-ops-data rule | Low |
 | 12b | Department form has no "Services offered" text: services are price-list rows with a department | Free text names had no price, and bills need one | Low |
 | 12c | KYC kinds: PAN, GST certificate (only with a GSTIN), registration certificate, cancelled cheque/bank letter; "sent" ticks the checklist, review blocks nothing | G30 | Low |
 | 12c | Bank change and KYC upload refused in a support session; bank change needs the password again (5 min) | Money destination | Low |
@@ -140,7 +233,7 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 11 | Hospitals tab: live hospitals only; "no second check" = admin without a security question; setup age left out until 26a | Emailed code always exists; no setup-flow data | Low |
 | 11 | Backup checks show "not set up" until step 18; external uptime pinger moves to step 18 | Needs the backup job and an outside service | Low |
 | 11 | Bell = open alerts + reset requests, from the cached dashboard answer (no polling) | Demo; idle timeout | Low |
-| 11 | A web test failed once under load during `make check` and passed in the next 7 runs; name not caught. If it comes back, raise that test's wait | Flaky timing | Low |
+| 11 | Flaky web tests under load (`system.test.tsx` "Run all checks now…", `team.test.tsx` first test) failed `make check` once on 2026-12-13; their waits are now 5 s. Passed 4 runs in a row after | Flaky timing | Fixed |
 | 10 | Dashboard: cached 60 s for everyone; payment and approval items only for `account:view`, reset items only for `reset:approve`. The page doesn't poll | Doc i10; idle timeout | Low |
 | 10 | Dashboard "stuck in setup" = not live yet (provisioning or setup); no day count until setup flows (26a) | No setup-flow data yet | Low |
 | 10 | Access Requests and the Channels tab no longer refresh every 5–10 s (refresh on tab focus): polling kept idle console sessions alive | Idle sign-out must work | Low |
@@ -160,6 +253,72 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Your manual tests, not done yet
 | Step | Test |
 |---|---|
+| 19c | 1. `make migrate-up`, restart API. Console: the hospital's plan must include Radiology (Hospital Pro) or turn it on. Settings › Service prices: add "X-Ray Chest PA". Templates `rad_critical`, `rad_report` (Alerts/Reports routed) |
+| 19c | 2. Staff: give someone the Radiographer role and someone the Radiologist role. Menu: Radiology. Modality tiles X-Ray/CT/MRI/USG; filter All/X-Ray/… |
+| 19c | 3. Doctor in a consultation: Order imaging → X-Ray, "Chest PA", Billed as, slot → listed under "Imaging of this visit"; Billing shows the charge |
+| 19c | 4. Radiographer: Start scan → upload 2 photos from the phone camera → Scan done. Click an image: it opens in a new tab |
+| 19c | 5. Radiologist: Write report, tick Critical → toast "Dr … is alerted now"; the red card appears; doctor Acknowledges. View → A4 print, Copy patient link; open it signed out: report text, no images |
+| 19c | 6. Add addendum without a reason → refused; with one → print says "Amended report (version 2)". Front desk: cancel a scheduled study with a reason; a scanning one has no cancel. Mobile 390 px and dark mode |
+| 19b | 1. `make migrate-up`, restart API. Console › hospital › Channels: route Alerts and Reports to a channel; add templates `lab_critical` and `lab_report` (fields in DEFERRED 19b) |
+| 19b | 2. Register a patient with a date of birth, male 40. Order CBC; collect; Start processing; Enter results: type Hb 5.9 → "Critical low" shows as you type; submit → toast says the doctor is alerted; Console › Messages shows `lab_critical` |
+| 19b | 3. As the doctor: Lab page shows the red "Critical results" card → Acknowledge → it goes. Enter again with 12 → "Low" |
+| 19b | 4. As a Lab Technician: no "Verify & release". As Pathologist: Verify & release → status Released; View report: A4 print on the letterhead, Copy patient link |
+| 19b | 5. Open the copied link in a private window (no sign-in): the report shows; change one letter of the link: "Report not available". Tests not verified never appear |
+| 19b | 6. Pathologist: Correct (pencil) → change a value, a reason is required → report says "Corrected report (version 3)"; the history in the results dialog lists all versions |
+| 19b | 7. Patient record › Lab tab lists the tests; released ones open the report. Mobile 390 px and dark mode: results dialog, report, public page |
+| 19a | 1. `make migrate-up`, restart API. Console › hospital: Laboratory module on. Settings › Service prices: add "CBC" (LCBC, ₹350) and "Urine routine" (LURN, ₹150) |
+| 19a | 2. http://<slug>.localhost:5173/lab/tests: Add test CBC (blood, billed as LCBC), line Haemoglobin g/dL with ranges Male ≥18y 13–17, Female ≥18y 12–15. Try low 18 / high 17: refused on the field |
+| 19a | 3. Download template → add a urine test in Excel → Import. Change one low to "abc" and import: nothing imported, "Row N, low" listed |
+| 19a | 4. As the doctor in an open consultation: Order lab test → tick CBC + urine, Urgent → the "Lab tests of this visit" card lists both; Billing shows two unbilled lab lines |
+| 19a | 5. http://<slug>.localhost:5173/lab as a Lab Technician: urgent first. Collect sample on CBC → label dialog with barcode; Print → 50 × 25 mm page. Scan the printed barcode with any phone scanner app: reads S00000001 |
+| 19a | 6. Start processing on CBC. Cancel the urine with a reason: its bill line shows cancelled. A receptionist can order and cancel but not collect; a lab tech can't order |
+| 19a | 7. Lab desk: New lab order → find a patient, "Asked by" an outside doctor → order. Mobile 390 px and dark mode: worklist, test editor, label dialog |
+| 16a | 1. `make migrate-up`, restart API. Console › hospital: Consultations (EMR) module on. Give a doctor a login (Staff) with the Doctor role. Menu: Consultations |
+| 16a | 2. Book a patient for that doctor today, check in, Call in. The queue card shows "Open EMR" for that doctor only |
+| 16a | 3. Open EMR › Start consultation. Type BP 150/95 (amber note), pulse, temp; notes; search "hyper" → I10. Save draft, reload the page: all kept |
+| 16a | 4. Sign & complete without a diagnosis: "Add a diagnosis first". With one: confirm; badge "Signed · v1"; fields locked; the queue card moves to Done |
+| 16a | 5. Add addendum: version history shows v1 and v2. Open as another doctor: read-only, no buttons. A receptionist: no Consultations menu |
+| 16a | 6. Audit log: "encounter.viewed" for each open, with no clinical words. Phone width and dark mode; compare with `make demo` → Consultations |
+| 15a | 1. `make migrate-up`, restart API. Console › hospital: Pharmacy & stock › "Items, stock & expiry" on. Menu: Item List shows; Settings checklist has "Item list" |
+| 15a | 2. Item List › Add item: Dolo 650, code dolo650 (turns DOLO650), Medicine, Schedule H, HSN 30049099, GST 5%, base unit tablet, pack strip = 15. Saved: row shows Sch H, 5%, "1 strip = 15 tablet" |
+| 15a | 3. Add another item with the same code: "Another item has this code" under Code. Gloves as Consumable: no schedule field |
+| 15a | 4. Download CSV, add 200 rows in Excel, save as CSV UTF-8, Upload CSV: toast "N added, M updated". Break one HSN and one code: nothing changes, each problem listed by row |
+| 15a | 5. Search "paracet" (generic), a maker, a code; filters Prescription only, OTC, Lab reagents, Stopped |
+| 15a | 6. Stop an item (power button): it greys out under Stopped; use it again. A staff role with only "View items & stock" sees no Add/Upload/edit buttons |
+| 15a | 7. Phone width and dark mode on the list and the item form. Compare with `make demo` → pharmacy › Stock (item columns only; stock comes in 20a) |
+| 15 | 1. `make migrate-up`, restart API and worker. Console › hospital: Appointments module on. Menu: Appointments and OPD Queue show |
+| 15 | 2. Appointments: week view, Today/‹/›, Day/Week, doctor filter. New → search a patient (2+ letters), doctor, date, a slot (taken ones crossed out), Book: toast, booking on the calendar |
+| 15 | 3. Open the same week in a second browser as another clerk; book the same slot in both at once: one gets "Someone just booked this slot" |
+| 15 | 4. Click a booking: details + history. Reschedule to another slot; Cancel with a reason; the slot is free again |
+| 15 | 5. OPD Queue (today): Check in gives token 01; Call next moves it to With doctor; Complete. Walk-in booking checks in at once. Watch a second browser update within 2 s without reload |
+| 15 | 6. TV display opens a new tab: tokens, doctor, room, no names; it updates by itself. Change one character in its link: "This display link isn't valid" |
+| 15 | 7. Channels: add templates appointment_booked/appointment_reminder and route Appointment to a channel; a booking with the box ticked shows "Confirmation sent" and a row in the message log |
+| 15 | 8. Patient record › Book appointment opens the booking with the patient chosen. Phone width and dark mode on all three pages |
+| 13b | 1. Open a patient: the health card shows on top. Tap it: it flips to the QR side. Flip, Copy link, Open, Print all work; Print shows only the card |
+| 13b | 2. Scan the QR with a phone (same Wi-Fi, use the LAN address): the card opens with no sign-in. "Open record" shows only when signed in as staff |
+| 13b | 3. Change one letter in the copied link's token and open it signed in: the card still shows, no "Open record" |
+| 13b | 4. Files tab: add a PDF and a photo; View opens each; Remove hides it. Audit log shows file_added, file_opened, file_removed. A 12 MB file is refused |
+| 13b | 5. Account › Usage: storage used goes up after an upload |
+| 13a | 1. `make migrate-up`, restart the API. Menu → Patients: 4 tiles at 0, "No patients yet" |
+| 13a | 2. Register patient: click Register empty → errors under name, mobile, sex and the consent box. Fill a made-up name, mobile 98765 43210, sex, Aadhaar 2345 6789 0123, tick consent → Register: toast shows the MRN (e.g. SUN-000001), the list flashes the row |
+| 13a | 3. Search the last 4 digits of the mobile, then part of the name, then the MRN: the patient is found each time; the phone shows as •••• 3210 |
+| 13a | 4. Register the same name, mobile and birth date again: amber note "Already registered…" → Register anyway saves a second record |
+| 13a | 5. Open the record: details show Aadhaar •••• 0123; Audit log shows "patient.viewed". Withdraw consent: the list shows "No consent", tile "Consent missing" 1. Record it again |
+| 13a | 6. Edit details: change the name and save. In a second tab edit the same patient and save: "Someone else changed this record" |
+| 13a | 7. A Receptionist sees full phones and can edit; a Lab Technician (patient:read only) sees •••• and no Edit button |
+| 13a | 8. Phone width and dark mode on Patients and Register; compare with the demo's All Patients and Register Patient |
+| 21a | 1. `make migrate-up`, restart the API. Settings › Service prices: add "ROOM-GEN · General bed-day" ₹1,500. Menu → Wards & beds → Add ward "Ward B", General, price ROOM-GEN |
+| 21a | 2. Add beds → prefix B-, from 1, 12 beds → preview says B-1 to B-12 → Add. Again with from 10: refused, "already used: B-10, B-11, B-12" |
+| 21a | 3. Menu → Bed Management: Ward B shows 12 free beds, "0/12 occupied · ₹1,500/day". Click B-12 → Block bed → reason "Oxygen line repair": the tile turns rose and shows the reason; Blocked count 1 |
+| 21a | 4. Click B-12 → Unblock; B-3 → Send to cleaning → click again → Mark ready |
+| 21a | 5. Wards & beds: take B-12 out of use (×): it leaves the board. Close Ward B: board says "No wards configured". Open it again |
+| 21a | 6. Phone width and dark mode on both pages; compare the board with the demo's Bed Management |
+| 14 | 1. `make migrate-up`, restart the API. As Sun's admin: Staff & Users → add "Dr. Arjun Rao", job type Doctor. Menu → Doctors: he is listed with "Add details" |
+| 14 | 2. Open him → Add details → Cardiology, reg. no. WBMC-12345, fee 800 → Save. Edit hours at Main → tick Mon–Fri 10:00–14:00, 15 min → each day shows "16 slots" → Save. Doctors → Schedules shows the grid |
+| 14 | 3. In his panel, Free slots on a day → next Wednesday: 10:00 … 13:45. Add leave for that Wednesday: "The doctor is on leave that day". Remove the leave: slots back |
+| 14 | 4. Settings › Hours & holidays → add a holiday on next Thursday: his Thursday shows no slots (and every other doctor's at Main) |
+| 14 | 5. Edit hours at North (if Sun has two branches) to 12:00–15:00 Mon: refused, "overlap the doctor's 10:00–14:00 session". 14:00–17:00 saves |
+| 14 | 6. Phone width (390 px) and dark mode: Doctors table scrolls sideways; schedule dialog fits; compare with the demo's All Doctors and Schedules |
 | 04d | 1. `make migrate-up`, restart the API. Account Details as Sun's first admin: Owner & security shows "Transfer ownership"; Staff & Users shows an Owner badge |
 | 04d | 2. Make a second admin (with an email) and sign them in. As the second admin, try to deactivate or reset the owner: refused |
 | 04d | 3. As the owner: Transfer → confirm your password → pick the second admin → both codes arrive in Mailpit → enter both: the second admin is now owner, you stay an admin |
@@ -283,10 +442,52 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 | 09 | 8. Look: forgot pages, Access Requests, the persona dialog and banner at phone width and dark mode. Compare: `make demo` → platform.html Access Requests and a tenant → Start persona; dashboard.html with a persona started |
 
 Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now; after 23:00 IST that crossed into the next Indian day (101 days, not 100). It now uses noon IST on the target date. Same kind: `hospitalauth` TestResetBackoff crossed Indian midnight after 23:43 IST; its clock now starts at the next noon IST.
-
+| 16b | 1. `make migrate-up`, restart API. Console: Prescriptions module on (Inventory on for the list). Menu: Prescriptions |
+| 16b | 2. In a consultation (16a), "Write prescription": the diagnosis is filled in; search "dolo" in Medicine 1 and pick it; add a free-text line; for a patient allergic to Penicillin type "Amoxicillin": red allergy note. Issue → number RX-000001 |
+| 16b | 3. Prescriptions › preview: letterhead, doctor's qualification and reg. no., ℞ lines. Print on A5 and on A4: only the sheet prints, sized to the paper |
+| 16b | 4. On a phone: "Take photo" opens the camera; take 2 pages, name "Outside doctor…", Save to record. Open it: both pages show |
+| 16b | 5. Patient record › Prescriptions tab lists both; a receptionist sees them but has no "New prescription"; a nurse at another branch sees none of this branch's |
+| 16b | 6. Turn Inventory off: the medicine box says to type freely and issuing still works. Audit log: `prescription.issued/viewed/uploaded/page_opened`, no medicine names. Phone width, dark mode; compare with `make demo` → Prescriptions |
+| 17a | 1. `make migrate-up`, restart API. Console: Billing module on. Settings › Tax: save the list; Settings › Prices: add "Dressing" with an 18% tax type |
+| 17a | 2. Book Rahul with a doctor (fee ₹500), check in, call, complete. Billing › New bill › Rahul: the consultation is ticked. Add service › Dressing: ticked too, total includes 18% GST |
+| 17a | 3. Untick the dressing: "₹… not on this bill". Hide MRN, pick Modern, Issue: number INV-…/00001, title "Bill of Supply". Open Rahul again: the dressing is still waiting |
+| 17a | 4. Bill the dressing next: "Tax Invoice" with HSN/SAC and CGST/SGST lines. As an accountant give ₹50 off (asks for a reason); cancel another charge with a reason: it shows who and why |
+| 17a | 5. Open two browsers on Rahul's builder with the same charge ticked; issue in both: one gets "Someone billed…" |
+| 17a | 6. View a bill › Change what prints › phone on, Classic: shown again, same amounts; audit log has `bill.reprinted`. Print A4 and A5: only the bill prints |
+| 17a | 7. Diagnosis: as receptionist there's no switch; as accountant it shows with a warning. Save a setting "OPD short", make it default (admin). Patient record: Visits tab, and "New bill" button |
+| 17a | 8. Phone width and dark mode; compare with `make demo` → Billing and Payments › Invoice Template |
+| 17b | 1. `make migrate-up`, restart API. Billing: a due bill has "Collect". Collect ₹200 by UPI with a reference: toast with RCT-…/00001; badge "Part paid", due drops |
+| 17b | 2. Collect the rest in Cash, type cash given ₹1,000: "Give back …". Badge "Paid"; the bill view lists both receipts; print one: A5 slip with amount in words |
+| 17b | 3. As receptionist: no "Issue refund" or "Cancel bill". As accountant: Issue refund ₹50 needs a reason; audit log `bill.refunded` |
+| 17b | 4. Refund the rest; then "Cancel bill" with a reason: CN-…; badge "Cancelled". Patient's builder shows its charges again; bill them on a new bill |
+| 17b | 5. Day-end report (accountant): bills, billed, UPI/Cash/Card (cash shows refunds as "− …"), net, drawer cash, still due, waiting to be billed. Type cash counted: "Differs by …" |
+| 17b | 6. Close the day. Then: collect → "Today is closed…"; New bill → issue refused. Report shows "Closed by …". Print the report |
+| 17b | 7. Phone width and dark mode; compare with `make demo` → Billing (Collect payment, Issue refund, Day-end report) |
+| 17c | 1. Restart API (local). Payment Gateways: Razorpay card + "Test gateway". Connect Test gateway with key secret "bad": refused; with anything else: "Connected · Test mode", Default. Configure again: secrets blank, webhook address shown |
+| 17c | 2. Billing › view a due bill › Send payment link: wrong number refused; create: QR, "Test mode", Copy, Share on WhatsApp opens WhatsApp with the message |
+| 17c | 3. Open the link in another tab (fake checkout page) › Pay by UPI: "Paid ✓". Within seconds the open link shows "Paid at …", the bill is Paid, receipt RCT-… by "Online". Reload the checkout page: still paid, one payment |
+| 17c | 4. Collect payment › UPI › Show UPI QR: QR for the due, 20 minutes; pay it from the checkout page; the QR dialog turns to paid |
+| 17c | 5. Payment Links page: tiles, filter Pending/Paid/Expired, open, cancel a pending link (then its checkout page says closed). Payment Sheet: the online payments with fee, GST, net; Export CSV opens in a spreadsheet |
+| 17c | 6. Optional, real Razorpay test account: connect with rzp_test keys, add the webhook address + secret in Razorpay's dashboard (needs a public address, e.g. a tunnel), pay a link with Razorpay's test UPI |
+| 17c | 7. Phone width and dark mode; compare with `make demo` → Payments › Gateways / Payment Links / Payment Sheet |
 ## Gaps to fix later
 | Found in | Gap | Proposed fix | Fix by |
 |---|---|---|---|
+| 19c | No DICOM viewer or PACS link; images are photos/PDFs. Patient link shows text only | PACS/DICOMweb integration and a viewer link when a hospital has one | After launch |
+| 19c | Modality "In use / Free" is from scans in progress, not real machines; no room/slot clash check | Machines and slot calendar per modality | 21b or later |
+| 19b | Report is printed from the browser (A4), not a PDF file attached to email; no logo/signature image on it yet | Worker PDF with the hospital logo and the pathologist's signature image | 26b |
+| 19b | Critical alert goes only to the ordering hospital doctor; no escalation if nobody acknowledges | Escalate to the department head after N minutes (worker job) | 21 |
+| 19a (17c) | The payment-link QR polled every 4 s, which broke the no-polling rule (a poll keeps an idle session awake): now the cashier taps "Check payment" | A billing live stream (Redis + SSE like the OPD queue) that says "paid" when the webhook lands | 21 or 26b |
+| 19a | Labels print through the browser dialog; no direct ZPL to a thermal printer | Browser printing works with any driver; ZPL only if a hospital asks | After launch |
+| 17c | Payment links can't be sent by SMS/WhatsApp/email from the server, no auto-reminders, no part-payment links | Notify templates `payment_link`, `payment_reminder` | 26b |
+| 17c | Advance/deposit links without a bill; patient credit balance | Deposits ledger with IPD | 21 |
+| 17c | Settlements view (UTR, bank) and payment routing rules (UPI / international / fallback) from the demo | Razorpay settlements API; routing table | After launch |
+| 17c | Gateway refunds go back as a counter refund record; the money must be refunded in Razorpay's dashboard by hand | Razorpay refund API from the refund dialog | After launch |
+| 17b | Full patient statement (every charge, bill, payment, refund) not built | Statement view on the patient's Billing tab | 17c |
+| 17b | Floating Pay/Collect button on the patient profile, and "pay several bills at once" (demo `openDues`) not built; collect is per bill | Dues dialog reusing CollectDialog per bill | 17c |
+| 17b | Day close doesn't email the report to the accounts team (demo toast) | Notify template "day_closed" | 26b |
+| 16a | Full WHO ICD-10 list (~12,000 codes) not loaded; only ~190 common codes | Console import of the WHO file into `icd10_codes` | 18 or on request |
+| 16a | Doctor "My Day" and Clinical Overview widgets (demo dashboard) not built; the Consultations list is the doctor's day | Dashboard cards | 19 |
 | 04d | Ownership codes by SMS/WhatsApp need the hospital's `ownership_code` template; an admin with neither email nor channel can't receive ownership | HMS support adds the template with the channels | 07 setup |
 | 04c | A staff code by SMS/WhatsApp needs the hospital's `password_reset` template approved; without a channel and email, no code can arrive (the page can't say so) | HMS support adds the template when setting up channels; admins give a new slip | 07 setup |
 | 04b | The wizard has no doctor fields (specialty, registration no., fee) and no salary | Doctors (14) and payroll (22) add them to the employee record | 14, 22 |
@@ -320,3 +521,11 @@ Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now
 | 09 | No hospital audit-log page yet: the hospital sees support sessions on Support access only | Audit page with settings | 12 |
 | 09 | Reset codes go by email only | WhatsApp/SMS through a platform channel | G8 / 18 |
 | 09 | The dashboard has no "pending resets" card | Dashboard card | 10 |
+| 16b | Not sent to the pharmacy or to the patient on WhatsApp yet | Pharmacy queue and "Send" | 20 / 18 |
+| 16b | A page uploaded but never saved stays in storage (counted) | Nightly cleanup of loose pages older than a day | 19 |
+| 16b | No drug–drug interaction check; allergy check is by words only | A drug database | later |
+| 17a | No payments, receipts, refunds, credit notes, day close or gateways: every bill shows "Due" | Step 17b | 17b |
+| 17a | No interim bill (admitted patients) or full statement document | With IPD charges | 21 / 17b |
+| 17a | Bills show payer "Self"; insurer / TPA comes with insurance | Insurance module | later |
+| 17a | Pharmacy and bed charges don't exist yet (lab posts since 19a) | Their steps post charges through the same table | 20–21 |
+| 17a | Day close doesn't yet list patients with unbilled charges (the Billing page shows the total waiting) | Day close | 17b |

@@ -309,6 +309,40 @@ func (q *Queries) Holidays(ctx context.Context, arg HolidaysParams) ([]HolidaysR
 	return items, nil
 }
 
+const holidaysBetween = `-- name: HolidaysBetween :many
+SELECT branch_id, day FROM settings_holidays WHERE tenant_id = current_tenant_id() AND day BETWEEN $1 AND $2 ORDER BY day
+`
+
+type HolidaysBetweenParams struct {
+	Day   pgtype.Date
+	Day_2 pgtype.Date
+}
+
+type HolidaysBetweenRow struct {
+	BranchID uuid.UUID
+	Day      pgtype.Date
+}
+
+func (q *Queries) HolidaysBetween(ctx context.Context, arg HolidaysBetweenParams) ([]HolidaysBetweenRow, error) {
+	rows, err := q.db.Query(ctx, holidaysBetween, arg.Day, arg.Day_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HolidaysBetweenRow
+	for rows.Next() {
+		var i HolidaysBetweenRow
+		if err := rows.Scan(&i.BranchID, &i.Day); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const hours = `-- name: Hours :many
 SELECT service, to_char(opens, 'HH24:MI')::text AS opens, to_char(closes, 'HH24:MI')::text AS closes
 FROM settings_hours WHERE tenant_id = $1 AND branch_id = $2
@@ -440,6 +474,47 @@ func (q *Queries) PricedTariffs(ctx context.Context, tenantID uuid.UUID) (int64,
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const pricesAt = `-- name: PricesAt :many
+SELECT t.id, t.code, t.name, coalesce(p.price_paise, t.price_paise)::bigint AS price_paise, t.active
+FROM settings_tariffs t
+LEFT JOIN settings_tariff_prices p ON p.tenant_id = t.tenant_id AND p.tariff_id = t.id AND p.branch_id = $1
+WHERE t.tenant_id = current_tenant_id() ORDER BY t.code
+`
+
+type PricesAtRow struct {
+	ID         uuid.UUID
+	Code       string
+	Name       string
+	PricePaise int64
+	Active     bool
+}
+
+func (q *Queries) PricesAt(ctx context.Context, branchID uuid.UUID) ([]PricesAtRow, error) {
+	rows, err := q.db.Query(ctx, pricesAt, branchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PricesAtRow
+	for rows.Next() {
+		var i PricesAtRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.PricePaise,
+			&i.Active,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const profile = `-- name: Profile :one
@@ -808,6 +883,49 @@ func (q *Queries) SetBranchPrice(ctx context.Context, arg SetBranchPriceParams) 
 		arg.PricePaise,
 	)
 	return err
+}
+
+const tariffAt = `-- name: TariffAt :one
+SELECT t.id, t.code AS tariff_code, t.name, t.department_id, t.active, coalesce(p.price_paise, t.price_paise)::bigint AS price_paise,
+    r.code AS tax_code, r.exempt, r.rate_bp
+FROM settings_tariffs t
+JOIN settings_tax_rules r ON r.tenant_id = t.tenant_id AND r.id = t.tax_rule_id
+LEFT JOIN settings_tariff_prices p ON p.tenant_id = t.tenant_id AND p.tariff_id = t.id AND p.branch_id = $1::uuid
+WHERE t.tenant_id = current_tenant_id() AND t.id = $2::uuid
+`
+
+type TariffAtParams struct {
+	Branch uuid.UUID
+	ID     uuid.UUID
+}
+
+type TariffAtRow struct {
+	ID           uuid.UUID
+	TariffCode   string
+	Name         string
+	DepartmentID *uuid.UUID
+	Active       bool
+	PricePaise   int64
+	TaxCode      string
+	Exempt       bool
+	RateBp       int32
+}
+
+func (q *Queries) TariffAt(ctx context.Context, arg TariffAtParams) (TariffAtRow, error) {
+	row := q.db.QueryRow(ctx, tariffAt, arg.Branch, arg.ID)
+	var i TariffAtRow
+	err := row.Scan(
+		&i.ID,
+		&i.TariffCode,
+		&i.Name,
+		&i.DepartmentID,
+		&i.Active,
+		&i.PricePaise,
+		&i.TaxCode,
+		&i.Exempt,
+		&i.RateBp,
+	)
+	return i, err
 }
 
 const tariffCodeTaken = `-- name: TariffCodeTaken :one

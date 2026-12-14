@@ -28,10 +28,10 @@ var ctx = context.Background()
 var global = []string{"platform_users", "platform_recovery_codes", "platform_invites", "platform_audit_log",
 	"platform_audit_head", "categories", "reserved_slugs", "schema_migrations",
 	"plans", "plan_versions", "module_pauses", "seed_templates", "channel_providers", "platform_settings", "invoice_sequences",
-	"payment_accounts", "payment_rules", "checkpoints", "checkpoint_results", "alerts", "job_runs", "deployments"}
+	"payment_accounts", "payment_rules", "checkpoints", "checkpoint_results", "alerts", "job_runs", "deployments", "icd10_codes"}
 
 // Of those, what hospital requests may read.
-var readable = []string{"categories"}
+var readable = []string{"categories", "icd10_codes"}
 
 func column(table string) string {
 	if table == "tenants" {

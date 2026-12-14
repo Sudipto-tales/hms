@@ -30,6 +30,7 @@ type Part any
 
 type consolePart interface{ ConsoleRoutes(*access.Router) }
 type hospitalPart interface{ HospitalRoutes(*access.Router) }
+type hookPart interface{ HookRoutes(chi.Router) }
 
 func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Service, tenants *tenant.Service, mods *modules.Service, people *hospitalauth.Service, makes *provision.Service, channels *notify.Service, subs *subscription.Service, use *usage.Service, more ...Part) (chi.Router, []access.Route) {
 	r := chi.NewRouter()
@@ -65,6 +66,15 @@ func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Servic
 		for _, m := range more {
 			if h, ok := m.(hospitalPart); ok {
 				h.HospitalRoutes(hospital)
+			}
+		}
+	})
+	// Callers without a browser or session: each route proves its caller by signature.
+	r.Route("/api/v1/hooks/{slug}", func(r chi.Router) {
+		r.Use(tenants.ByPath)
+		for _, m := range more {
+			if h, ok := m.(hookPart); ok {
+				h.HookRoutes(r)
 			}
 		}
 	})

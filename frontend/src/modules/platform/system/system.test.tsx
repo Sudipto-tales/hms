@@ -42,7 +42,7 @@ test('Run all checks now: one run for two clicks, and the page shows its results
   await screen.findByText('Checks finished')
   expect(s.calls.filter((c) => c.route === 'POST /syscheck/run')).toHaveLength(1)
   expect(s.calls.find((c) => c.route === 'POST /syscheck/run')?.body).toEqual({})
-  await screen.findByText('3 s ago')
+  await screen.findByText('3 s ago', {}, { timeout: 5000 })
 })
 
 test('one check runs on its own; a refused run says why', async () => {

@@ -728,7 +728,8 @@ func TestEveryRouteIsGuarded(t *testing.T) {
 		"/auth/check/email": true, "/auth/check/code": true, "/auth/check/sum": true, "/verify/open": true, "/verify/resend": true,
 		"/verify/code": true, "/verify/deny": true, "/invites/open": true, "/invites/accept": true,
 		"/auth/reset/request": true, "/auth/reset/status": true, "/auth/reset/send": true, "/auth/reset/code": true, "/auth/reset/password": true,
-		"/persona/redeem": true}
+		"/persona/redeem": true, "/display/{token}": true, "/display/{token}/stream": true, // the waiting-room TV
+		"/lab/report": true, "/radiology/report": true} // patients' report links: the sealed token is the key
 	early := map[string]bool{"/auth/me": true, "/auth/logout": true, "/auth/terms": true, "/auth/device/forget": true, "/auth/password": true}
 	newcomer := w.visit()
 	w.question(newcomer, w.ticket(newcomer), "new delhi").Want(t, 200, "")

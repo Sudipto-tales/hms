@@ -9,8 +9,10 @@ import (
 
 	"github.com/hibiken/asynq"
 
+	"hms/internal/appointments"
 	"hms/internal/audit"
 	"hms/internal/config"
+	"hms/internal/crypto"
 	"hms/internal/deploys"
 	"hms/internal/files"
 	"hms/internal/hospitalauth"
@@ -75,6 +77,14 @@ func main() {
 	use := &usage.Service{DB: deps.Data, Redis: deps.Redis, Modules: mods, Tenants: tenants, People: people, Now: time.Now}
 	mux.HandleFunc(usage.TaskDaily, job(usage.TaskDaily, use.Handle))
 	mux.HandleFunc(subscription.TaskDaily, job(subscription.TaskDaily, func(ctx context.Context, _ *asynq.Task) error { return subs.Run(ctx) }))
+	box, err := crypto.New(cfg.MasterKeys)
+	if err != nil {
+		slog.Error("startup", "err", err)
+		os.Exit(1)
+	}
+	appts := &appointments.Jobs{Service: appointments.Open(deps.Data, mods.Gate, nil, channels, deps.Redis, box), Tenants: tenants.All, Switched: mods.Switcher("appointments")}
+	mux.HandleFunc(appointments.TaskRemind, job(appointments.TaskRemind, appts.Remind))
+	mux.HandleFunc(appointments.TaskMissed, job(appointments.TaskMissed, appts.Missed))
 	sys := syscheck.Open(cfg, deps, store, auth)
 	sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: subs.Board, Channels: channels.Health, Admins: people.AdminSafety, Failed: makes.FailedRuns, Storage: use.StorageOf, Now: time.Now})
 	if err := sys.Sync(context.Background()); err != nil {
@@ -115,6 +125,15 @@ func main() {
 		os.Exit(1)
 	}
 	if _, err := nightly.Register("50 20 * * *", asynq.NewTask(syscheck.TaskMaintain, nil), asynq.MaxRetry(3)); err != nil {
+		slog.Error("schedule", "err", err)
+		os.Exit(1)
+	}
+	if _, err := nightly.Register("*/10 * * * *", asynq.NewTask(appointments.TaskRemind, nil), asynq.MaxRetry(0), asynq.Unique(9*time.Minute)); err != nil {
+		slog.Error("schedule", "err", err)
+		os.Exit(1)
+	}
+	// 18:40 UTC is 00:10 in India: yesterday's unseen bookings become no-shows.
+	if _, err := nightly.Register("40 18 * * *", asynq.NewTask(appointments.TaskMissed, nil), asynq.MaxRetry(3)); err != nil {
 		slog.Error("schedule", "err", err)
 		os.Exit(1)
 	}

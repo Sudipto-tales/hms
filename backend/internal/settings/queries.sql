@@ -147,3 +147,20 @@ ON CONFLICT (tenant_id) DO UPDATE SET holder = excluded.holder, number_box = exc
 
 -- name: ReviewBank :execrows
 UPDATE settings_bank SET status = $2, reason = $3, reviewed_by = $4, reviewed_at = $5 WHERE tenant_id = $1 AND changed_at = sqlc.arg(seen)::timestamptz;
+
+-- name: HolidaysBetween :many
+SELECT branch_id, day FROM settings_holidays WHERE tenant_id = current_tenant_id() AND day BETWEEN $1 AND $2 ORDER BY day;
+
+-- name: PricesAt :many
+SELECT t.id, t.code, t.name, coalesce(p.price_paise, t.price_paise)::bigint AS price_paise, t.active
+FROM settings_tariffs t
+LEFT JOIN settings_tariff_prices p ON p.tenant_id = t.tenant_id AND p.tariff_id = t.id AND p.branch_id = $1
+WHERE t.tenant_id = current_tenant_id() ORDER BY t.code;
+
+-- name: TariffAt :one
+SELECT t.id, t.code AS tariff_code, t.name, t.department_id, t.active, coalesce(p.price_paise, t.price_paise)::bigint AS price_paise,
+    r.code AS tax_code, r.exempt, r.rate_bp
+FROM settings_tariffs t
+JOIN settings_tax_rules r ON r.tenant_id = t.tenant_id AND r.id = t.tax_rule_id
+LEFT JOIN settings_tariff_prices p ON p.tenant_id = t.tenant_id AND p.tariff_id = t.id AND p.branch_id = sqlc.arg(branch)::uuid
+WHERE t.tenant_id = current_tenant_id() AND t.id = sqlc.arg(id)::uuid;

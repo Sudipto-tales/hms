@@ -6,6 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"hms/internal/appointments"
+	"hms/internal/billing"
+	"hms/internal/encounters"
+	"hms/internal/inventory"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,14 +22,19 @@ import (
 	"hms/internal/access"
 	"hms/internal/dashboard"
 	"hms/internal/deploys"
+	"hms/internal/doctors"
 	"hms/internal/hospitalauth"
 	"hms/internal/httpapi"
+	"hms/internal/lab"
 	"hms/internal/mailer"
 	"hms/internal/modules"
 	"hms/internal/notify"
+	"hms/internal/patients"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
+	"hms/internal/prescriptions"
 	"hms/internal/provision"
+	"hms/internal/radiology"
 	"hms/internal/session"
 	"hms/internal/settings"
 	"hms/internal/subscription"
@@ -33,6 +42,7 @@ import (
 	"hms/internal/tenant"
 	"hms/internal/testenv"
 	"hms/internal/usage"
+	"hms/internal/wards"
 )
 
 const Console = "http://admin.localhost:5173"
@@ -46,22 +56,33 @@ type Upload []byte
 type CSV string
 
 type Server struct {
-	T      *testing.T
-	Deps   *platform.Deps
-	Auth   *platformauth.Service
-	People *hospitalauth.Service
-	Mail   *Outbox // what hospitals were sent
-	Ahead  time.Duration
-	Makes  *provision.Service
-	Queued []uuid.UUID // hospitals waiting for the worker
-	Notify *notify.Service
-	Sends  []notify.Job // messages waiting for the worker
-	Subs   *subscription.Service
-	Use    *usage.Service
-	Board  *dashboard.Service
-	Sys    *syscheck.API
-	Ships  *deploys.Service
-	Set    *settings.Service
+	T        *testing.T
+	Deps     *platform.Deps
+	Auth     *platformauth.Service
+	People   *hospitalauth.Service
+	Mail     *Outbox // what hospitals were sent
+	Ahead    time.Duration
+	Makes    *provision.Service
+	Queued   []uuid.UUID // hospitals waiting for the worker
+	Notify   *notify.Service
+	Sends    []notify.Job // messages waiting for the worker
+	Subs     *subscription.Service
+	Use      *usage.Service
+	Board    *dashboard.Service
+	Sys      *syscheck.API
+	Ships    *deploys.Service
+	Set      *settings.Service
+	Doctors  *doctors.Service
+	Wards    *wards.Service
+	Patients *patients.Service
+	Appts    *appointments.Service
+	ApptJobs *appointments.Jobs
+	Items    *inventory.Service
+	Enc      *encounters.Service
+	Rx       *prescriptions.Service
+	Bills    *billing.Service
+	Lab      *lab.Service
+	Rad      *radiology.Service
 	// Set, it can't be handed anything.
 	QueueDown bool
 	Routes    []access.Route
@@ -117,10 +138,35 @@ func New(t *testing.T) *Server {
 	s.Set.Now = s.People.Now
 	s.Set.Files, s.Set.Box, s.Set.Mail, s.Set.Admins, s.Set.Team, s.Set.Room = store, auth.Box, s.Mail, s.People, auth, s.Use.Room
 	s.People.Policies, s.People.Messages = s.Set, s.Notify
+	s.Doctors = doctors.Open(deps.Data, mods.Gate, s.Set)
+	s.Doctors.Now = s.People.Now
+	s.Wards = wards.Open(deps.Data, mods.Gate, s.Set)
+	s.Patients = patients.Open(deps.Data, mods.Gate, auth.Box)
+	s.Patients.Files, s.Patients.Room = store, s.Use.Room
+	s.Wards.Now = s.People.Now
+	s.Patients.Now = s.People.Now
+	s.Appts = appointments.Open(deps.Data, mods.Gate, s.Doctors, s.Notify, deps.Redis, auth.Box)
+	s.Appts.Now = s.People.Now
+	s.Appts.OnComplete = append(s.Appts.OnComplete, billing.VisitDone)
+	s.Items = inventory.Open(deps.Data, mods.Gate, s.Set)
+	s.Items.Now = s.People.Now
+	s.Enc = encounters.New(deps.Data, mods.Gate, s.Appts)
+	s.Enc.Now = s.People.Now
+	s.Rx = prescriptions.Open(deps.Data, mods.Gate)
+	s.Rx.Now, s.Rx.Files, s.Rx.Room = s.People.Now, store, s.Use.Room
+	if s.Bills, err = billing.Open(deps.Data, mods.Gate, tenants, cfg.MasterKeys, &billing.Gateways{HTTP: &http.Client{Timeout: 5 * time.Second}, Local: true}); err != nil {
+		t.Fatal(err)
+	}
+	s.Bills.Now = s.People.Now
+	s.Lab = lab.Open(deps.Data, mods.Gate, s.Notify, auth.Box, tenants)
+	s.Lab.Now = s.People.Now
+	s.Rad = radiology.Open(deps.Data, mods.Gate, s.Notify, auth.Box, tenants)
+	s.Rad.Now, s.Rad.Files, s.Rad.Room = s.People.Now, store, s.Use.Room
+	s.ApptJobs = &appointments.Jobs{Service: s.Appts, Tenants: tenants.All, Switched: mods.Switcher("appointments")}
 	if err := s.Sys.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs, s.Use, s.Board, s.Sys, s.Ships, s.Set)
+	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs, s.Use, s.Board, s.Sys, s.Ships, s.Set, s.Doctors, s.Wards, s.Patients, s.Appts, s.Items, s.Enc, s.Rx, s.Bills, s.Lab, s.Rad)
 	return s
 }
 
@@ -181,13 +227,14 @@ func (o *Outbox) To(address string) (out []mailer.Message) {
 
 // Browser is one browser on one page's address. It keeps the cookies it is given.
 type Browser struct {
-	s      *Server
-	Origin string
-	Agent  string
-	Cookie *http.Cookie
-	Jar    map[string]*http.Cookie
-	UserID uuid.UUID
-	Branch string // sent as X-Branch-Id
+	s       *Server
+	Origin  string
+	Agent   string
+	Cookie  *http.Cookie
+	Jar     map[string]*http.Cookie
+	UserID  uuid.UUID
+	Branch  string            // sent as X-Branch-Id
+	Headers map[string]string // anything else, e.g. a webhook's signature
 }
 
 func (s *Server) From(origin string) *Browser {
@@ -256,6 +303,28 @@ func (s *Server) person(slug string, admin bool) *Browser {
 			s.T.Fatal(err)
 		}
 	}
+	s.signIn(b, id)
+	return b
+}
+
+// SignInAs opens a session for an account that already exists, such as a doctor added through Staff.
+func (s *Server) SignInAs(slug, user string) *Browser {
+	s.T.Helper()
+	b := s.Hospital(slug)
+	b.UserID = uuid.MustParse(user)
+	var id uuid.UUID
+	if err := s.Deps.DB.QueryRow(context.Background(), "SELECT id FROM tenants WHERE slug = $1", slug).Scan(&id); err != nil {
+		s.T.Fatal(err)
+	}
+	if _, err := s.Deps.DB.Exec(context.Background(), "UPDATE users SET status = 'active', password_hash = 'none', email = CASE WHEN email = '' THEN id::text || '@sun.com' ELSE email END WHERE tenant_id = $1 AND id = $2", id, b.UserID); err != nil {
+		s.T.Fatal(err)
+	}
+	s.signIn(b, id)
+	return b
+}
+
+func (s *Server) signIn(b *Browser, id uuid.UUID) {
+	ctx := context.Background()
 	sessions := &session.Store{Redis: s.Deps.Redis, Realm: tenant.SessionRealm(id), Idle: hospitalauth.IdleTimeout,
 		Absolute: hospitalauth.AbsoluteTimeout, Now: s.People.Now}
 	token, _, err := sessions.Create(ctx, b.UserID)
@@ -267,7 +336,6 @@ func (s *Server) person(slug string, admin bool) *Browser {
 		s.T.Fatal(err)
 	}
 	b.Cookie = &http.Cookie{Name: "hms_ts_" + strings.ReplaceAll(id.String(), "-", ""), Value: token}
-	return b
 }
 
 type Reply struct {
@@ -314,6 +382,9 @@ func (b *Browser) Do(method, path string, body any) Reply {
 	}
 	if b.Branch != "" {
 		r.Header.Set("X-Branch-Id", b.Branch)
+	}
+	for k, v := range b.Headers {
+		r.Header.Set(k, v)
 	}
 	w := httptest.NewRecorder()
 	b.s.mux.ServeHTTP(w, r)

@@ -118,3 +118,56 @@ func People(ctx context.Context, tx pgx.Tx) ([]Person, error) {
 	}
 	return out, nil
 }
+
+// Doctor is an employed person with job type doctor, for the doctors module. BranchID is their home branch.
+type Doctor struct {
+	ID           uuid.UUID
+	Code, Name   string
+	BranchID     *uuid.UUID
+	DepartmentID *uuid.UUID
+	HasLogin     bool
+}
+
+// Doctors lists them; tx is the caller's db.InTenant transaction.
+func Doctors(ctx context.Context, tx pgx.Tx) ([]Doctor, error) {
+	rows, err := hospitaldb.New(tx).DoctorPeople(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("doctors: %w", err)
+	}
+	out := make([]Doctor, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Doctor{r.ID, r.Code, r.Name, r.BranchID, r.DepartmentID, r.Status != "none"})
+	}
+	return out, nil
+}
+
+// DoctorByID returns pgx.ErrNoRows when id isn't an employed doctor of this hospital.
+func DoctorByID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Doctor, error) {
+	r, err := hospitaldb.New(tx).DoctorPerson(ctx, id)
+	if err != nil {
+		return Doctor{}, err
+	}
+	return Doctor{r.ID, r.Code, r.Name, r.BranchID, r.DepartmentID, r.Status != "none"}, nil
+}
+
+// NamesOf gives the names of these accounts, active or not (who signed a record stays named).
+func NamesOf(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := hospitaldb.New(tx).NamesOf(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("names: %w", err)
+	}
+	out := make(map[uuid.UUID]string, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r.Name
+	}
+	return out, nil
+}
+
+// ContactOf is how to reach one account, such as the doctor to alert about a critical result.
+func ContactOf(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Contact, error) {
+	r, err := hospitaldb.New(tx).UserContact(ctx, id)
+	if err != nil {
+		return Contact{}, fmt.Errorf("contact: %w", err)
+	}
+	return Contact{r.Name, r.Email, text(r.Phone)}, nil
+}

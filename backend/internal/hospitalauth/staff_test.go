@@ -3,6 +3,7 @@ package hospitalauth_test
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -421,7 +422,9 @@ func TestRoles(t *testing.T) {
 	// New, cloned, edited, read back.
 	lead := c.admin.Do("POST", app+"/roles", body{"name": "Reception Lead", "description": "Front desk lead", "from": c.roles["receptionist"]}).Want(t, 201, "").Body["id"].(string)
 	c.loadRoles()
-	if got := c.permsOf("Reception Lead"); !slices.Equal(got, c.permsOf("receptionist")) {
+	// A clone leaves out permissions of modules the hospital doesn't have (Radiology isn't in this plan).
+	want := slices.DeleteFunc(c.permsOf("receptionist"), func(k string) bool { return strings.HasPrefix(k, "rad:") })
+	if got := c.permsOf("Reception Lead"); len(want) == len(c.permsOf("receptionist")) || !slices.Equal(got, want) {
 		t.Fatal(got)
 	}
 	c.admin.Do("PUT", app+"/roles/"+lead, body{"name": "Reception Lead", "description": "", "perms": []string{"doctor:create", "appointment:create"}}).Want(t, 204, "")
@@ -581,6 +584,16 @@ func (c *crew) askReset(login string) *apitest.Browser {
 	return b
 }
 
+// codeIn finds the code after "is": a random test name can be six digits too.
+var codeAfterIs = regexp.MustCompile(` is (\d{6})\. `)
+
+func codeIn(text string) string {
+	if c := codeAfterIs.FindStringSubmatch(text); c != nil {
+		return c[1]
+	}
+	return ""
+}
+
 func TestStaffResetsOwnPassword(t *testing.T) {
 	c := newCrew(t)
 	_, id := c.hire("nurse", c.main)
@@ -591,7 +604,7 @@ func TestStaffResetsOwnPassword(t *testing.T) {
 	// No hospital channel: HMS's own email carries the code.
 	b := c.askReset(user)
 	mail := c.Mail.To("asha@sun.com")
-	code := digits.FindString(mail[len(mail)-1].Text)
+	code := codeIn(mail[len(mail)-1].Text)
 	b.Do("POST", app+"/auth/reset/code", body{"code": wrongCode(code)}).Want(t, 401, "bad_code")
 	b.Do("POST", app+"/auth/reset/code", body{"code": code}).Want(t, 204, "")
 	r := b.Do("POST", app+"/auth/reset/password", body{"password": newPassword}).Want(t, 200, "")
@@ -866,7 +879,7 @@ func TestOwnershipTransfer(t *testing.T) {
 	}
 	codeFor := func(email string) string {
 		m := c.Mail.To(email)
-		return digits.FindString(m[len(m)-1].Text)
+		return codeIn(m[len(m)-1].Text)
 	}
 	mine, theirs := codeFor(ownerEmail), codeFor("ravi@sun.com")
 	if mine == "" || theirs == "" {

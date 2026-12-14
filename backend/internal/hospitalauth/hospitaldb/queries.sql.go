@@ -880,6 +880,75 @@ func (q *Queries) DeviceKnown(ctx context.Context, arg DeviceKnownParams) (bool,
 	return exists, err
 }
 
+const doctorPeople = `-- name: DoctorPeople :many
+SELECT id, code, name, branch_id, department_id, status FROM users
+WHERE tenant_id = current_tenant_id() AND job_type = 'doctor' AND employed ORDER BY name, id
+`
+
+type DoctorPeopleRow struct {
+	ID           uuid.UUID
+	Code         string
+	Name         string
+	BranchID     *uuid.UUID
+	DepartmentID *uuid.UUID
+	Status       string
+}
+
+func (q *Queries) DoctorPeople(ctx context.Context) ([]DoctorPeopleRow, error) {
+	rows, err := q.db.Query(ctx, doctorPeople)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DoctorPeopleRow
+	for rows.Next() {
+		var i DoctorPeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.BranchID,
+			&i.DepartmentID,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const doctorPerson = `-- name: DoctorPerson :one
+SELECT id, code, name, branch_id, department_id, status FROM users
+WHERE tenant_id = current_tenant_id() AND id = $1 AND job_type = 'doctor' AND employed
+`
+
+type DoctorPersonRow struct {
+	ID           uuid.UUID
+	Code         string
+	Name         string
+	BranchID     *uuid.UUID
+	DepartmentID *uuid.UUID
+	Status       string
+}
+
+func (q *Queries) DoctorPerson(ctx context.Context, id uuid.UUID) (DoctorPersonRow, error) {
+	row := q.db.QueryRow(ctx, doctorPerson, id)
+	var i DoctorPersonRow
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Name,
+		&i.BranchID,
+		&i.DepartmentID,
+		&i.Status,
+	)
+	return i, err
+}
+
 const dropOldDevices = `-- name: DropOldDevices :exec
 DELETE FROM trusted_devices WHERE tenant_id = $1 AND user_id = $2 AND expires_at <= $3::timestamptz
 `
@@ -1529,6 +1598,35 @@ func (q *Queries) MakeOwner(ctx context.Context, arg MakeOwnerParams) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const namesOf = `-- name: NamesOf :many
+SELECT id, name FROM users WHERE tenant_id = current_tenant_id() AND id = ANY($1::uuid[])
+`
+
+type NamesOfRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+func (q *Queries) NamesOf(ctx context.Context, ids []uuid.UUID) ([]NamesOfRow, error) {
+	rows, err := q.db.Query(ctx, namesOf, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NamesOfRow
+	for rows.Next() {
+		var i NamesOfRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const newRole = `-- name: NewRole :one
@@ -2906,6 +3004,23 @@ func (q *Queries) UserByLogin(ctx context.Context, arg UserByLoginParams) (User,
 		&i.RolePending,
 		&i.Owner,
 	)
+	return i, err
+}
+
+const userContact = `-- name: UserContact :one
+SELECT name, email, phone FROM users WHERE tenant_id = current_tenant_id() AND id = $1
+`
+
+type UserContactRow struct {
+	Name  string
+	Email string
+	Phone *string
+}
+
+func (q *Queries) UserContact(ctx context.Context, id uuid.UUID) (UserContactRow, error) {
+	row := q.db.QueryRow(ctx, userContact, id)
+	var i UserContactRow
+	err := row.Scan(&i.Name, &i.Email, &i.Phone)
 	return i, err
 }
 

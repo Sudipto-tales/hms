@@ -70,5 +70,11 @@ A hospital without a central store receives straight into its pharmacy.
 - [ ] Batch recall lists every patient who received the batch.
 - [ ] With Inventory off: doctors can still prescribe (free text); pharmacy sales and issues show "temporarily unavailable".
 
+## As built (15a)
+- Tables `items`, `item_units`, `item_categories` (migration 000035). `items.search` is the lower-cased name, generic, maker, code, barcode, strength.
+- For step 16: `inventory.Search(ctx, tx, q, kind, limit)` and `inventory.Get(ctx, tx, id)` inside the caller's `db.InTenant`; `Item.Rx()` says a prescription is needed. Check `inventory` is on before offering the list; off → free-text medicine.
+- Routes: `GET /items` (q, kind, rx, status; 300 a page), `GET|POST /items.csv`, `POST /items` (client `key`), `PUT /items/{id}` (`version`), `PUT /items/{id}/active`, categories.
+- Screen: `/items` (`ItemsPage.tsx`); demo `tabItems` columns without stock, batches and value (20a adds them).
+
 ## Notes / decisions
 - Equipment: separate module, later.

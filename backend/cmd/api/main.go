@@ -13,22 +13,32 @@ import (
 
 	"github.com/hibiken/asynq"
 
+	"hms/internal/appointments"
+	"hms/internal/billing"
 	"hms/internal/config"
 	"hms/internal/dashboard"
 	"hms/internal/deploys"
+	"hms/internal/doctors"
+	"hms/internal/encounters"
 	"hms/internal/files"
 	"hms/internal/hospitalauth"
 	"hms/internal/httpapi"
+	"hms/internal/inventory"
+	"hms/internal/lab"
 	"hms/internal/modules"
 	"hms/internal/notify"
+	"hms/internal/patients"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
+	"hms/internal/prescriptions"
 	"hms/internal/provision"
+	"hms/internal/radiology"
 	"hms/internal/settings"
 	"hms/internal/subscription"
 	"hms/internal/syscheck"
 	"hms/internal/tenant"
 	"hms/internal/usage"
+	"hms/internal/wards"
 )
 
 func main() {
@@ -81,6 +91,24 @@ func main() {
 	set := settings.Open(deps.Data, deps.Redis, mods, tenants)
 	set.Files, set.Box, set.Mail, set.Admins, set.Team, set.Room = store, auth.Box, auth.Mail, people, auth, use.Room
 	people.Policies, people.Messages = set, channels
+	docs := doctors.Open(deps.Data, mods.Gate, set)
+	beds := wards.Open(deps.Data, mods.Gate, set)
+	pts := patients.Open(deps.Data, mods.Gate, auth.Box)
+	pts.Files, pts.Room = store, use.Room
+	items := inventory.Open(deps.Data, mods.Gate, set)
+	appts := appointments.Open(deps.Data, mods.Gate, docs, channels, deps.Redis, auth.Box)
+	appts.OnComplete = append(appts.OnComplete, billing.VisitDone)
+	bills, err := billing.Open(deps.Data, mods.Gate, tenants, cfg.MasterKeys, billing.LiveGateways(cfg.Local()))
+	if err != nil {
+		slog.Error("startup", "err", err)
+		os.Exit(1)
+	}
+	enc := encounters.New(deps.Data, mods.Gate, appts)
+	rx := prescriptions.Open(deps.Data, mods.Gate)
+	rx.Files, rx.Room = store, use.Room
+	labs := lab.Open(deps.Data, mods.Gate, channels, auth.Box, tenants)
+	rads := radiology.Open(deps.Data, mods.Gate, channels, auth.Box, tenants)
+	rads.Files, rads.Room = store, use.Room
 	board := &dashboard.Service{Redis: deps.Redis, Tenants: tenants, Subs: subs, People: people, Team: auth, Checks: sys, Now: time.Now}
 	if err := people.SeedAllRoles(context.Background()); err != nil {
 		slog.Error("startup", "err", err)
@@ -94,7 +122,7 @@ func main() {
 	if err := ships.Record(context.Background(), "api"); err != nil {
 		slog.Error("deployment not recorded", "err", err)
 	}
-	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels, subs, use, board, sys, ships, set)
+	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels, subs, use, board, sys, ships, set, docs, beds, pts, appts, items, enc, rx, bills, labs, rads)
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		slog.Info("api listening", "addr", cfg.HTTPAddr, "env", cfg.Env)

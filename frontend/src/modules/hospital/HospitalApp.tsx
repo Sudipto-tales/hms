@@ -28,6 +28,29 @@ const DepartmentsPage = lazy(() => import('./settings/DepartmentsPage.tsx'))
 const AccountPage = lazy(() => import('./settings/AccountPage.tsx'))
 const StaffPage = lazy(() => import('./staff/StaffPage.tsx'))
 const RolesPage = lazy(() => import('./staff/RolesPage.tsx'))
+const DoctorsPage = lazy(() => import('./doctors/DoctorsPage.tsx'))
+const SchedulesPage = lazy(() => import('./doctors/SchedulesPage.tsx'))
+const BedsPage = lazy(() => import('./beds/BedsPage.tsx'))
+const PatientsPage = lazy(() => import('./patients/PatientsPage.tsx'))
+const RegisterPage = lazy(() => import('./patients/RegisterPage.tsx'))
+const CardPage = lazy(() => import('./patients/CardPage.tsx'))
+const WardsPage = lazy(() => import('./beds/WardsPage.tsx'))
+const CalendarPage = lazy(() => import('./appointments/CalendarPage.tsx'))
+const QueuePage = lazy(() => import('./appointments/QueuePage.tsx'))
+const ConsultPage = lazy(() => import('./consult/ConsultPage.tsx'))
+const PrescriptionsPage = lazy(() => import('./prescriptions/PrescriptionsPage.tsx'))
+const BillingPage = lazy(() => import('./billing/BillingPage.tsx'))
+const BuilderPage = lazy(() => import('./billing/BuilderPage.tsx'))
+const LinksPage = lazy(() => import('./billing/OnlinePages.tsx').then((m) => ({ default: m.LinksPage })))
+const SheetPage = lazy(() => import('./billing/OnlinePages.tsx').then((m) => ({ default: m.SheetPage })))
+const GatewaysPage = lazy(() => import('./billing/OnlinePages.tsx').then((m) => ({ default: m.GatewaysPage })))
+const ItemsPage = lazy(() => import('./items/ItemsPage.tsx'))
+const LabPage = lazy(() => import('./lab/LabPage.tsx'))
+const LabTestsPage = lazy(() => import('./lab/TestsPage.tsx'))
+const LabReportPage = lazy(() => import('./lab/ReportPage.tsx'))
+const RadiologyPage = lazy(() => import('./radiology/RadiologyPage.tsx'))
+const ImagingPage = lazy(() => import('./radiology/ImagingPage.tsx'))
+const DisplayPage = lazy(() => import('./appointments/DisplayPage.tsx'))
 
 export default function HospitalApp() {
   const [queries] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
@@ -45,6 +68,10 @@ export default function HospitalApp() {
                 <Route path="/verify" element={<VerifyPage />} />
                 <Route path="/forgot" element={<ForgotPage />} />
                 <Route path="/persona" element={<PersonaPage />} />
+                <Route path="/card" element={<CardPage />} />
+                <Route path="/report" element={<LabReportPage />} />
+                <Route path="/imaging" element={<ImagingPage />} />
+                <Route path="/display/:token" element={<DisplayPage />} />
                 <Route element={<RequireSession />}>
                   <Route path="/" element={<HomePage />} />
                   <Route path="/subscription" element={<SubscriptionPage />} />
@@ -55,6 +82,26 @@ export default function HospitalApp() {
                   <Route path="/account" element={<AccountPage />} />
                   <Route path="/staff" element={<StaffPage />} />
                   <Route path="/roles" element={<RolesPage />} />
+                  <Route path="/doctors" element={<DoctorsPage />} />
+                  <Route path="/doctors/schedules" element={<SchedulesPage />} />
+                  <Route path="/patients" element={<PatientsPage />} />
+                  <Route path="/appointments" element={<CalendarPage />} />
+                  <Route path="/appointments/queue" element={<QueuePage />} />
+                  <Route path="/patients/new" element={<RegisterPage />} />
+                  <Route path="/patients/:id/edit" element={<RegisterPage />} />
+                  <Route path="/consult" element={<ConsultPage />} />
+                  <Route path="/prescriptions" element={<PrescriptionsPage />} />
+                  <Route path="/billing" element={<BillingPage />} />
+                  <Route path="/billing/patient/:id" element={<BuilderPage />} />
+                  <Route path="/payments/links" element={<LinksPage />} />
+                  <Route path="/payments/sheet" element={<SheetPage />} />
+                  <Route path="/payments/gateways" element={<GatewaysPage />} />
+                  <Route path="/items" element={<ItemsPage />} />
+                  <Route path="/lab" element={<LabPage />} />
+                  <Route path="/lab/tests" element={<LabTestsPage />} />
+                  <Route path="/radiology" element={<RadiologyPage />} />
+                  <Route path="/beds" element={<BedsPage />} />
+                  <Route path="/beds/setup" element={<WardsPage />} />
                   <Route path="*" element={<NotFound />} />
                 </Route>
               </Routes>

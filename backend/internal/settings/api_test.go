@@ -78,7 +78,7 @@ var goodProfile = body{"legalName": "Sun Hospitals Pvt Ltd", "regNo": "WB/CE/201
 
 func TestProfileJourney(t *testing.T) {
 	w := newWorld(t)
-	if st := w.steps(); st["profile"] || st["tax"] || len(st) != 6 {
+	if st := w.steps(); st["profile"] || st["tax"] || st["doctors"] || st["wards"] || st["items"] || len(st) != 9 {
 		t.Fatal(st)
 	}
 	w.admin.Do("PUT", app+"/settings/profile", goodProfile).Want(t, 200, "")

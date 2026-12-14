@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"regexp"
 	"strings"
@@ -63,6 +64,27 @@ func (s *Service) Realm(next http.Handler) http.Handler {
 		}
 		// Allowed even for an unknown hospital, or the browser would hide the reason from the page.
 		if httpx.Origin(w, r, origin) {
+			return
+		}
+		t, err := s.bySlug(r.Context(), slug)
+		if err == nil {
+			err = open(t)
+		}
+		if err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tenantKey{}, t)))
+	})
+}
+
+// ByPath finds the hospital from the {slug} in the path, for callers that aren't browsers
+// (payment gateways). Those routes check their caller themselves, by signature.
+func (s *Service) ByPath(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		slug := chi.URLParam(r, "slug")
+		if slug == consoleSlug || !slugOK(slug) {
+			httpx.Fail(w, r, errUnknown)
 			return
 		}
 		t, err := s.bySlug(r.Context(), slug)

@@ -19,3 +19,24 @@ export const today = () => {
 
 /** UTR as the server keeps it: no spaces, capitals. */
 export const cleanUTR = (s: string) => s.replace(/\s+/g, '').toUpperCase()
+
+const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen']
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety']
+const upTo99 = (n: number) => (n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]}${n % 10 ? ' ' + ONES[n % 10] : ''}`)
+const upTo999 = (n: number) => [n >= 100 ? `${ONES[Math.floor(n / 100)]} Hundred` : '', upTo99(n % 100)].filter(Boolean).join(' ')
+
+/** Indian-system words for a bill: 123456.50 → "One Lakh Twenty Three Thousand Four Hundred Fifty Six Rupees and Fifty Paise only". */
+export function amountInWords(paise: number) {
+  let r = Math.floor(paise / 100)
+  const p = paise % 100
+  const parts: string[] = []
+  for (const [size, name] of [[1e7, 'Crore'], [1e5, 'Lakh'], [1e3, 'Thousand']] as const) {
+    if (r >= size) {
+      parts.push(`${size === 1e7 ? amountInWords(Math.floor(r / size) * 100).replace(/ Rupees only$/, '') : upTo99(Math.floor(r / size))} ${name}`)
+      r %= size
+    }
+  }
+  if (r) parts.push(upTo999(r))
+  const rupees = parts.join(' ') || 'Zero'
+  return `${rupees} Rupees${p ? ` and ${upTo99(p)} Paise` : ''} only`
+}

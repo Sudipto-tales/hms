@@ -56,6 +56,14 @@ func (s *Service) State(ctx context.Context, t tenant.Tenant) (State, error) {
 	return st, s.redis.Set(ctx, key, b, cacheFor).Err()
 }
 
+// Switcher tells background jobs whether a hospital has module key on now.
+func (s *Service) Switcher(key string) func(context.Context, tenant.Tenant) (bool, error) {
+	return func(ctx context.Context, t tenant.Tenant) (bool, error) {
+		st, err := s.State(ctx, t)
+		return st.Modules[key] == On, err
+	}
+}
+
 func (s *Service) read(ctx context.Context, t tenant.Tenant) (st State, err error) {
 	err = s.tx(ctx, func(_ pgx.Tx, q *modulesdb.Queries) error {
 		row, err := q.TenantPlan(ctx, t.ID)

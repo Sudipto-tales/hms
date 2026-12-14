@@ -72,9 +72,15 @@ var Catalogue = []Module{
 	module("reports", "HR & admin", "Reports & analytics", "aii"),
 }
 
+// built lists modules whose step has shipped.
+var built = []string{"appointments", "billing", "doctors", "emr", "inventory", "lab", "patients", "prescriptions", "radiology"}
+
 var byKey = func() map[string]Module {
 	out := map[string]Module{}
-	for _, m := range Catalogue {
+	for i, m := range Catalogue {
+		if slices.Contains(built, m.Key) {
+			Catalogue[i].Built, m.Built = true, true
+		}
 		out[m.Key] = m
 	}
 	return out

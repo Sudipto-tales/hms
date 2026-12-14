@@ -30,16 +30,16 @@ Print a section: `tools/map sec <id> "<heading>"`. Number = KB.
 - **i10** 10 — Console dashboard, platform team & roles, audit viewers (module P5) (4.9): Purpose 0.4 · What we build 1.0 · How (in order) 0.3 · Client demo 0.2 · Done when 0.3 · Notes / decisions 2.6
 - **i11** 11 — System Check page (module P6) (6.5): Purpose 0.5 · What we build 1.4 · How (in order) 0.4 · Client demo 0.4 · Done when 0.6 · Notes / decisions 3.1
 - **i12** 12 — Hospital settings, departments, account details (module H0) (7.9): Purpose 0.5 · What we build 1.1 · How (in order) 0.3 · Client demo 0.2 · Done when 0.2 · Notes / decisions 5.4
-- **i13** 13 — Patients, profile and health card (module H1) (2.4): Purpose 0.4 · What we build 1.1 · How (in order) 0.4 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
-- **i14** 14 — Doctors and schedules (module H2) (1.4): Purpose 0.3 · What we build 0.5 · How (in order) 0.2 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
-- **i15** 15 — Appointments and OPD queue (module H3) (2.1): Purpose 0.4 · What we build 1.0 · How (in order) 0.2 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
-- **i16** 16 — Consultations (EMR) and prescriptions (module H4) (2.3): Purpose 0.5 · What we build 1.0 · How (in order) 0.3 · Client demo 0.3 · Done when 0.2 · Notes / decisions 0.1
-- **i17** 17 — Billing, patient payments, gateways, invoice templates (module H5) (7.8): Purpose 0.8 · The bill builder (decided 2026-12-11) 3.3 · What we build 1.8 · How (in order) 0.5 · Client demo 0.6 · Done when 0.6 · Notes / decisions 0.2
+- **i13** 13 — Patients, profile and health card (module H1) (4.1): Purpose 0.4 · What we build 1.1 · How (in order) 0.4 · Client demo 0.2 · Done when 0.3 · Notes / decisions 0.1 · As built (13a, 2026-12-13) 1.1 · As built (13b, 2026-12-13) 0.5
+- **i14** 14 — Doctors and schedules (module H2) (3.7): Purpose 0.3 · What we build 0.5 · How (in order) 0.2 · Client demo 0.2 · Done when 0.2 · Notes / decisions 1.5 · As built (14) 0.9
+- **i15** 15 — Appointments and OPD queue (module H3) (3.4): Purpose 0.4 · What we build 1.0 · How (in order) 0.2 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1 · As built (15) 1.3
+- **i16** 16 — Consultations (EMR) and prescriptions (module H4) (4.7): Purpose 0.5 · What we build 1.0 · How (in order) 0.3 · Client demo 0.3 · Done when 0.2 · As built (16a) 1.0 · As built (16b) 1.3 · Notes / decisions 0.1
+- **i17** 17 — Billing, patient payments, gateways, invoice templates (module H5) (11.7): Purpose 0.8 · The bill builder (decided 2026-12-11) 3.3 · What we build 1.8 · How (in order) 0.5 · Client demo 0.6 · Done when 0.6 · As built (17a) 1.5 · As built (17b) 1.1 · As built (17c) 1.3 · Notes / decisions 0.2
 - **i18** 18 — Hardening, backups, production deploy, load test, first launch (2.3): Purpose 0.5 · What we build 1.1 · How (in order) 0.3 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
-- **i19** 19 — Laboratory and radiology (modules H7, K8) (2.0): Purpose 0.5 · What we build 1.0 · How (in order) 0.1 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
+- **i19** 19 — Laboratory and radiology (modules H7, K8) (5.1): Purpose 0.5 · What we build 1.0 · How (in order) 0.1 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1 · As built (19a) 1.1 · As built (19b) 1.1 · As built (19c) 0.9
 - **i20** 20 — Pharmacy: dispensing and counter (POS) (modules P1, P2, P4, P7, P8) (2.4): Purpose 0.8 · What we build 1.0 · How (in order) 0.1 · Client demo 0.3 · Done when 0.2 · Notes / decisions 0.1
-- **i20a** 20a — Inventory (steps 15a, 20a and 21b) (4.8): Purpose 0.8 · How stock moves 0.4 · What we build 2.3 · How (in order) 0.3 · Client demo 0.3 · Done when 0.5 · Notes / decisions 0.1
-- **i21** 21 — In-patient (wards & beds) and Emergency (modules H1, H2 of Doc 08) (1.8): Purpose 0.4 · What we build 0.7 · How (in order) 0.1 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
+- **i20a** 20a — Inventory (steps 15a, 20a and 21b) (5.5): Purpose 0.8 · How stock moves 0.4 · What we build 2.3 · How (in order) 0.3 · Client demo 0.3 · Done when 0.5 · As built (15a) 0.7 · Notes / decisions 0.1
+- **i21** 21 — In-patient (wards & beds) and Emergency (modules H1, H2 of Doc 08) (2.7): Purpose 0.4 · What we build 0.7 · How (in order) 0.1 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1 · As built (21a, 2026-12-13) 0.9
 - **i22** 22 — HR: attendance, leave, shifts, payroll, employee self-service (modules A1–A4) (1.9): Purpose 0.5 · What we build 0.8 · How (in order) 0.2 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
 - **i23** 23 — Patient portal (module K6) (1.8): Purpose 0.5 · What we build 0.7 · How (in order) 0.2 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
 - **i24** 24 — Role dashboards, analytics, notifications centre, assistant, media storage (2.2): Purpose 0.6 · What we build 1.1 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1

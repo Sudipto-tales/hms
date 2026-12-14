@@ -132,7 +132,7 @@ func New(t *testing.T) *Server {
 	s.Ships = &deploys.Service{DB: deps.DB, Data: deps.Data, Cfg: cfg, Now: s.People.Now}
 	s.Sys = syscheck.Open(cfg, deps, store, auth)
 	s.Sys.Now = s.People.Now
-	s.Sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: s.Subs.Board, Channels: s.Notify.Health, Admins: s.People.AdminSafety, Failed: s.Makes.FailedRuns, Storage: s.Use.StorageOf, Now: s.People.Now})
+	s.Sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: s.Subs.Board, Channels: s.Notify.Health, Admins: s.People.AdminSafety, Failed: s.Makes.FailedRuns, Storage: s.Use.StorageOf, Ledger: inventory.Mismatched(s.Deps.Data), Now: s.People.Now})
 	s.Board = &dashboard.Service{Redis: deps.Redis, Tenants: tenants, Subs: s.Subs, People: s.People, Team: auth, Checks: s.Sys, Now: s.People.Now}
 	s.Set = settings.Open(deps.Data, deps.Redis, mods, tenants)
 	s.Set.Now = s.People.Now

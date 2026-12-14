@@ -87,7 +87,7 @@ func main() {
 	use := &usage.Service{DB: deps.Data, Redis: deps.Redis, Modules: mods, Tenants: tenants, People: people, Now: time.Now}
 	mods.Used = use.Count
 	sys := syscheck.Open(cfg, deps, store, auth)
-	sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: subs.Board, Channels: channels.Health, Admins: people.AdminSafety, Failed: makes.FailedRuns, Storage: use.StorageOf, Now: time.Now})
+	sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: subs.Board, Channels: channels.Health, Admins: people.AdminSafety, Failed: makes.FailedRuns, Storage: use.StorageOf, Ledger: inventory.Mismatched(deps.Data), Now: time.Now})
 	set := settings.Open(deps.Data, deps.Redis, mods, tenants)
 	set.Files, set.Box, set.Mail, set.Admins, set.Team, set.Room = store, auth.Box, auth.Mail, people, auth, use.Room
 	people.Policies, people.Messages = set, channels

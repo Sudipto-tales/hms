@@ -10,6 +10,24 @@ import (
 	"github.com/google/uuid"
 )
 
+type Grn struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	Number       string
+	Kind         string
+	LocationID   uuid.UUID
+	SupplierID   *uuid.UUID
+	PoID         *uuid.UUID
+	InvoiceNo    string
+	InvoiceDate  *time.Time
+	TaxablePaise int64
+	GstPaise     int64
+	TotalPaise   int64
+	ReceivedBy   uuid.UUID
+	ReceivedAt   time.Time
+	ClientKey    *uuid.UUID
+}
+
 type Item struct {
 	ID           uuid.UUID
 	TenantID     uuid.UUID
@@ -49,4 +67,171 @@ type ItemUnit struct {
 	ItemID   uuid.UUID
 	Name     string
 	PerBase  int32
+}
+
+type LocationItem struct {
+	TenantID     uuid.UUID
+	LocationID   uuid.UUID
+	ItemID       uuid.UUID
+	ReorderLevel int64
+}
+
+type PoLine struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	PoID      uuid.UUID
+	ItemID    uuid.UUID
+	Qty       int64
+	Unit      string
+	PerBase   int32
+	RatePaise int64
+	GstBp     int32
+	Received  int64
+	Position  int32
+}
+
+type PurchaseOrder struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	Number       string
+	SupplierID   uuid.UUID
+	LocationID   uuid.UUID
+	Status       string
+	Note         string
+	TotalPaise   int64
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+	ApprovedBy   *uuid.UUID
+	ApprovedAt   *time.Time
+	CancelReason string
+	Version      int32
+	ClientKey    *uuid.UUID
+}
+
+type StockAdjustment struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	Number       string
+	LocationID   uuid.UUID
+	Kind         string
+	Status       string
+	Reason       string
+	Note         string
+	ValueE4      int64
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+	DecidedBy    *uuid.UUID
+	DecidedAt    *time.Time
+	RejectReason string
+	ClientKey    *uuid.UUID
+}
+
+type StockBalance struct {
+	TenantID   uuid.UUID
+	LocationID uuid.UUID
+	BatchID    uuid.UUID
+	ItemID     uuid.UUID
+	Qty        int64
+}
+
+type StockBatch struct {
+	ID           uuid.UUID
+	TenantID     uuid.UUID
+	ItemID       uuid.UUID
+	GrnID        uuid.UUID
+	PoLineID     *uuid.UUID
+	SupplierID   *uuid.UUID
+	BatchNo      string
+	Expiry       *time.Time
+	Qty          int64
+	Unit         string
+	PerBase      int32
+	RatePaise    int64
+	MrpPaise     int64
+	GstBp        int32
+	TaxablePaise int64
+	GstPaise     int64
+	CostE4       int64
+	MrpE4        int64
+	Position     int32
+	CreatedAt    time.Time
+}
+
+type StockLocation struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	BranchID  uuid.UUID
+	Name      string
+	Kind      string
+	Active    bool
+	ClientKey *uuid.UUID
+	CreatedBy uuid.UUID
+	CreatedAt time.Time
+}
+
+type StockReconcile struct {
+	TenantID   uuid.UUID
+	CheckedAt  time.Time
+	Mismatches int32
+}
+
+type StockTransfer struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	Number     string
+	FromID     uuid.UUID
+	ToID       uuid.UUID
+	Status     string
+	Note       string
+	SentBy     uuid.UUID
+	SentAt     time.Time
+	ReceivedBy *uuid.UUID
+	ReceivedAt *time.Time
+	ClientKey  *uuid.UUID
+}
+
+type Supplier struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	Name        string
+	Gstin       string
+	DrugLicence string
+	Phone       string
+	Email       string
+	Address     string
+	Active      bool
+	Version     int32
+	ClientKey   *uuid.UUID
+	CreatedBy   uuid.UUID
+	CreatedAt   time.Time
+}
+
+type SupplierPayment struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	Number      string
+	SupplierID  uuid.UUID
+	AmountPaise int64
+	Mode        string
+	Reference   string
+	PaidOn      time.Time
+	Note        string
+	CreatedBy   uuid.UUID
+	CreatedAt   time.Time
+	ClientKey   *uuid.UUID
+}
+
+type SupplierReturn struct {
+	ID         uuid.UUID
+	TenantID   uuid.UUID
+	Number     string
+	SupplierID uuid.UUID
+	LocationID uuid.UUID
+	BatchID    uuid.UUID
+	Qty        int64
+	ValuePaise int64
+	Note       string
+	CreatedBy  uuid.UUID
+	CreatedAt  time.Time
+	ClientKey  *uuid.UUID
 }

@@ -63,11 +63,11 @@ A hospital without a central store receives straight into its pharmacy.
 - **21b:** Ward B asks for 50 gloves, the store issues them, a nurse uses 2 on Rahul, and only those 2 appear among his charges.
 
 ## Done when
-- [ ] Two parallel sales of the last unit: exactly one succeeds.
-- [ ] Any sequence of movements keeps balance = ledger total, never below zero.
-- [ ] Expired stock can't leave except as a return or write-off.
+- [x] Two parallel sales of the last unit: exactly one succeeds. (20a: two parallel transfers of the last unit, `TestLastUnitOnce`; sales reuse `Apply` in 20)
+- [x] Any sequence of movements keeps balance = ledger total, never below zero. (`TestLedgerProperty`, nightly reconcile)
+- [x] Expired stock can't leave except as a return or write-off. (`TestExpired`)
 - [ ] Re-sending the same "use" adds one charge, not two.
-- [ ] Batch recall lists every patient who received the batch.
+- [x] Batch recall lists every patient who received the batch. (`TestRecall`; patients appear once 20/21b write `patient_id` movements)
 - [ ] With Inventory off: doctors can still prescribe (free text); pharmacy sales and issues show "temporarily unavailable".
 
 ## As built (15a)
@@ -75,6 +75,12 @@ A hospital without a central store receives straight into its pharmacy.
 - For step 16: `inventory.Search(ctx, tx, q, kind, limit)` and `inventory.Get(ctx, tx, id)` inside the caller's `db.InTenant`; `Item.Rx()` says a prescription is needed. Check `inventory` is on before offering the list; off → free-text medicine.
 - Routes: `GET /items` (q, kind, rx, status; 300 a page), `GET|POST /items.csv`, `POST /items` (client `key`), `PUT /items/{id}` (`version`), `PUT /items/{id}/active`, categories.
 - Screen: `/items` (`ItemsPage.tsx`); demo `tabItems` columns without stock, batches and value (20a adds them).
+
+## As built (20a)
+- Migration 000044. Ledger: `stock_movements` (append-only, GRANT SELECT/INSERT), cache `stock_balances` (`qty >= 0`). Every change goes through `inventory.Apply(ctx, tx, Move)`; `inventory.FEFO(ctx, tx, place, item, qty, now)` picks batches earliest-expiry first and skips expired. Steps 20/21b: call these inside the caller's `db.InTenant`, set `PatientID` on sales/issues, kinds to add there.
+- Routes: `/stock/places`, `/stock/limits`, `/stock?place=`, `/stock/ledger`, `/stock/values`, `/stock/recall?batch=`, `/stock/grns`, `/stock/transfers`, `/stock/adjustments` (+approve/reject), `/stock/returns`, `/suppliers` (+payments), `/purchase-orders` (+submit/approve/cancel). Every POST takes a client `key`.
+- Screens: `/stock` (demo pages-shop tabs Items, Expiry, Reorder, Ledger, Count + Transfers, Adjustments), `/purchase`, `/suppliers`, `/stock/places` (kit-built).
+- Nightly `inventory:reconcile` → `stock_reconcile` → System Check hospitals "stock" fail.
 
 ## Notes / decisions
 - Equipment: separate module, later.

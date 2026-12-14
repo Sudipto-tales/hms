@@ -5,6 +5,17 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Decisions taken, change if you disagree
 | Step | Decision | Why | Cost to change |
 |---|---|---|---|
+| 20a | One stock batch per GRN line (same batch number from two invoices = two rows, own cost). Cost and MRP kept per base unit in 1/100 paise, cost without GST; GST per line, default the item's rate | Exact cost per tablet for FIFO value and returns | Medium |
+| 20a | Stock places per branch (store/pharmacy/ward/lab), managed by `item:manage` on a Stock Places page; closing a place with stock is refused | Doc i20a rule 1; no demo screen | Low |
+| 20a | Approval limits per hospital in `inventory_settings`: purchase orders above **₹50,000** and adjustments/write-offs/count differences above **₹2,000** (gross value at cost) need a different person (`purchase:approve` / `stock:approve`); changed by `settings:manage` | Doc rule 8 gives no number | Low |
+| 20a | Adjustments, write-offs and stock counts share one `stock_adjustments` table with lines; under the limit they post at once | One approvals list | Medium |
+| 20a | Transfers: sent → in transit → received at the destination; a shortage is recorded on the line with a note, no approval; expired stock can't be transferred | Doc rule 5 | Low |
+| 20a | Opening stock is a GRN kind with no supplier/GST and needs `stock:adjust` | Starting balances without fake invoices | Low |
+| 20a | Supplier dues = GRN totals − debit notes − payments; a payment above what is owed is refused (no advances); returns to supplier need no approval | No advances asked for | Low |
+| 20a | Batch recall shows patient names/MRN only to users with `patient:read`, and is audited | Patient data | Low |
+| 20a | Nightly `inventory:reconcile` (02:30 IST) only reports ledger mismatches to System Check; it never repairs | Stock comes from the ledger | Low |
+| 20a | New system role **Store Keeper**; Accountant gets `stock:view`, `supplier:pay`, `purchase:approve`; Pharmacist gets receive/transfer/adjust/purchase:create. Existing hospitals' custom roles are not changed | Sensible defaults | Low |
+| 20a | No PO print / WhatsApp send yet | Needs WhatsApp (18) | Low |
 | 19c | Radiology is its own module (`radiology`, in Hospital Pro, not Standard). New permissions `rad:order`, `rad:read`, `rad:work` (scan, images), `rad:report` (sign); new roles **Radiographer** and **Radiologist**. New hospitals' Doctor and Receptionist roles get `rad:order` + `rad:read`; existing hospitals keep their roles as they are (the admin adds them) | Like lab; seeded roles never change once a hospital has them | Low |
 | 19c | One order = one study (modality X-Ray/CT/MRI/USG/Other + body part text), billed as one price-list service (required with Billing on), with slot date-time, room (default per modality), contrast yes/no. Numbers `RAD-000001`. Charge posted at order (source `radiology`); cancel only before the scan, with its unbilled charge | Demo rad-new; i19 billing rule | Low |
 | 19c | Statuses scheduled → scanning → awaiting report → reported, or cancelled; forward only (database trigger). Images: JPG/PNG/PDF up to 10 MB, 12 per study, uploaded while scanning or awaiting report; staff open each by a short signed link (audited). No DICOM/PACS | No PACS account; same as paper Rx pages | Medium |
@@ -253,6 +264,14 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Your manual tests, not done yet
 | Step | Test |
 |---|---|
+| 20a | 1. `make migrate-up`, restart API and worker. Menu (Inventory on): Stock, Purchase Orders, Suppliers, Stock Places. Stock Places: add "Central store" and "Pharmacy" (Main branch), a "Ward" at another branch; approval limits show ₹50,000 / ₹2,000 |
+| 20a | 2. Suppliers: add one (bad GSTIN refused). Stock › Receive stock: supplier, invoice no., Dolo 650 batch + expiry month + cost/MRP per strip → Post GRN. Same invoice again → "already entered". Items tab shows strips + tablets; ledger shows "Purchase (GRN)" |
+| 20a | 3. Opening stock (needs Adjust): GRN kind "Opening stock", no supplier/GST. Non-tracked item (gloves): batch and expiry boxes are disabled |
+| 20a | 4. Transfer 10 to Pharmacy → Transfers tab "In transit"; switch place to Pharmacy, Receive 8 → note required → "2 didn't arrive". Both ledgers show the rows |
+| 20a | 5. Adjust −1 "Damaged" (under ₹2,000) → posted. Adjust above the limit → Adjustments tab "Waiting for approval"; you can't approve your own; another user approves → posted. Reject needs a reason |
+| 20a | 6. Stock count tab: type counts, Post count → one row per difference. Expiry tab: batches by band (expired / 30 / 90 days); Return to supplier on a batch → debit note; the supplier's due drops. Write off a batch with a disposal note |
+| 20a | 7. Reorder: set a reorder level, Reorder tab → Draft purchase order (prefilled) → Save draft → Send for approval (above ₹50,000 waits for another user) → Receive against the PO; status Partly received/Received |
+| 20a | 8. Suppliers › Pay more than due → refused; pay part → due drops. Batch recall: type a batch no. → places and (after 20/21b) patients. Mobile 390 px and dark mode on all four pages. Next morning System Check › hospitals shows no stock warning |
 | 19c | 1. `make migrate-up`, restart API. Console: the hospital's plan must include Radiology (Hospital Pro) or turn it on. Settings › Service prices: add "X-Ray Chest PA". Templates `rad_critical`, `rad_report` (Alerts/Reports routed) |
 | 19c | 2. Staff: give someone the Radiographer role and someone the Radiologist role. Menu: Radiology. Modality tiles X-Ray/CT/MRI/USG; filter All/X-Ray/… |
 | 19c | 3. Doctor in a consultation: Order imaging → X-Ray, "Chest PA", Billed as, slot → listed under "Imaging of this visit"; Billing shows the charge |
@@ -473,6 +492,9 @@ Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now
 ## Gaps to fix later
 | Found in | Gap | Proposed fix | Fix by |
 |---|---|---|---|
+| 20a | No demo screens for transfers, adjustments approvals, suppliers, purchase orders, stock places: built from the kit | Compare with the rest of the app | — |
+| 20a | Pharmacy sales, ward issues and "use adds one charge" are not here; recall lists patients once those exist | Steps 20 / 21b | 20, 21b |
+| 20a | Expired batch can't be created on purpose to test the expired path by hand (GRN refuses past expiry) | Tests cover it with a fake clock | — |
 | 19c | No DICOM viewer or PACS link; images are photos/PDFs. Patient link shows text only | PACS/DICOMweb integration and a viewer link when a hospital has one | After launch |
 | 19c | Modality "In use / Free" is from scans in progress, not real machines; no room/slot clash check | Machines and slot calendar per modality | 21b or later |
 | 19b | Report is printed from the browser (A4), not a PDF file attached to email; no logo/signature image on it yet | Worker PDF with the hospital logo and the pathologist's signature image | 26b |

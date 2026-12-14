@@ -26,7 +26,9 @@ type Facts struct {
 	Admins   func(context.Context) (map[uuid.UUID]hospitalauth.AdminSafety, error)
 	Failed   func(context.Context) ([]uuid.UUID, error)
 	Storage  func(context.Context, tenant.Tenant) (usage.Storage, error)
-	Now      func() time.Time
+	// Ledger: stock balances that differed from the stock ledger at the last nightly check. Nil: not checked.
+	Ledger func(context.Context, tenant.Tenant) (int32, error)
+	Now    func() time.Time
 }
 
 type Problem struct {
@@ -49,6 +51,7 @@ type hospitalFacts struct {
 	admins   hospitalauth.AdminSafety
 	failed   bool
 	storage  usage.Storage
+	ledger   int32
 }
 
 // judgeHospital: Doc 13's per-hospital check. Live hospitals only.
@@ -83,6 +86,9 @@ func judgeHospital(f hospitalFacts) []Problem {
 		add("usage", Fail, "Storage full")
 	case f.storage.Warn:
 		add("usage", Warn, fmt.Sprintf("Storage at %d%%", f.storage.Percent))
+	}
+	if f.ledger > 0 {
+		add("stock", Fail, fmt.Sprintf("%d stock balances differ from the stock ledger", f.ledger))
 	}
 	return out
 }
@@ -121,7 +127,13 @@ func (f Facts) Hospitals(ctx context.Context) ([]HospitalRow, error) {
 		if err != nil {
 			return nil, err
 		}
-		ps := judgeHospital(hospitalFacts{subs[t.ID], channels[t.ID], admins[t.ID], slices.Contains(failed, t.ID), st})
+		var ledger int32
+		if f.Ledger != nil {
+			if ledger, err = f.Ledger(ctx, t); err != nil {
+				return nil, err
+			}
+		}
+		ps := judgeHospital(hospitalFacts{subs[t.ID], channels[t.ID], admins[t.ID], slices.Contains(failed, t.ID), st, ledger})
 		row := HospitalRow{ID: t.ID, Name: t.Name, Slug: t.Slug, Status: OK, Problems: ps}
 		for _, p := range ps {
 			row.Status = Worse(row.Status, p.Status)
@@ -143,7 +155,7 @@ func (f Facts) Hospitals(ctx context.Context) ([]HospitalRow, error) {
 func (f Facts) checks() []Check {
 	return []Check{
 		{Key: "hospitals.setup", Group: "hospitals", Name: "Per-hospital check", Every: 15 * time.Minute, Severity: Warning,
-			Threshold: "every live hospital: subscription on, channels working, a Tenant Admin with a second check, no failed step, storage under its limit",
+			Threshold: "every live hospital: subscription on, channels working, a Tenant Admin with a second check, no failed step, storage under its limit, stock balances equal to the stock ledger",
 			Runbook:   "Open the Hospitals tab: each problem links to the hospital. Most are fixed with the hospital's admin.", Run: f.hospitals},
 		{Key: "providers.channels", Group: "providers", Name: "Tenant channels", Every: 5 * time.Minute, Severity: Warning,
 			Threshold: "no failing channel; ≥ 95% delivered in the last hour",

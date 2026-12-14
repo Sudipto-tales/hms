@@ -47,7 +47,7 @@ test('form checks match the server', () => {
 
 test('menu: the list needs stock:view and the inventory module', () => {
   const at = (perms: string[], modules: Me['modules'] = { inventory: 'on' }) => visible(MENU, { ...me(), user: { ...me().user, admin: false }, perms, modules }).map((e) => e.to)
-  expect(at(['stock:view'])).toEqual(['/', '/items'])
+  expect(at(['stock:view'])).toEqual(['/', '/items', '/stock', '/purchase', '/suppliers', '/stock/places'])
   expect(at(['item:manage'])).toEqual(['/'])
   expect(at(['stock:view'], {})).toEqual(['/'])
 })

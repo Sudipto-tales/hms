@@ -16,6 +16,7 @@ import (
 	"hms/internal/deploys"
 	"hms/internal/files"
 	"hms/internal/hospitalauth"
+	"hms/internal/inventory"
 	"hms/internal/modules"
 	"hms/internal/notify"
 	"hms/internal/platform"
@@ -85,8 +86,10 @@ func main() {
 	appts := &appointments.Jobs{Service: appointments.Open(deps.Data, mods.Gate, nil, channels, deps.Redis, box), Tenants: tenants.All, Switched: mods.Switcher("appointments")}
 	mux.HandleFunc(appointments.TaskRemind, job(appointments.TaskRemind, appts.Remind))
 	mux.HandleFunc(appointments.TaskMissed, job(appointments.TaskMissed, appts.Missed))
+	stock := &inventory.Jobs{DB: deps.Data, Tenants: tenants.All, Switched: mods.Switcher("inventory"), Now: time.Now}
+	mux.HandleFunc(inventory.TaskReconcile, job(inventory.TaskReconcile, stock.Reconcile))
 	sys := syscheck.Open(cfg, deps, store, auth)
-	sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: subs.Board, Channels: channels.Health, Admins: people.AdminSafety, Failed: makes.FailedRuns, Storage: use.StorageOf, Now: time.Now})
+	sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: subs.Board, Channels: channels.Health, Admins: people.AdminSafety, Failed: makes.FailedRuns, Storage: use.StorageOf, Ledger: inventory.Mismatched(deps.Data), Now: time.Now})
 	if err := sys.Sync(context.Background()); err != nil {
 		slog.Error("startup", "err", err)
 		os.Exit(1)
@@ -129,6 +132,11 @@ func main() {
 		os.Exit(1)
 	}
 	if _, err := nightly.Register("*/10 * * * *", asynq.NewTask(appointments.TaskRemind, nil), asynq.MaxRetry(0), asynq.Unique(9*time.Minute)); err != nil {
+		slog.Error("schedule", "err", err)
+		os.Exit(1)
+	}
+	// 21:00 UTC is 02:30 in India: the quietest hour for stock.
+	if _, err := nightly.Register("0 21 * * *", asynq.NewTask(inventory.TaskReconcile, nil), asynq.MaxRetry(2)); err != nil {
 		slog.Error("schedule", "err", err)
 		os.Exit(1)
 	}

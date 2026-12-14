@@ -79,6 +79,7 @@ func (s *Service) HospitalRoutes(r *access.Router) {
 	in.Handle(http.MethodGet, "/items/{id}", view, s.handleGet)
 	in.Handle(http.MethodPut, "/items/{id}", manage, s.handleEdit)
 	in.Handle(http.MethodPut, "/items/{id}/active", manage, s.handleActive)
+	s.stockRoutes(in)
 }
 
 func (s *Service) in(ctx context.Context, f func(tx pgx.Tx, q *inventorydb.Queries) error) error {

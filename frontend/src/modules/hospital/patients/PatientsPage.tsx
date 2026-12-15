@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarPlus, Receipt, CircleX, Eye, ExternalLink, FileText, Paperclip, Trash2, FileWarning, Link2, Pencil, Printer, Rotate3d, Search, ShieldCheck, User, UserPlus, Users } from 'lucide-react'
+import { CalendarPlus, GitMerge, Receipt, CircleX, Eye, ExternalLink, FileText, Paperclip, Trash2, FileWarning, Link2, Pencil, Printer, Rotate3d, Search, ShieldCheck, User, UserPlus, Users } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useDebounced } from '../../../lib/useDebounced.ts'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +22,7 @@ import { StudyList } from '../radiology/PatientImaging.tsx'
 import { usePatientVisits } from '../consult/consult.ts'
 import { cardOf, cardUrl } from './card.ts'
 import { HealthCard } from './HealthCard.tsx'
+import { MergeDialog } from './MergeDialog.tsx'
 import { live, toneOf, useCounts, usePatient, usePatients, type Filter, type Patient, type Purpose, type Row } from './patients.ts'
 
 /** demo pages-care renderPatients. Last visit and doctor come with appointments (15). */
@@ -119,6 +120,7 @@ export function PatientDialog({ id, onClose }: { id: string; onClose: () => void
   const me = useMe()
   const q = usePatient(id)
   const [tab, setTab] = useState<'overview' | 'visits' | 'rx' | 'lab' | 'imaging' | 'files'>('overview')
+  const [merging, setMerging] = useState(false)
   const p = q.data
   const sexName = (s: string) => t(`patients.sexes.${s as 'F' | 'M' | 'O'}`)
   if (!p) {
@@ -134,8 +136,10 @@ export function PatientDialog({ id, onClose }: { id: string; onClose: () => void
   const imaging = 'radiology' in me.modules && can(me, 'rad:read')
   const visits = 'emr' in me.modules && can(me, 'encounter:read')
   const bill = 'billing' in me.modules && can(me, 'invoice:create')
-  const foot = p.canEdit || book || bill ? (
+  if (merging) return <MergeDialog from={p} onClose={() => setMerging(false)} />
+  const foot = p.canEdit || book || bill || p.canMerge ? (
     <>
+      {p.canMerge && <Button icon={GitMerge} onClick={() => setMerging(true)}>{t('merge.btn')}</Button>}
       {bill && <Button icon={Receipt} onClick={() => navigate(`/billing/patient/${p.id}`)}>{t('bills.new')}</Button>}
       {book && <Button icon={CalendarPlus} onClick={() => navigate(`/appointments?book=${p.id}`)}>{t('appts.bookBtn')}</Button>}
       {p.canEdit && <Button kind="primary" icon={Pencil} onClick={() => navigate(`/patients/${p.id}/edit`)}>{t('patients.edit')}</Button>}
@@ -143,6 +147,8 @@ export function PatientDialog({ id, onClose }: { id: string; onClose: () => void
   ) : false
   return (
     <Modal title={p.name} sub={`${p.mrn} · ${p.age != null ? t('patients.yrs', { age: p.age }) + ' · ' : ''}${sexName(p.sex)}`} icon={User} tone={toneOf(p.sex)} size="max-w-2xl" onClose={onClose} foot={foot}>
+      {p.mergedInto ? <div className="mb-4"><Note tone="sky" icon={GitMerge}>{t('merge.merged')}</Note></div>
+        : p.temporary && <div className="mb-4"><Note tone="amber" icon={FileWarning}>{t('merge.temporary')}</Note></div>}
       <div className="thin-scroll mb-4 overflow-x-auto"><Segmented label={t('patients.tabs.label')} value={tab} onChange={setTab} options={[['overview', t('patients.tabs.overview')], ...(visits ? [['visits', t('patients.tabs.visits')] as ['visits', string]] : []), ...(rx ? [['rx', t('rx.tab')] as ['rx', string]] : []), ...(lab ? [['lab', t('lab.tab')] as ['lab', string]] : []), ...(imaging ? [['imaging', t('rad.tab')] as ['imaging', string]] : []), ['files', t('patients.tabs.files')]]} /></div>
       {tab === 'files' ? <Files id={p.id} canEdit={p.canEdit} /> : tab === 'rx' ? <PatientRx id={p.id} /> : tab === 'lab' ? <PatientLab id={p.id} /> : tab === 'imaging' ? <StudyList by="patient" id={p.id} none /> : tab === 'visits' ? <Visits id={p.id} /> : <Overview p={p} />}
     </Modal>

@@ -13,6 +13,7 @@ export type Patient = {
   allergies: string; chronic: string; homeBranchId: string; registered: string; version: number
   idProof: { kind: IdKind; last4: string } | null; kin: { name: string; relation: string; phone: string } | null
   insurance: { payer: string; policy: string } | null; consents: Consent[]; canEdit: boolean
+  temporary?: boolean; mergedInto?: string | null; canMerge?: boolean
 }
 export type Match = { id: string; mrn: string; name: string; age: number | null; sex: Sex }
 export type Filter = 'all' | 'insured' | 'noconsent'

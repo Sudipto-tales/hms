@@ -45,6 +45,8 @@ type Patient struct {
 	CreatedBy    uuid.UUID
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	Temporary    bool
+	MergedInto   *uuid.UUID
 }
 
 type PatientConsent struct {
@@ -82,4 +84,15 @@ type PatientIdentifier struct {
 	KeyID     *string
 	CreatedBy uuid.UUID
 	CreatedAt time.Time
+}
+
+type PatientMerge struct {
+	ID       uuid.UUID
+	TenantID uuid.UUID
+	FromID   uuid.UUID
+	IntoID   uuid.UUID
+	Moved    []byte
+	Reason   string
+	ByUser   uuid.UUID
+	At       time.Time
 }

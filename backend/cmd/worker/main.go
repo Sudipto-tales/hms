@@ -17,6 +17,7 @@ import (
 	"hms/internal/files"
 	"hms/internal/hospitalauth"
 	"hms/internal/inventory"
+	"hms/internal/ipd"
 	"hms/internal/modules"
 	"hms/internal/notify"
 	"hms/internal/platform"
@@ -88,6 +89,8 @@ func main() {
 	mux.HandleFunc(appointments.TaskMissed, job(appointments.TaskMissed, appts.Missed))
 	stock := &inventory.Jobs{DB: deps.Data, Tenants: tenants.All, Switched: mods.Switcher("inventory"), Now: time.Now}
 	mux.HandleFunc(inventory.TaskReconcile, job(inventory.TaskReconcile, stock.Reconcile))
+	beds := &ipd.Jobs{Service: ipd.Open(deps.Data, mods.Gate, channels, deps.Redis), Tenants: tenants.All, Switched: mods.Switcher("ipd")}
+	mux.HandleFunc(ipd.TaskBedDays, job(ipd.TaskBedDays, beds.BedDays))
 	sys := syscheck.Open(cfg, deps, store, auth)
 	sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: subs.Board, Channels: channels.Health, Admins: people.AdminSafety, Failed: makes.FailedRuns, Storage: use.StorageOf, Ledger: inventory.Mismatched(deps.Data), Now: time.Now})
 	if err := sys.Sync(context.Background()); err != nil {
@@ -141,6 +144,11 @@ func main() {
 		os.Exit(1)
 	}
 	// 18:40 UTC is 00:10 in India: yesterday's unseen bookings become no-shows.
+	// 18:35 UTC is 00:05 in India: yesterday's bed-days.
+	if _, err := nightly.Register("35 18 * * *", asynq.NewTask(ipd.TaskBedDays, nil), asynq.MaxRetry(3)); err != nil {
+		slog.Error("schedule", "err", err)
+		os.Exit(1)
+	}
 	if _, err := nightly.Register("40 18 * * *", asynq.NewTask(appointments.TaskMissed, nil), asynq.MaxRetry(3)); err != nil {
 		slog.Error("schedule", "err", err)
 		os.Exit(1)

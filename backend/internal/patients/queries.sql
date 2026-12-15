@@ -17,7 +17,7 @@ SELECT * FROM patients WHERE tenant_id = current_tenant_id() AND id = $1;
 SELECT * FROM patients WHERE tenant_id = current_tenant_id() AND id = $1 FOR UPDATE;
 
 -- name: EditPatient :exec
-UPDATE patients SET name = $2, dob = $3, sex = $4, blood_group = $5, phone = $6, address = $7, allergies = $8, chronic = $9,
+UPDATE patients SET name = $2, dob = $3, sex = $4, blood_group = $5, phone = $6, address = $7, allergies = $8, chronic = $9, temporary = false,
     version = version + 1, updated_at = now()
 WHERE tenant_id = current_tenant_id() AND id = $1;
 
@@ -142,3 +142,41 @@ SELECT current_tenant_id(), @patient_id, unnest(@terms::text[]) ON CONFLICT DO N
 
 -- name: Many :many
 SELECT * FROM patients WHERE tenant_id = current_tenant_id() AND id = ANY(@ids::uuid[]);
+
+-- name: AddTemporary :one
+INSERT INTO patients (tenant_id, mrn, name, dob, sex, phone, home_branch_id, client_key, created_by, temporary)
+VALUES (current_tenant_id(), $1, $2, $3, $4, '', $5, $6, $7, true) RETURNING *;
+
+-- name: MarkMerged :exec
+UPDATE patients SET merged_into = $2, version = version + 1, updated_at = now() WHERE tenant_id = current_tenant_id() AND id = $1;
+
+-- name: AddMerge :exec
+INSERT INTO patient_merges (tenant_id, from_id, into_id, moved, reason, by_user, at) VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6);
+
+-- name: MergeOf :one
+SELECT * FROM patient_merges WHERE tenant_id = current_tenant_id() AND from_id = $1;
+
+-- name: MoveFiles :execrows
+UPDATE patient_files SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;
+
+-- name: MoveIdentifiers :execrows
+UPDATE patient_identifiers f SET patient_id = @into_id WHERE f.tenant_id = current_tenant_id() AND f.patient_id = @from_id
+  AND NOT EXISTS (SELECT 1 FROM patient_identifiers x WHERE x.tenant_id = f.tenant_id AND x.patient_id = @into_id AND x.kind = f.kind);
+
+-- name: MoveKin :execrows
+UPDATE next_of_kin f SET patient_id = @into_id WHERE f.tenant_id = current_tenant_id() AND f.patient_id = @from_id
+  AND NOT EXISTS (SELECT 1 FROM next_of_kin x WHERE x.tenant_id = f.tenant_id AND x.patient_id = @into_id);
+
+-- name: MoveInsurance :execrows
+UPDATE insurance_policies f SET patient_id = @into_id WHERE f.tenant_id = current_tenant_id() AND f.patient_id = @from_id
+  AND NOT EXISTS (SELECT 1 FROM insurance_policies x WHERE x.tenant_id = f.tenant_id AND x.patient_id = @into_id);
+
+-- name: MergeAllergies :exec
+UPDATE patients p SET allergies = left(trim(both ', ' FROM p.allergies || ', ' || @extra::text), 300), version = version + 1, updated_at = now()
+WHERE p.tenant_id = current_tenant_id() AND p.id = @id AND @extra::text <> '' AND position(lower(@extra::text) IN lower(p.allergies)) = 0;
+
+-- name: StartMerge :exec
+SELECT set_config('hms.merge', 'on', true);
+
+-- name: EndMerge :exec
+SELECT set_config('hms.merge', '', true);

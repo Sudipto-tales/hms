@@ -450,7 +450,8 @@ func (s *Service) handleGet(w http.ResponseWriter, r *http.Request) error {
 		out = map[string]any{"id": p.ID, "mrn": p.Mrn, "name": p.Name, "dob": dob, "age": AgeOn(p.Dob, now), "sex": p.Sex, "blood": p.BloodGroup,
 			"phone": shown(p.Phone, full), "address": p.Address, "allergies": p.Allergies, "chronic": p.Chronic,
 			"homeBranchId": p.HomeBranchID, "registered": p.CreatedAt, "version": p.Version,
-			"idProof": proof, "kin": kin, "insurance": cover, "consents": consents, "canEdit": full}
+			"idProof": proof, "kin": kin, "insurance": cover, "consents": consents, "canEdit": full,
+			"temporary": p.Temporary, "mergedInto": p.MergedInto, "canMerge": hospitalauth.From(ctx).Can("patient:merge") && p.Temporary && p.MergedInto == nil}
 		return s.record(ctx, tx, r, "viewed", p.ID, nil)
 	})
 	if err != nil {
@@ -481,6 +482,9 @@ func (s *Service) handleEdit(w http.ResponseWriter, r *http.Request) error {
 		}
 		if old.Version != b.Version {
 			return errStale
+		}
+		if old.MergedInto != nil {
+			return errMerged
 		}
 		if b.IDType != "" && b.IDNumber == "" {
 			ids, err := q.Identifiers(ctx, old.ID)

@@ -24,8 +24,10 @@ import (
 	"hms/internal/hospitalauth"
 	"hms/internal/httpapi"
 	"hms/internal/inventory"
+	"hms/internal/ipd"
 	"hms/internal/lab"
 	"hms/internal/modules"
+	"hms/internal/movers"
 	"hms/internal/notify"
 	"hms/internal/patients"
 	"hms/internal/pharmacy"
@@ -95,7 +97,8 @@ func main() {
 	docs := doctors.Open(deps.Data, mods.Gate, set)
 	beds := wards.Open(deps.Data, mods.Gate, set)
 	pts := patients.Open(deps.Data, mods.Gate, auth.Box)
-	pts.Files, pts.Room = store, use.Room
+	pts.Files, pts.Room, pts.Movers = store, use.Room, movers.All()
+	beds.Redis = deps.Redis
 	items := inventory.Open(deps.Data, mods.Gate, set)
 	appts := appointments.Open(deps.Data, mods.Gate, docs, channels, deps.Redis, auth.Box)
 	appts.OnComplete = append(appts.OnComplete, billing.VisitDone)
@@ -111,6 +114,7 @@ func main() {
 	rads := radiology.Open(deps.Data, mods.Gate, channels, auth.Box, tenants)
 	rads.Files, rads.Room = store, use.Room
 	shops := pharmacy.Open(deps.Data, mods.Gate)
+	inpatient := ipd.Open(deps.Data, mods.Gate, channels, deps.Redis)
 	board := &dashboard.Service{Redis: deps.Redis, Tenants: tenants, Subs: subs, People: people, Team: auth, Checks: sys, Now: time.Now}
 	if err := people.SeedAllRoles(context.Background()); err != nil {
 		slog.Error("startup", "err", err)
@@ -124,7 +128,7 @@ func main() {
 	if err := ships.Record(context.Background(), "api"); err != nil {
 		slog.Error("deployment not recorded", "err", err)
 	}
-	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels, subs, use, board, sys, ships, set, docs, beds, pts, appts, items, enc, rx, bills, labs, rads, shops)
+	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels, subs, use, board, sys, ships, set, docs, beds, pts, appts, items, enc, rx, bills, labs, rads, shops, inpatient)
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		slog.Info("api listening", "addr", cfg.HTTPAddr, "env", cfg.Env)

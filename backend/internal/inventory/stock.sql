@@ -341,3 +341,5 @@ ORDER BY b.item_id, x.expiry NULLS LAST, x.created_at, x.id;
 -- name: ItemByBarcode :one
 SELECT * FROM items WHERE tenant_id = current_tenant_id() AND barcode = $1 AND active;
 
+-- name: MoveStock :execrows
+UPDATE stock_movements SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;

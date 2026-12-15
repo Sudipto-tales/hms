@@ -146,3 +146,6 @@ SELECT * FROM lab_results WHERE tenant_id = current_tenant_id() AND id = $1;
 -- name: Ack :execrows
 INSERT INTO lab_critical_acks (tenant_id, result_id, ack_by, ack_at) VALUES (current_tenant_id(), $1, $2, $3)
 ON CONFLICT DO NOTHING;
+
+-- name: MoveLabOrders :execrows
+UPDATE lab_orders SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;

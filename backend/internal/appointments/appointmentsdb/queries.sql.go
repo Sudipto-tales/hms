@@ -375,6 +375,23 @@ func (q *Queries) Move(ctx context.Context, arg MoveParams) error {
 	return err
 }
 
+const moveAppointments = `-- name: MoveAppointments :execrows
+UPDATE appointments SET patient_id = $1 WHERE tenant_id = current_tenant_id() AND patient_id = $2
+`
+
+type MoveAppointmentsParams struct {
+	IntoID uuid.UUID
+	FromID uuid.UUID
+}
+
+func (q *Queries) MoveAppointments(ctx context.Context, arg MoveAppointmentsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveAppointments, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const nextToken = `-- name: NextToken :one
 SELECT (coalesce(max(token), 0) + 1)::int FROM appointments WHERE tenant_id = current_tenant_id() AND doctor_id = $1 AND day = $2
 `

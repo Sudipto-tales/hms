@@ -10,6 +10,7 @@ import (
 	"hms/internal/billing"
 	"hms/internal/encounters"
 	"hms/internal/inventory"
+	"hms/internal/ipd"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"hms/internal/lab"
 	"hms/internal/mailer"
 	"hms/internal/modules"
+	"hms/internal/movers"
 	"hms/internal/notify"
 	"hms/internal/patients"
 	"hms/internal/pharmacy"
@@ -85,6 +87,8 @@ type Server struct {
 	Lab      *lab.Service
 	Rad      *radiology.Service
 	Shops    *pharmacy.Service
+	IPD      *ipd.Service
+	IPDJobs  *ipd.Jobs
 	// Set, it can't be handed anything.
 	QueueDown bool
 	Routes    []access.Route
@@ -144,7 +148,8 @@ func New(t *testing.T) *Server {
 	s.Doctors.Now = s.People.Now
 	s.Wards = wards.Open(deps.Data, mods.Gate, s.Set)
 	s.Patients = patients.Open(deps.Data, mods.Gate, auth.Box)
-	s.Patients.Files, s.Patients.Room = store, s.Use.Room
+	s.Patients.Files, s.Patients.Room, s.Patients.Movers = store, s.Use.Room, movers.All()
+	s.Wards.Redis = deps.Redis
 	s.Wards.Now = s.People.Now
 	s.Patients.Now = s.People.Now
 	s.Appts = appointments.Open(deps.Data, mods.Gate, s.Doctors, s.Notify, deps.Redis, auth.Box)
@@ -166,11 +171,14 @@ func New(t *testing.T) *Server {
 	s.Rad.Now, s.Rad.Files, s.Rad.Room = s.People.Now, store, s.Use.Room
 	s.Shops = pharmacy.Open(deps.Data, mods.Gate)
 	s.Shops.Now = s.People.Now
+	s.IPD = ipd.Open(deps.Data, mods.Gate, s.Notify, deps.Redis)
+	s.IPD.Now = s.People.Now
+	s.IPDJobs = &ipd.Jobs{Service: s.IPD, Tenants: tenants.All, Switched: mods.Switcher("ipd")}
 	s.ApptJobs = &appointments.Jobs{Service: s.Appts, Tenants: tenants.All, Switched: mods.Switcher("appointments")}
 	if err := s.Sys.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs, s.Use, s.Board, s.Sys, s.Ships, s.Set, s.Doctors, s.Wards, s.Patients, s.Appts, s.Items, s.Enc, s.Rx, s.Bills, s.Lab, s.Rad, s.Shops)
+	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs, s.Use, s.Board, s.Sys, s.Ships, s.Set, s.Doctors, s.Wards, s.Patients, s.Appts, s.Items, s.Enc, s.Rx, s.Bills, s.Lab, s.Rad, s.Shops, s.IPD)
 	return s
 }
 
@@ -340,6 +348,23 @@ func (s *Server) signIn(b *Browser, id uuid.UUID) {
 		s.T.Fatal(err)
 	}
 	b.Cookie = &http.Cookie{Name: "hms_ts_" + strings.ReplaceAll(id.String(), "-", ""), Value: token}
+}
+
+// StaleIn gives the same hospital person a session that hasn't confirmed the password lately.
+func (s *Server) StaleIn(slug string, b *Browser) *Browser {
+	s.T.Helper()
+	var id uuid.UUID
+	if err := s.Deps.DB.QueryRow(context.Background(), "SELECT id FROM tenants WHERE slug = $1", slug).Scan(&id); err != nil {
+		s.T.Fatal(err)
+	}
+	sessions := &session.Store{Redis: s.Deps.Redis, Realm: tenant.SessionRealm(id), Idle: hospitalauth.IdleTimeout,
+		Absolute: hospitalauth.AbsoluteTimeout, Now: s.People.Now}
+	token, _, err := sessions.Create(context.Background(), b.UserID)
+	if err != nil {
+		s.T.Fatal(err)
+	}
+	return &Browser{s: s, Origin: b.Origin, UserID: b.UserID, Branch: b.Branch,
+		Cookie: &http.Cookie{Name: "hms_ts_" + strings.ReplaceAll(id.String(), "-", ""), Value: token}}
 }
 
 type Reply struct {

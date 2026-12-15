@@ -60,3 +60,5 @@ ORDER BY created_at DESC LIMIT 300;
 -- name: SetStatus :exec
 UPDATE prescriptions SET status = $2 WHERE tenant_id = current_tenant_id() AND id = $1;
 
+-- name: MovePrescriptions :execrows
+UPDATE prescriptions SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;

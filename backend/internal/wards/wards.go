@@ -17,12 +17,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/redis/go-redis/v9"
 
 	"hms/internal/access"
 	"hms/internal/audit"
 	"hms/internal/db"
 	"hms/internal/hospitalauth"
 	"hms/internal/httpx"
+	"hms/internal/live"
 	"hms/internal/settings"
 	"hms/internal/tenant"
 	"hms/internal/validate"
@@ -47,9 +49,10 @@ var (
 )
 
 type Service struct {
-	DB   *db.DB
-	Gate access.Gate
-	Now  func() time.Time
+	DB    *db.DB
+	Gate  access.Gate
+	Now   func() time.Time
+	Redis *redis.Client // the bed board's live updates
 }
 
 // Open also adds the "wards" step to a hospital's setup checklist.
@@ -494,11 +497,13 @@ func (s *Service) handleStatus(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(w, r, &b); err != nil {
 		return err
 	}
+	var branch uuid.UUID
 	err := s.in(ctx, func(tx pgx.Tx, q *wardsdb.Queries) error {
 		old, err := bed(ctx, q, id, "bed:manage")
 		if err != nil {
 			return err
 		}
+		branch = old.BranchID
 		switch {
 		case old.Status == "occupied":
 			return errOccupied
@@ -515,6 +520,7 @@ func (s *Service) handleStatus(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	live.Publish(ctx, s.Redis, live.Topic("beds", tenant.From(ctx).ID, branch))
 	httpx.Write(w, http.StatusOK, map[string]any{"saved": true})
 	return nil
 }

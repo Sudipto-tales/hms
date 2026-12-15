@@ -141,3 +141,5 @@ FROM pharmacy_payments p JOIN pharmacy_sales s ON s.tenant_id = p.tenant_id AND 
 WHERE p.tenant_id = current_tenant_id() AND s.pharmacy_id = $1 AND p.at >= @from_at::timestamptz AND p.at < @to_at::timestamptz
 GROUP BY p.kind, p.method;
 
+-- name: MoveSales :execrows
+UPDATE pharmacy_sales SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;

@@ -215,3 +215,12 @@ JOIN payment_gateways g ON g.tenant_id = p.tenant_id AND g.id = p.gateway_id
 WHERE p.tenant_id = current_tenant_id() AND p.branch_id = $1 AND p.kind = 'payment' AND p.gateway_id IS NOT NULL
   AND p.day BETWEEN sqlc.arg(from_day) AND sqlc.arg(to_day)
 ORDER BY p.created_at DESC;
+
+-- name: MoveCharges :execrows
+UPDATE charges SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;
+
+-- name: MoveBills :execrows
+UPDATE bills SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;
+
+-- name: MovePayments :execrows
+UPDATE payments SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;

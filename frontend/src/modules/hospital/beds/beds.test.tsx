@@ -16,13 +16,14 @@ const bed = (code: string, status = 'available', blockReason = '') => ({ id: `be
 const wardB: Ward = { id: 'w1', name: 'Ward B', kind: 'general', floor: '2nd', tariffId: 't1', pricePaise: 150000, active: true,
   beds: [bed('B-1'), bed('B-2', 'occupied'), bed('B-3', 'cleaning'), bed('B-4', 'blocked', 'Oxygen line repair')] } as Ward
 const board: Board = { branch: main, wards: [wardB], kinds: ['general', 'icu'], canSetUp: true, canBoard: true }
+const admissions = { branch: main, admitted: [], discharged: [], doctors: [{ id: 'd1', name: 'Dr Rao', specialty: 'General Medicine' }], canSign: true }
 const setup: Board = { ...board, prices: [{ id: 't1', code: 'ROOM-GEN', name: 'General bed-day', pricePaise: 150000, active: true }] }
 
 function open(path: string, routes: Record<string, any> = {}, who = me()) {
   window.history.replaceState(null, '', path)
   const s = server('/api/v1/app', {
     'GET /tenant': { body: { name: 'Sun Hospital', slug: 'sun', status: 'live' } }, 'GET /auth/me': { body: who },
-    'GET /beds': { body: board }, 'GET /wards': { body: setup }, ...routes,
+    'GET /beds': { body: board }, 'GET /wards': { body: setup }, 'GET /admissions?branch=b1': { body: admissions }, ...routes,
   })
   render(<HospitalApp />)
   return s

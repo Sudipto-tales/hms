@@ -668,6 +668,23 @@ func (q *Queries) LockSale(ctx context.Context, id uuid.UUID) (PharmacySale, err
 	return i, err
 }
 
+const moveSales = `-- name: MoveSales :execrows
+UPDATE pharmacy_sales SET patient_id = $1 WHERE tenant_id = current_tenant_id() AND patient_id = $2
+`
+
+type MoveSalesParams struct {
+	IntoID *uuid.UUID
+	FromID *uuid.UUID
+}
+
+func (q *Queries) MoveSales(ctx context.Context, arg MoveSalesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveSales, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const nextNo = `-- name: NextNo :one
 INSERT INTO pharmacy_sequences (tenant_id, kind, last) VALUES (current_tenant_id(), $1, 1)
 ON CONFLICT (tenant_id, kind) DO UPDATE SET last = pharmacy_sequences.last + 1

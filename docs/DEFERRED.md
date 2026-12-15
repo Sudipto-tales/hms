@@ -5,6 +5,16 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Decisions taken, change if you disagree
 | Step | Decision | Why | Cost to change |
 |---|---|---|---|
+| 21 | Bed-days counted by the **midnight census** (IST): one day per midnight in a bed, charged at that ward's price; a same-day discharge counts 1 day | Indian hospital norm; one rule for every ward | Medium: ask the accountant |
+| 21 | Bed charges post nightly (00:05 IST, job `ipd:bed_days`) and on discharge, each day once (ref = admission + date): re-running adds nothing | Safe to re-run (Done when) | Low |
+| 21 | A ward with no price posts nothing for those days; discharge says which wards | Never guess a price | Low |
+| 21 | Discharge home or referred needs a signed summary; left against advice and died don't (an LAMA/death note is in the ER/clinical record) | Doc 21 + demo | Medium |
+| 21 | Discharge summary: append-only versions; amending needs a reason; the newest is printed with "amended, version N" | Signed records are never edited | Low |
+| 21 | Discharge does not wait for the bill to be settled; billing sees the charges and settles later | Demo has no settle-first rule | Medium: some hospitals block discharge until paid |
+| 21 | Unknown ER patient = a **temporary** patient record ("Unknown male (~30)", no phone); merging moves every module's rows to the real patient, can't be undone, needs `patient:merge` + password | Doc 21 | Medium |
+| 21 | Merge moves signed/issued rows (bills, Rx, results) by allowing only `patient_id` to change, inside a DB-flagged merge transaction | Records stay unedited otherwise | Medium |
+| 21 | ER alert for P1/P2 goes to the branch's on-call doctor via template `er_alert` (purpose alert); no on-call set → board warns | Doc 21 | Low |
+| 21 | New perms `discharge:sign` (doctor role), `patient:merge`; doctor role also gets `emergency:manage` | Least power | Low |
 | 20 | Pharmacy = a row on an existing stock place of kind pharmacy, with an optional **counter login** chosen from staff logins (role "Pharmacy account"); that login works only at its pharmacy and is blocked while paused (admins may still bill, as the demo). G33 taken as recommended: one session per account still applies | Doc i20, G33; creating logins stays in Staff | Low |
 | 20 | A pharmacy sale is its **own slip** (`PHB-000001`, own payments/refunds) or goes to the patient's **charges** (one charge per sale line, source `pharmacy`, rate = taxable value, GST = item rate), never both. Counter money is not in Billing's day close; Sales & Slips shows the pharmacy's day | Walk-ins have no patient record, bills need one | Medium |
 | 20 | MRP includes GST: line amount = qty × batch MRP − discount; taxable = amount ÷ (1 + GST); total rounds to the rupee when Settings › Tax says so. A charged line can differ from the bill's own tax by ≤ 1 paisa | Indian MRP rule | Low |
@@ -273,6 +283,14 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Your manual tests, not done yet
 | Step | Test |
 |---|---|
+| 21 | 1. `make migrate-up`, restart API and worker. Hospital Admin › modules: IPD and Emergency on. Wards & beds: two wards with a price each (e.g. General ₹1,500, ICU ₹6,000) |
+| 21 | 2. Bed Management in two browser windows: click a free bed › Admit here › pick patient, doctor, reason › the bed turns Occupied with the first name in **both** windows without reload |
+| 21 | 3. Click the occupied bed: stay, bed-days, charges. Transfer to the ICU bed: old bed goes to Cleaning. Advise discharge: tile counts "Discharge advised" |
+| 21 | 4. Discharge › Discharged home: refused until a summary is signed. Write and sign it, Discharge: bed to Cleaning, charges on the patient's bill (Billing › patient), one line per day per ward. Print summary (A4) |
+| 21 | 5. Amend the summary with a reason: print shows "amended, version 2". Discharged in the last 7 days lists the patient |
+| 21 | 6. Emergency: set on-call doctor and bays in Set up. Quick registration with no name, P2: the on-call doctor gets the alert (needs template `er_alert`). Assign bay, Re-triage, Admit (opens admit with the patient), close another as Referred (note required) |
+| 21 | 7. Patients › open the "Unknown male" record › Merge into patient › choose the real one, reason, password: the real patient now has the ER visit, admission and bills; the temporary one says merged |
+| 21 | 8. Phone width (390 px) and dark mode on Bed Management, Emergency; compare with `make demo` → Beds / Emergency |
 | 20 | 1. `make migrate-up`, restart API. Stock Places: a place of kind Pharmacy. Staff: add a login "Main counter" with role Pharmacy account. Pharmacies (`/pharmacies`): Add pharmacy on that place with that login. A second pharmacy needs the Multi-counter module |
 | 20 | 2. Receive Dolo into the pharmacy in two batches with different expiry. As a doctor, write a prescription with Dolo; Prescriptions → send icon → Send to pharmacy |
 | 20 | 3. Sign in as the counter login: only Counter, Queue, Sales show its own pharmacy. Queue → Dispense: quantities from 1-0-1 × 5 days; allergy shown; Collect now → slip opens; the batch expiring first was used (Stock › Ledger). Print the slip (A5) |
@@ -509,6 +527,12 @@ Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now
 ## Gaps to fix later
 | Found in | Gap | Proposed fix | Fix by |
 |---|---|---|---|
+| 21 | No advance deposit at admission, no interim bill | Billing deposit ledger | 17 follow-up |
+| 21 | No nursing notes, vitals charting, medication administration (MAR) or doctor rounds for inpatients | Nursing module | later |
+| 21 | No ER charges (consultation, procedures) posted automatically; add them from Billing | ER tariff codes | later |
+| 21 | No menu badge for active ER cases; the board itself is live | Small | later |
+| 21 | Bed reservations/booking ahead and housekeeping task list not built | Demo doesn't have them | later |
+| 21 | MLC (medico-legal) is a flag only: no police intimation form or MLC register print | Legal format per state | later |
 | 20 | Customer credit (khata) not built: the demo's "Credit" pay button is left out | Module `khata` (P7) | after launch |
 | 20 | POS customer is free text: it isn't linked to a registered patient (dispensing from a prescription is) | Patient search box on the POS | 24 or on request |
 | 20 | No sales charts (demo daily-sales line, share doughnut, sparklines, per-pharmacy analytics modal): tiles and tables only | Analytics (24) builds daily summary tables | 24 |

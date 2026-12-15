@@ -339,6 +339,23 @@ func (q *Queries) LockEncounter(ctx context.Context, id uuid.UUID) (Encounter, e
 	return i, err
 }
 
+const moveEncounters = `-- name: MoveEncounters :execrows
+UPDATE encounters SET patient_id = $1 WHERE tenant_id = current_tenant_id() AND patient_id = $2
+`
+
+type MoveEncountersParams struct {
+	IntoID uuid.UUID
+	FromID uuid.UUID
+}
+
+func (q *Queries) MoveEncounters(ctx context.Context, arg MoveEncountersParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveEncounters, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const ofPatient = `-- name: OfPatient :many
 SELECT id, tenant_id, branch_id, patient_id, doctor_id, appointment_id, status, bp_systolic, bp_diastolic, pulse, temp_f10, spo2, weight_kg10, complaint, history, exam, plan, rev, signed_at, signed_by, created_at, updated_at FROM encounters WHERE tenant_id = current_tenant_id() AND patient_id = $1 ORDER BY created_at DESC LIMIT 100
 `

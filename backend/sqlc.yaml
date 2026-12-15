@@ -335,3 +335,14 @@ sql:
         emit_pointers_for_null_types: true
         omit_unused_structs: true
         overrides: *overrides
+  - engine: postgresql
+    schema: migrations
+    queries: internal/ipd/queries.sql
+    gen:
+      go:
+        package: ipddb
+        out: internal/ipd/ipddb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides

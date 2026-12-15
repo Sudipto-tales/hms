@@ -678,6 +678,23 @@ func (q *Queries) MoveItem(ctx context.Context, arg MoveItemParams) (LabOrderIte
 	return i, err
 }
 
+const moveLabOrders = `-- name: MoveLabOrders :execrows
+UPDATE lab_orders SET patient_id = $1 WHERE tenant_id = current_tenant_id() AND patient_id = $2
+`
+
+type MoveLabOrdersParams struct {
+	IntoID uuid.UUID
+	FromID uuid.UUID
+}
+
+func (q *Queries) MoveLabOrders(ctx context.Context, arg MoveLabOrdersParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveLabOrders, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const nextNumber = `-- name: NextNumber :one
 INSERT INTO lab_sequences (tenant_id, kind, last) VALUES (current_tenant_id(), $1, 1)
 ON CONFLICT (tenant_id, kind) DO UPDATE SET last = lab_sequences.last + 1

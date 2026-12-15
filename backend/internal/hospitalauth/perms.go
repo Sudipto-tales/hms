@@ -37,7 +37,7 @@ var Catalogue = []PermGroup{
 		p("payroll:process", "Run payroll", "payroll"), p("payslip:publish", "Publish payslips", "payroll")}},
 	{"Patients & appointments", "calendar-check", []Perm{
 		p("patient:read", "View patients", "patients"), p("patient:create", "Register patients", "patients"),
-		p("patient:update", "Edit patient details", "patients"),
+		p("patient:update", "Edit patient details", "patients"), p("patient:merge", "Merge emergency records into a patient", "emergency"),
 		p("doctor:read", "View doctors & schedules", "doctors"), p("doctor:create", "Add doctors", "doctors"),
 		p("doctor:update", "Edit doctors", "doctors"), p("schedule:manage", "Doctor schedules & leave", "doctors"),
 		p("appointment:read", "View appointments", "appointments"), p("appointment:create", "Book & reschedule", "appointments"),
@@ -49,7 +49,7 @@ var Catalogue = []PermGroup{
 		p("lab:verify", "Verify & release lab reports", "lab"), p("lab:setup", "Lab tests & reference ranges", "lab"),
 		p("rad:order", "Order imaging", "radiology"), p("rad:read", "View imaging orders & reports", "radiology"), p("rad:work", "Run scans & upload images", "radiology"),
 		p("rad:report", "Write & sign imaging reports", "radiology"), p("bed:manage", "Bed board: admit, transfer, discharge", "ipd"),
-		p("ward:manage", "Set up wards & beds", "ipd"),
+		p("ward:manage", "Set up wards & beds", "ipd"), p("discharge:sign", "Write & sign discharge summaries", "ipd"),
 		p("emergency:manage", "Emergency triage", "emergency"), p("pharmacy:manage", "Pharmacy queue, dispensing & sales", "dispense")}},
 	{"Pharmacy", "pill", []Perm{
 		p("pos:sell", "Sell at the pharmacy counter (POS)", "pos"), p("pos:return", "Sale returns & refunds", "pos"),
@@ -102,7 +102,7 @@ var SystemRoles = []systemRole{
 	{"accountant", "Accountant", "Billing, collections, refunds and payroll view", []string{"invoice:create", "charge:add", "charge:cancel", "invoice:discount", "invoice:show_diagnosis", "payment:collect", "payment:refund",
 		"report:finance", "payroll:read", "stock:view", "supplier:pay", "purchase:approve"}},
 	{"doctor", "Doctor", "Consultations, prescriptions, orders", []string{"patient:read", "doctor:read", "appointment:read", "queue:run", "encounter:read", "encounter:write",
-		"prescription:read", "prescription:write", "prescription:upload", "lab:order", "lab:read", "rad:order", "rad:read", "bed:manage"}},
+		"prescription:read", "prescription:write", "prescription:upload", "lab:order", "lab:read", "rad:order", "rad:read", "bed:manage", "discharge:sign", "emergency:manage"}},
 	{"nurse", "Nurse", "Ward care, vitals, emergency triage", []string{"patient:read", "appointment:read", "encounter:read", "bed:manage", "emergency:manage", "prescription:read", "prescription:upload"}},
 	{"pharmacist", "Pharmacy account", "Prescriptions sent to the pharmacy, dispensing and its sales", []string{"pharmacy:manage", "pos:sell", "pos:return", "schedule_h:read", "stock:view", "item:manage", "prescription:read",
 		"stock:receive", "stock:transfer", "stock:adjust", "purchase:create"}},

@@ -1,11 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Ban, BedDouble, CircleX, Settings2, Sparkles } from 'lucide-react'
+import { Ban, BedDouble, CircleX, LogIn, LogOut, Settings2, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { inr } from '../../../lib/money.ts'
 import { Button } from '../../../ui/Button.tsx'
-import { Bar, Note } from '../../../ui/display.tsx'
+import { Bar, CardHead, Note, Table } from '../../../ui/display.tsx'
 import { Field, Segmented } from '../../../ui/form.tsx'
 import { Modal } from '../../../ui/Modal.tsx'
 import { Page } from '../../../ui/Page.tsx'
@@ -15,9 +15,13 @@ import { toast } from '../../../ui/toast.ts'
 import { useSubmit } from '../../../ui/useSubmit.ts'
 import { hospital } from '../api.ts'
 import { can, useHospital, useMe } from '../session.ts'
-import { BST, STATUSES, occupancy, useBoard, type BedRow, type BedStatus, type Ward } from './beds.ts'
+import { useLive } from '../appointments/appointments.ts'
+import { fmtDate } from '../../../lib/date.ts'
+import { BST, occupancy, useBoard, type BedRow, type BedStatus, type Ward } from './beds.ts'
+import { bedStream, useAdmissions, type Admission } from './ipd.ts'
+import { AdmissionDialog, AdmitDialog, KindBadge } from './ipdDialogs.tsx'
 
-/** demo pages-ops renderBeds. Admit, transfer and discharge come with step 21. */
+/** demo pages-ops renderBeds, with admit, transfer and discharge (step 21). */
 export default function BedsPage() {
   const { t } = useTranslation()
   const me = useMe()
@@ -27,25 +31,36 @@ export default function BedsPage() {
   return <Page title={t('hshell.beds')} sub={t('beds.sub')} crumbs={crumbs}><Loaded /></Page>
 }
 
+type Open = { kind: 'bed'; bed: BedRow; ward: Ward } | { kind: 'admit'; bed?: string } | { kind: 'stay'; id: string }
+
 function Loaded() {
   const { t } = useTranslation()
   const q = useBoard()
+  const adm = useAdmissions()
+  useLive(bedStream(), ['beds'])
   const [ward, setWard] = useState('all')
-  const [open, setOpen] = useState<{ bed: BedRow; ward: Ward } | null>(null)
-  if (!q.data) return <div className={CARD}>{q.isError ? <Failed onRetry={() => void q.refetch()} /> : <Loading />}</div>
+  const [open, setOpen] = useState<Open | null>(null)
+  if (!q.data || !adm.data) return <div className={CARD}>{q.isError || adm.isError ? <Failed onRetry={() => { void q.refetch(); void adm.refetch() }} /> : <Loading />}</div>
   const wards = q.data.wards.filter((w) => w.beds.length > 0)
   const setUp = q.data.canSetUp && <Link to="/beds/setup" className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"><Settings2 className="h-4 w-4" />{t('beds.setUp')}</Link>
   if (wards.length === 0) return <div className={CARD}><Empty icon={BedDouble} title={t('beds.noWards')} text={t(q.data.canSetUp ? 'beds.noWardsText' : 'beds.noWardsAsk')} action={setUp || undefined} /></div>
+  const inBed = new Map(adm.data.admitted.map((a) => [a.bedId, a]))
+  const shownStatus = (b: BedRow): Shown => (b.status === 'occupied' && inBed.get(b.id)?.status === 'advised' ? 'advised' : b.status)
   const beds = wards.flatMap((w) => w.beds)
   const shown = ward === 'all' ? wards : wards.filter((w) => w.id === ward)
+  const click = (b: BedRow, w: Ward) => {
+    const a = inBed.get(b.id)
+    if (a) return setOpen({ kind: 'stay', id: a.id })
+    setOpen({ kind: 'bed', bed: b, ward: w })
+  }
   return (
     <div className="fade-in space-y-5">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {STATUSES.map((s) => {
-          const Icon = BST[s].icon
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        {SHOWN.map((s) => {
+          const st = SHOWN_STYLE[s], Icon = st.icon
           return (
             <div key={s} className={`${CARD} p-4`}>
-              <div className="flex items-center gap-2"><span className={`grid h-8 w-8 place-items-center rounded-lg ${TONES[BST[s].tone]}`}><Icon className="h-4 w-4" /></span><p className="text-xl font-bold tabular-nums">{beds.filter((b) => b.status === s).length}</p></div>
+              <div className="flex items-center gap-2"><span className={`grid h-8 w-8 place-items-center rounded-lg ${TONES[st.tone]}`}><Icon className="h-4 w-4" /></span><p className="text-xl font-bold tabular-nums">{beds.filter((b) => shownStatus(b) === s).length}</p></div>
               <p className="mt-1 text-xs text-slate-500">{t(`beds.status.${s}`)}</p>
             </div>
           )
@@ -56,6 +71,7 @@ function Loaded() {
           <Segmented label={t('beds.ward')} value={ward} onChange={setWard} options={[['all', t('beds.allWards')], ...wards.map((w): [string, string] => [w.id, w.name])]} />
           <span className="flex-1" />
           {q.data.canSetUp && <Link to="/beds/setup" className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"><Settings2 className="h-4 w-4" />{t('beds.setUp')}</Link>}
+          <Button kind="primary" icon={LogIn} onClick={() => setOpen({ kind: 'admit' })}>{t('adm.title')}</Button>
         </div>
         <div className="space-y-6 p-5">
           {shown.map((w) => {
@@ -69,12 +85,12 @@ function Loaded() {
                 </div>
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10">
                   {w.beds.map((b) => {
-                    const st = BST[b.status], Icon = st.icon
+                    const ss = shownStatus(b), st = SHOWN_STYLE[ss], Icon = st.icon, a = inBed.get(b.id)
                     return (
-                      <button key={b.id} type="button" onClick={() => setOpen({ bed: b, ward: w })} title={t(`beds.status.${b.status}`)}
+                      <button key={b.id} type="button" onClick={() => click(b, w)} title={a ? `${a.patient.name} · ${t(`beds.status.${ss}`)}` : t(`beds.status.${ss}`)}
                         className={`rounded-xl border p-2 text-left text-xs transition hover:-translate-y-0.5 hover:shadow-md ${st.border} ${TONES[st.tone]} dark:border-slate-700`}>
                         <span className="flex items-center justify-between font-bold">{b.code}<Icon className="h-3.5 w-3.5" /></span>
-                        <span className="mt-1 block truncate">{b.status === 'blocked' && b.blockReason ? b.blockReason : t(`beds.status.${b.status}`)}</span>
+                        <span className="mt-1 block truncate">{a ? a.patient.name.split(' ')[0] : b.status === 'blocked' && b.blockReason ? b.blockReason : t(`beds.status.${ss}`)}</span>
                       </button>
                     )
                   })}
@@ -84,13 +100,36 @@ function Loaded() {
           })}
         </div>
       </div>
-      {open && <BedDialog bed={open.bed} ward={open.ward} onClose={() => setOpen(null)} />}
+      {adm.data.discharged.length > 0 && <Discharged rows={adm.data.discharged} onOpen={(id) => setOpen({ kind: 'stay', id })} />}
+      {open?.kind === 'bed' && <BedDialog bed={open.bed} ward={open.ward} onClose={() => setOpen(null)} onAdmit={() => setOpen({ kind: 'admit', bed: open.bed.id })} />}
+      {open?.kind === 'admit' && <AdmitDialog wards={wards} doctors={adm.data.doctors} bedId={open.bed} onClose={() => setOpen(null)} />}
+      {open?.kind === 'stay' && <AdmissionDialog id={open.id} wards={wards} onClose={() => setOpen(null)} />}
     </div>
   )
 }
 
-/** demo on('bed'): a cleaning bed is marked ready; here a free bed can also go to cleaning or be blocked. */
-function BedDialog({ bed, ward, onClose }: { bed: BedRow; ward: Ward; onClose: () => void }) {
+/** Built from the kit: the last 7 days' discharges, to reopen the summary or bed-days. */
+function Discharged({ rows, onOpen }: { rows: Admission[]; onOpen: (id: string) => void }) {
+  const { t } = useTranslation()
+  return (
+    <div className={CARD}><CardHead title={t('adm.recent')} sub={t('adm.recentSub')} />
+      <Table rows={rows} rowKey={(a) => a.id} minWidth="640px" columns={[
+        { head: t('adm.patient'), cell: (a) => <button type="button" className="text-left font-medium hover:underline" onClick={() => onOpen(a.id)}>{a.patient.name}<span className="block font-mono text-xs text-slate-500">{a.patient.mrn} · {a.number}</span></button> },
+        { head: t('adm.lastBed'), cell: (a) => `${a.bed} · ${a.ward}` },
+        { head: t('adm.left'), cell: (a) => (a.dischargedAt ? fmtDate(a.dischargedAt.slice(0, 10)) : '') },
+        { head: t('adm.los'), cell: (a) => t('adm.days', { count: a.days }) },
+        { head: t('adm.kind'), cell: (a) => a.dischargeKind && <KindBadge k={a.dischargeKind} /> },
+      ]} />
+    </div>
+  )
+}
+
+type Shown = BedStatus | 'advised'
+const SHOWN: Shown[] = ['available', 'occupied', 'advised', 'cleaning', 'blocked']
+const SHOWN_STYLE: Record<Shown, (typeof BST)[BedStatus]> = { ...BST, advised: { tone: 'amber', icon: LogOut, border: 'border-amber-200' } }
+
+/** demo on('bed'): a cleaning bed is marked ready; a free bed is admitted to (demo admitTo), or goes to cleaning or is blocked. */
+function BedDialog({ bed, ward, onClose, onAdmit }: { bed: BedRow; ward: Ward; onClose: () => void; onAdmit: () => void }) {
   const { t } = useTranslation()
   const queries = useQueryClient()
   const submit = useSubmit()
@@ -121,6 +160,7 @@ function BedDialog({ bed, ward, onClose }: { bed: BedRow; ward: Ward; onClose: (
     <>
       {bed.status !== 'blocked' && <Button icon={Ban} disabled={submit.busy} onClick={() => setBlocking(true)}>{t('beds.block')}</Button>}
       {bed.status === 'available' && <Button icon={Sparkles} disabled={submit.busy} onClick={() => set('cleaning')}>{t('beds.toCleaning')}</Button>}
+      {bed.status === 'available' && <Button kind="primary" icon={LogIn} disabled={submit.busy} onClick={onAdmit}>{t('adm.here')}</Button>}
       {bed.status !== 'available' && <Button kind="primary" icon={BST.available.icon} disabled={submit.busy} onClick={() => set('available')}>{t(bed.status === 'cleaning' ? 'beds.markReady' : 'beds.unblock')}</Button>}
     </>
   )

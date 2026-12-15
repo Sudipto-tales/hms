@@ -96,6 +96,56 @@ func (q *Queries) Beds(ctx context.Context, branchID uuid.UUID) ([]Bed, error) {
 	return items, nil
 }
 
+const bedsInfo = `-- name: BedsInfo :many
+SELECT b.id, b.branch_id, b.ward_id, b.code, b.status, b.active, w.name AS ward_name, w.kind AS ward_kind, w.tariff_id, w.active AS ward_active
+FROM beds b JOIN wards w ON w.tenant_id = b.tenant_id AND w.id = b.ward_id
+WHERE b.tenant_id = current_tenant_id() AND b.id = ANY($1::uuid[])
+`
+
+type BedsInfoRow struct {
+	ID         uuid.UUID
+	BranchID   uuid.UUID
+	WardID     uuid.UUID
+	Code       string
+	Status     string
+	Active     bool
+	WardName   string
+	WardKind   string
+	TariffID   *uuid.UUID
+	WardActive bool
+}
+
+func (q *Queries) BedsInfo(ctx context.Context, ids []uuid.UUID) ([]BedsInfoRow, error) {
+	rows, err := q.db.Query(ctx, bedsInfo, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BedsInfoRow
+	for rows.Next() {
+		var i BedsInfoRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BranchID,
+			&i.WardID,
+			&i.Code,
+			&i.Status,
+			&i.Active,
+			&i.WardName,
+			&i.WardKind,
+			&i.TariffID,
+			&i.WardActive,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const bedsOfWard = `-- name: BedsOfWard :many
 SELECT id, tenant_id, branch_id, ward_id, code, status, block_reason, active, updated_at FROM beds WHERE tenant_id = current_tenant_id() AND ward_id = $1 FOR UPDATE
 `
@@ -203,6 +253,43 @@ func (q *Queries) LockBed(ctx context.Context, id uuid.UUID) (Bed, error) {
 	return i, err
 }
 
+const lockBedInfo = `-- name: LockBedInfo :one
+SELECT b.id, b.branch_id, b.ward_id, b.code, b.status, b.active, w.name AS ward_name, w.kind AS ward_kind, w.tariff_id, w.active AS ward_active
+FROM beds b JOIN wards w ON w.tenant_id = b.tenant_id AND w.id = b.ward_id
+WHERE b.tenant_id = current_tenant_id() AND b.id = $1 FOR UPDATE OF b
+`
+
+type LockBedInfoRow struct {
+	ID         uuid.UUID
+	BranchID   uuid.UUID
+	WardID     uuid.UUID
+	Code       string
+	Status     string
+	Active     bool
+	WardName   string
+	WardKind   string
+	TariffID   *uuid.UUID
+	WardActive bool
+}
+
+func (q *Queries) LockBedInfo(ctx context.Context, id uuid.UUID) (LockBedInfoRow, error) {
+	row := q.db.QueryRow(ctx, lockBedInfo, id)
+	var i LockBedInfoRow
+	err := row.Scan(
+		&i.ID,
+		&i.BranchID,
+		&i.WardID,
+		&i.Code,
+		&i.Status,
+		&i.Active,
+		&i.WardName,
+		&i.WardKind,
+		&i.TariffID,
+		&i.WardActive,
+	)
+	return i, err
+}
+
 const lockWard = `-- name: LockWard :one
 SELECT id, tenant_id, branch_id, name, kind, floor, tariff_id, active, updated_at FROM wards WHERE tenant_id = current_tenant_id() AND id = $1 FOR UPDATE
 `
@@ -242,6 +329,20 @@ func (q *Queries) SetBed(ctx context.Context, arg SetBedParams) error {
 		arg.BlockReason,
 		arg.Active,
 	)
+	return err
+}
+
+const setBedStatus = `-- name: SetBedStatus :exec
+UPDATE beds SET status = $2, block_reason = '', updated_at = now() WHERE tenant_id = current_tenant_id() AND id = $1
+`
+
+type SetBedStatusParams struct {
+	ID     uuid.UUID
+	Status string
+}
+
+func (q *Queries) SetBedStatus(ctx context.Context, arg SetBedStatusParams) error {
+	_, err := q.db.Exec(ctx, setBedStatus, arg.ID, arg.Status)
 	return err
 }
 

@@ -1848,6 +1848,23 @@ func (q *Queries) Mismatches(ctx context.Context) (int32, error) {
 	return column_1, err
 }
 
+const moveStock = `-- name: MoveStock :execrows
+UPDATE stock_movements SET patient_id = $1 WHERE tenant_id = current_tenant_id() AND patient_id = $2
+`
+
+type MoveStockParams struct {
+	IntoID *uuid.UUID
+	FromID *uuid.UUID
+}
+
+func (q *Queries) MoveStock(ctx context.Context, arg MoveStockParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveStock, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const nextNo = `-- name: NextNo :one
 INSERT INTO stock_sequences (tenant_id, kind, last) VALUES (current_tenant_id(), $1, 1)
 ON CONFLICT (tenant_id, kind) DO UPDATE SET last = stock_sequences.last + 1

@@ -1,10 +1,10 @@
-import { Pill, Store, ShoppingBasket, ReceiptText, Boxes, ShoppingCart, Truck, Warehouse, FlaskConical, FlaskRound, Link2, ScanLine, PlugZap, Sheet, BedDouble, BedSingle, CalendarClock, CalendarDays, ClipboardList, FileText, Receipt, ListOrdered, Gem, Package, IdCard, Landmark, LayoutDashboard, LayoutGrid, ScrollText, Settings, ShieldCheck, Stethoscope, Users, type LucideIcon } from 'lucide-react'
+import { Siren, Pill, Store, ShoppingBasket, ReceiptText, Boxes, ShoppingCart, Truck, Warehouse, FlaskConical, FlaskRound, Link2, ScanLine, PlugZap, Sheet, BedDouble, BedSingle, CalendarClock, CalendarDays, ClipboardList, FileText, Receipt, ListOrdered, Gem, Package, IdCard, Landmark, LayoutDashboard, LayoutGrid, ScrollText, Settings, ShieldCheck, Stethoscope, Users, type LucideIcon } from 'lucide-react'
 import { can, hasEnded, type Me } from './session.ts'
 
 /** Each step adds its own pages here. module: the plan module the page belongs to; none: always there. perm: what it needs. */
 export type Entry = {
   to: string
-  label: 'dashboard' | 'people' | 'roles' | 'subscription' | 'audit' | 'settings' | 'departments' | 'account' | 'doctors' | 'schedules' | 'beds' | 'wards' | 'patients' | 'appointments' | 'queue' | 'items' | 'consult' | 'prescriptions' | 'lab' | 'labTests' | 'radiology' | 'billing' | 'paylinks' | 'paysheet' | 'gateways' | 'stock' | 'purchase' | 'suppliers' | 'places' | 'pos' | 'rxQueue' | 'pharmSales' | 'pharmacies'
+  label: 'dashboard' | 'people' | 'roles' | 'subscription' | 'audit' | 'settings' | 'departments' | 'account' | 'doctors' | 'schedules' | 'beds' | 'wards' | 'patients' | 'appointments' | 'queue' | 'items' | 'consult' | 'prescriptions' | 'lab' | 'labTests' | 'radiology' | 'billing' | 'paylinks' | 'paysheet' | 'gateways' | 'stock' | 'purchase' | 'suppliers' | 'places' | 'pos' | 'rxQueue' | 'pharmSales' | 'pharmacies' | 'emergency'
   icon: LucideIcon
   module?: string
   perm?: string
@@ -37,6 +37,7 @@ export const MENU: Entry[] = [
   { to: '/purchase', label: 'purchase', icon: ShoppingCart, module: 'inventory', perm: 'stock:view' },
   { to: '/suppliers', label: 'suppliers', icon: Truck, module: 'inventory', perm: 'stock:view' },
   { to: '/stock/places', label: 'places', icon: Warehouse, module: 'inventory', perm: 'stock:view' },
+  { to: '/emergency', label: 'emergency', icon: Siren, module: 'emergency', perm: 'emergency:manage' },
   { to: '/beds', label: 'beds', icon: BedDouble, module: 'ipd', perm: 'bed:manage' },
   { to: '/beds/setup', label: 'wards', icon: BedSingle, module: 'ipd', perm: 'ward:manage' },
   { to: '/subscription', label: 'subscription', icon: Gem, perm: 'subscription:view' },

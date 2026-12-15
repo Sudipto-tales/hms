@@ -1625,6 +1625,57 @@ func (q *Queries) MarkBilled(ctx context.Context, ids []uuid.UUID) error {
 	return err
 }
 
+const moveBills = `-- name: MoveBills :execrows
+UPDATE bills SET patient_id = $1 WHERE tenant_id = current_tenant_id() AND patient_id = $2
+`
+
+type MoveBillsParams struct {
+	IntoID uuid.UUID
+	FromID uuid.UUID
+}
+
+func (q *Queries) MoveBills(ctx context.Context, arg MoveBillsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveBills, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const moveCharges = `-- name: MoveCharges :execrows
+UPDATE charges SET patient_id = $1 WHERE tenant_id = current_tenant_id() AND patient_id = $2
+`
+
+type MoveChargesParams struct {
+	IntoID uuid.UUID
+	FromID uuid.UUID
+}
+
+func (q *Queries) MoveCharges(ctx context.Context, arg MoveChargesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveCharges, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const movePayments = `-- name: MovePayments :execrows
+UPDATE payments SET patient_id = $1 WHERE tenant_id = current_tenant_id() AND patient_id = $2
+`
+
+type MovePaymentsParams struct {
+	IntoID uuid.UUID
+	FromID uuid.UUID
+}
+
+func (q *Queries) MovePayments(ctx context.Context, arg MovePaymentsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, movePayments, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const nextDoc = `-- name: NextDoc :one
 INSERT INTO doc_sequences (tenant_id, branch_id, kind, fy, last) VALUES (current_tenant_id(), $1, $2, $3, 1)
 ON CONFLICT (tenant_id, branch_id, kind, fy) DO UPDATE SET last = doc_sequences.last + 1

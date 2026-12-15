@@ -51,9 +51,34 @@ func (q *Queries) AddFile(ctx context.Context, arg AddFileParams) (PatientFile, 
 	return i, err
 }
 
+const addMerge = `-- name: AddMerge :exec
+INSERT INTO patient_merges (tenant_id, from_id, into_id, moved, reason, by_user, at) VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6)
+`
+
+type AddMergeParams struct {
+	FromID uuid.UUID
+	IntoID uuid.UUID
+	Moved  []byte
+	Reason string
+	ByUser uuid.UUID
+	At     time.Time
+}
+
+func (q *Queries) AddMerge(ctx context.Context, arg AddMergeParams) error {
+	_, err := q.db.Exec(ctx, addMerge,
+		arg.FromID,
+		arg.IntoID,
+		arg.Moved,
+		arg.Reason,
+		arg.ByUser,
+		arg.At,
+	)
+	return err
+}
+
 const addPatient = `-- name: AddPatient :one
 INSERT INTO patients (tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, created_by)
-VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at
+VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at, temporary, merged_into
 `
 
 type AddPatientParams struct {
@@ -105,6 +130,58 @@ func (q *Queries) AddPatient(ctx context.Context, arg AddPatientParams) (Patient
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Temporary,
+		&i.MergedInto,
+	)
+	return i, err
+}
+
+const addTemporary = `-- name: AddTemporary :one
+INSERT INTO patients (tenant_id, mrn, name, dob, sex, phone, home_branch_id, client_key, created_by, temporary)
+VALUES (current_tenant_id(), $1, $2, $3, $4, '', $5, $6, $7, true) RETURNING id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at, temporary, merged_into
+`
+
+type AddTemporaryParams struct {
+	Mrn          string
+	Name         string
+	Dob          *time.Time
+	Sex          string
+	HomeBranchID uuid.UUID
+	ClientKey    uuid.UUID
+	CreatedBy    uuid.UUID
+}
+
+func (q *Queries) AddTemporary(ctx context.Context, arg AddTemporaryParams) (Patient, error) {
+	row := q.db.QueryRow(ctx, addTemporary,
+		arg.Mrn,
+		arg.Name,
+		arg.Dob,
+		arg.Sex,
+		arg.HomeBranchID,
+		arg.ClientKey,
+		arg.CreatedBy,
+	)
+	var i Patient
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Mrn,
+		&i.Name,
+		&i.Dob,
+		&i.Sex,
+		&i.BloodGroup,
+		&i.Phone,
+		&i.Address,
+		&i.Allergies,
+		&i.Chronic,
+		&i.HomeBranchID,
+		&i.ClientKey,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Temporary,
+		&i.MergedInto,
 	)
 	return i, err
 }
@@ -125,8 +202,8 @@ func (q *Queries) AddTerms(ctx context.Context, arg AddTermsParams) error {
 }
 
 const among = `-- name: Among :many
-WITH m AS MATERIALIZED (SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at FROM patients WHERE tenant_id = current_tenant_id() AND id = ANY($6::uuid[]))
-SELECT p.id, p.tenant_id, p.mrn, p.name, p.dob, p.sex, p.blood_group, p.phone, p.address, p.allergies, p.chronic, p.home_branch_id, p.client_key, p.version, p.created_by, p.created_at, p.updated_at FROM m p
+WITH m AS MATERIALIZED (SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at, temporary, merged_into FROM patients WHERE tenant_id = current_tenant_id() AND id = ANY($6::uuid[]))
+SELECT p.id, p.tenant_id, p.mrn, p.name, p.dob, p.sex, p.blood_group, p.phone, p.address, p.allergies, p.chronic, p.home_branch_id, p.client_key, p.version, p.created_by, p.created_at, p.updated_at, p.temporary, p.merged_into FROM m p
 WHERE NOT EXISTS (
       SELECT 1 FROM unnest($1::text[]) WITH ORDINALITY AS r(lo, n)
       WHERE NOT EXISTS (SELECT 1 FROM patient_search_terms t WHERE t.tenant_id = p.tenant_id AND t.patient_id = p.id
@@ -163,6 +240,8 @@ type AmongRow struct {
 	CreatedBy    uuid.UUID
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	Temporary    bool
+	MergedInto   *uuid.UUID
 }
 
 // Fetch the few candidates first; otherwise Postgres may walk every patient newest-first.
@@ -200,6 +279,8 @@ func (q *Queries) Among(ctx context.Context, arg AmongParams) ([]AmongRow, error
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Temporary,
+			&i.MergedInto,
 		); err != nil {
 			return nil, err
 		}
@@ -212,7 +293,7 @@ func (q *Queries) Among(ctx context.Context, arg AmongParams) ([]AmongRow, error
 }
 
 const byClientKey = `-- name: ByClientKey :one
-SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at FROM patients WHERE tenant_id = current_tenant_id() AND client_key = $1
+SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at, temporary, merged_into FROM patients WHERE tenant_id = current_tenant_id() AND client_key = $1
 `
 
 func (q *Queries) ByClientKey(ctx context.Context, clientKey uuid.UUID) (Patient, error) {
@@ -236,6 +317,8 @@ func (q *Queries) ByClientKey(ctx context.Context, clientKey uuid.UUID) (Patient
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Temporary,
+		&i.MergedInto,
 	)
 	return i, err
 }
@@ -400,7 +483,7 @@ func (q *Queries) DropTerms(ctx context.Context, patientID uuid.UUID) error {
 }
 
 const editPatient = `-- name: EditPatient :exec
-UPDATE patients SET name = $2, dob = $3, sex = $4, blood_group = $5, phone = $6, address = $7, allergies = $8, chronic = $9,
+UPDATE patients SET name = $2, dob = $3, sex = $4, blood_group = $5, phone = $6, address = $7, allergies = $8, chronic = $9, temporary = false,
     version = version + 1, updated_at = now()
 WHERE tenant_id = current_tenant_id() AND id = $1
 `
@@ -429,6 +512,15 @@ func (q *Queries) EditPatient(ctx context.Context, arg EditPatientParams) error 
 		arg.Allergies,
 		arg.Chronic,
 	)
+	return err
+}
+
+const endMerge = `-- name: EndMerge :exec
+SELECT set_config('hms.merge', '', true)
+`
+
+func (q *Queries) EndMerge(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, endMerge)
 	return err
 }
 
@@ -611,7 +703,7 @@ func (q *Queries) Kin(ctx context.Context, patientID uuid.UUID) (NextOfKin, erro
 }
 
 const lockPatient = `-- name: LockPatient :one
-SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at FROM patients WHERE tenant_id = current_tenant_id() AND id = $1 FOR UPDATE
+SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at, temporary, merged_into FROM patients WHERE tenant_id = current_tenant_id() AND id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockPatient(ctx context.Context, id uuid.UUID) (Patient, error) {
@@ -635,12 +727,14 @@ func (q *Queries) LockPatient(ctx context.Context, id uuid.UUID) (Patient, error
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Temporary,
+		&i.MergedInto,
 	)
 	return i, err
 }
 
 const many = `-- name: Many :many
-SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at FROM patients WHERE tenant_id = current_tenant_id() AND id = ANY($1::uuid[])
+SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at, temporary, merged_into FROM patients WHERE tenant_id = current_tenant_id() AND id = ANY($1::uuid[])
 `
 
 func (q *Queries) Many(ctx context.Context, ids []uuid.UUID) ([]Patient, error) {
@@ -670,6 +764,8 @@ func (q *Queries) Many(ctx context.Context, ids []uuid.UUID) ([]Patient, error) 
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Temporary,
+			&i.MergedInto,
 		); err != nil {
 			return nil, err
 		}
@@ -681,6 +777,20 @@ func (q *Queries) Many(ctx context.Context, ids []uuid.UUID) ([]Patient, error) 
 	return items, nil
 }
 
+const markMerged = `-- name: MarkMerged :exec
+UPDATE patients SET merged_into = $2, version = version + 1, updated_at = now() WHERE tenant_id = current_tenant_id() AND id = $1
+`
+
+type MarkMergedParams struct {
+	ID         uuid.UUID
+	MergedInto *uuid.UUID
+}
+
+func (q *Queries) MarkMerged(ctx context.Context, arg MarkMergedParams) error {
+	_, err := q.db.Exec(ctx, markMerged, arg.ID, arg.MergedInto)
+	return err
+}
+
 const marketing = `-- name: Marketing :one
 SELECT EXISTS (SELECT 1 FROM patient_consents WHERE tenant_id = current_tenant_id() AND patient_id = $1 AND purpose = 'marketing' AND withdrawn_at IS NULL)
 `
@@ -690,6 +800,112 @@ func (q *Queries) Marketing(ctx context.Context, patientID uuid.UUID) (bool, err
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const mergeAllergies = `-- name: MergeAllergies :exec
+UPDATE patients p SET allergies = left(trim(both ', ' FROM p.allergies || ', ' || $1::text), 300), version = version + 1, updated_at = now()
+WHERE p.tenant_id = current_tenant_id() AND p.id = $2 AND $1::text <> '' AND position(lower($1::text) IN lower(p.allergies)) = 0
+`
+
+type MergeAllergiesParams struct {
+	Extra string
+	ID    uuid.UUID
+}
+
+func (q *Queries) MergeAllergies(ctx context.Context, arg MergeAllergiesParams) error {
+	_, err := q.db.Exec(ctx, mergeAllergies, arg.Extra, arg.ID)
+	return err
+}
+
+const mergeOf = `-- name: MergeOf :one
+SELECT id, tenant_id, from_id, into_id, moved, reason, by_user, at FROM patient_merges WHERE tenant_id = current_tenant_id() AND from_id = $1
+`
+
+func (q *Queries) MergeOf(ctx context.Context, fromID uuid.UUID) (PatientMerge, error) {
+	row := q.db.QueryRow(ctx, mergeOf, fromID)
+	var i PatientMerge
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.FromID,
+		&i.IntoID,
+		&i.Moved,
+		&i.Reason,
+		&i.ByUser,
+		&i.At,
+	)
+	return i, err
+}
+
+const moveFiles = `-- name: MoveFiles :execrows
+UPDATE patient_files SET patient_id = $1 WHERE tenant_id = current_tenant_id() AND patient_id = $2
+`
+
+type MoveFilesParams struct {
+	IntoID uuid.UUID
+	FromID uuid.UUID
+}
+
+func (q *Queries) MoveFiles(ctx context.Context, arg MoveFilesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveFiles, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const moveIdentifiers = `-- name: MoveIdentifiers :execrows
+UPDATE patient_identifiers f SET patient_id = $1 WHERE f.tenant_id = current_tenant_id() AND f.patient_id = $2
+  AND NOT EXISTS (SELECT 1 FROM patient_identifiers x WHERE x.tenant_id = f.tenant_id AND x.patient_id = $1 AND x.kind = f.kind)
+`
+
+type MoveIdentifiersParams struct {
+	IntoID uuid.UUID
+	FromID uuid.UUID
+}
+
+func (q *Queries) MoveIdentifiers(ctx context.Context, arg MoveIdentifiersParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveIdentifiers, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const moveInsurance = `-- name: MoveInsurance :execrows
+UPDATE insurance_policies f SET patient_id = $1 WHERE f.tenant_id = current_tenant_id() AND f.patient_id = $2
+  AND NOT EXISTS (SELECT 1 FROM insurance_policies x WHERE x.tenant_id = f.tenant_id AND x.patient_id = $1)
+`
+
+type MoveInsuranceParams struct {
+	IntoID uuid.UUID
+	FromID uuid.UUID
+}
+
+func (q *Queries) MoveInsurance(ctx context.Context, arg MoveInsuranceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveInsurance, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const moveKin = `-- name: MoveKin :execrows
+UPDATE next_of_kin f SET patient_id = $1 WHERE f.tenant_id = current_tenant_id() AND f.patient_id = $2
+  AND NOT EXISTS (SELECT 1 FROM next_of_kin x WHERE x.tenant_id = f.tenant_id AND x.patient_id = $1)
+`
+
+type MoveKinParams struct {
+	IntoID uuid.UUID
+	FromID uuid.UUID
+}
+
+func (q *Queries) MoveKin(ctx context.Context, arg MoveKinParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveKin, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const nextMRN = `-- name: NextMRN :one
@@ -706,7 +922,7 @@ func (q *Queries) NextMRN(ctx context.Context) (int64, error) {
 }
 
 const patient = `-- name: Patient :one
-SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at FROM patients WHERE tenant_id = current_tenant_id() AND id = $1
+SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at, temporary, merged_into FROM patients WHERE tenant_id = current_tenant_id() AND id = $1
 `
 
 func (q *Queries) Patient(ctx context.Context, id uuid.UUID) (Patient, error) {
@@ -730,6 +946,8 @@ func (q *Queries) Patient(ctx context.Context, id uuid.UUID) (Patient, error) {
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Temporary,
+		&i.MergedInto,
 	)
 	return i, err
 }
@@ -746,7 +964,7 @@ func (q *Queries) PatientCount(ctx context.Context) (int64, error) {
 }
 
 const recent = `-- name: Recent :many
-SELECT p.id, p.tenant_id, p.mrn, p.name, p.dob, p.sex, p.blood_group, p.phone, p.address, p.allergies, p.chronic, p.home_branch_id, p.client_key, p.version, p.created_by, p.created_at, p.updated_at FROM patients p
+SELECT p.id, p.tenant_id, p.mrn, p.name, p.dob, p.sex, p.blood_group, p.phone, p.address, p.allergies, p.chronic, p.home_branch_id, p.client_key, p.version, p.created_by, p.created_at, p.updated_at, p.temporary, p.merged_into FROM patients p
 WHERE p.tenant_id = current_tenant_id()
   AND (NOT $1::bool OR EXISTS (SELECT 1 FROM insurance_policies i WHERE i.tenant_id = p.tenant_id AND i.patient_id = p.id))
   AND (NOT $2::bool OR NOT EXISTS (SELECT 1 FROM patient_consents c WHERE c.tenant_id = p.tenant_id AND c.patient_id = p.id AND c.purpose = 'care' AND c.withdrawn_at IS NULL))
@@ -786,6 +1004,8 @@ func (q *Queries) Recent(ctx context.Context, arg RecentParams) ([]Patient, erro
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Temporary,
+			&i.MergedInto,
 		); err != nil {
 			return nil, err
 		}
@@ -817,7 +1037,7 @@ func (q *Queries) RemoveFile(ctx context.Context, arg RemoveFileParams) (int64, 
 }
 
 const samePhone = `-- name: SamePhone :many
-SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at FROM patients WHERE tenant_id = current_tenant_id() AND phone = $1 ORDER BY created_at DESC LIMIT 5
+SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at, temporary, merged_into FROM patients WHERE tenant_id = current_tenant_id() AND phone = $1 ORDER BY created_at DESC LIMIT 5
 `
 
 func (q *Queries) SamePhone(ctx context.Context, phone string) ([]Patient, error) {
@@ -847,6 +1067,8 @@ func (q *Queries) SamePhone(ctx context.Context, phone string) ([]Patient, error
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Temporary,
+			&i.MergedInto,
 		); err != nil {
 			return nil, err
 		}
@@ -924,8 +1146,17 @@ func (q *Queries) SetKin(ctx context.Context, arg SetKinParams) error {
 	return err
 }
 
+const startMerge = `-- name: StartMerge :exec
+SELECT set_config('hms.merge', 'on', true)
+`
+
+func (q *Queries) StartMerge(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, startMerge)
+	return err
+}
+
 const walk = `-- name: Walk :many
-SELECT p.id, p.tenant_id, p.mrn, p.name, p.dob, p.sex, p.blood_group, p.phone, p.address, p.allergies, p.chronic, p.home_branch_id, p.client_key, p.version, p.created_by, p.created_at, p.updated_at FROM patients p
+SELECT p.id, p.tenant_id, p.mrn, p.name, p.dob, p.sex, p.blood_group, p.phone, p.address, p.allergies, p.chronic, p.home_branch_id, p.client_key, p.version, p.created_by, p.created_at, p.updated_at, p.temporary, p.merged_into FROM patients p
 WHERE p.tenant_id = current_tenant_id()
   AND NOT EXISTS (
       SELECT 1 FROM unnest($1::text[]) WITH ORDINALITY AS r(lo, n)
@@ -977,6 +1208,8 @@ func (q *Queries) Walk(ctx context.Context, arg WalkParams) ([]Patient, error) {
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Temporary,
+			&i.MergedInto,
 		); err != nil {
 			return nil, err
 		}

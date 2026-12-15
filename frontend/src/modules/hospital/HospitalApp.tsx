@@ -53,6 +53,7 @@ const PosPage = lazy(() => import('./pharmacy/PosPage.tsx'))
 const RxQueuePage = lazy(() => import('./pharmacy/QueuePage.tsx'))
 const PharmSalesPage = lazy(() => import('./pharmacy/SalesPage.tsx'))
 const PharmaciesPage = lazy(() => import('./pharmacy/PharmaciesPage.tsx'))
+const EmergencyPage = lazy(() => import('./emergency/EmergencyPage.tsx'))
 const LabPage = lazy(() => import('./lab/LabPage.tsx'))
 const LabTestsPage = lazy(() => import('./lab/TestsPage.tsx'))
 const LabReportPage = lazy(() => import('./lab/ReportPage.tsx'))
@@ -111,6 +112,7 @@ export default function HospitalApp() {
                   <Route path="/pharmacy/queue" element={<RxQueuePage />} />
                   <Route path="/pharmacy/sales" element={<PharmSalesPage />} />
                   <Route path="/pharmacies" element={<PharmaciesPage />} />
+                  <Route path="/emergency" element={<EmergencyPage />} />
                   <Route path="/purchase" element={<PurchasePage />} />
                   <Route path="/suppliers" element={<SuppliersPage />} />
                   <Route path="/lab" element={<LabPage />} />

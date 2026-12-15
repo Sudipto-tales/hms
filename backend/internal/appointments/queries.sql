@@ -63,3 +63,6 @@ INSERT INTO appointment_events (tenant_id, appointment_id, status, starts_at, re
 
 -- name: Events :many
 SELECT * FROM appointment_events WHERE tenant_id = current_tenant_id() AND appointment_id = $1 ORDER BY id;
+
+-- name: MoveAppointments :execrows
+UPDATE appointments SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;

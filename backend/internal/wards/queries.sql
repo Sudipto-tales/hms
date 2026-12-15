@@ -36,3 +36,16 @@ UPDATE beds SET status = $2, block_reason = $3, active = $4, updated_at = now() 
 
 -- name: ActiveBedCount :one
 SELECT count(*) FROM beds WHERE tenant_id = current_tenant_id() AND active;
+
+-- name: LockBedInfo :one
+SELECT b.id, b.branch_id, b.ward_id, b.code, b.status, b.active, w.name AS ward_name, w.kind AS ward_kind, w.tariff_id, w.active AS ward_active
+FROM beds b JOIN wards w ON w.tenant_id = b.tenant_id AND w.id = b.ward_id
+WHERE b.tenant_id = current_tenant_id() AND b.id = $1 FOR UPDATE OF b;
+
+-- name: BedsInfo :many
+SELECT b.id, b.branch_id, b.ward_id, b.code, b.status, b.active, w.name AS ward_name, w.kind AS ward_kind, w.tariff_id, w.active AS ward_active
+FROM beds b JOIN wards w ON w.tenant_id = b.tenant_id AND w.id = b.ward_id
+WHERE b.tenant_id = current_tenant_id() AND b.id = ANY(@ids::uuid[]);
+
+-- name: SetBedStatus :exec
+UPDATE beds SET status = $2, block_reason = '', updated_at = now() WHERE tenant_id = current_tenant_id() AND id = $1;

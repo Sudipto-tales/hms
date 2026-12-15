@@ -251,6 +251,23 @@ func (q *Queries) LockPrescription(ctx context.Context, id uuid.UUID) (Prescript
 	return i, err
 }
 
+const movePrescriptions = `-- name: MovePrescriptions :execrows
+UPDATE prescriptions SET patient_id = $1 WHERE tenant_id = current_tenant_id() AND patient_id = $2
+`
+
+type MovePrescriptionsParams struct {
+	IntoID uuid.UUID
+	FromID uuid.UUID
+}
+
+func (q *Queries) MovePrescriptions(ctx context.Context, arg MovePrescriptionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, movePrescriptions, arg.IntoID, arg.FromID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const nextNumber = `-- name: NextNumber :one
 INSERT INTO rx_sequences (tenant_id, last) VALUES (current_tenant_id(), 1)
 ON CONFLICT (tenant_id) DO UPDATE SET last = rx_sequences.last + 1

@@ -59,3 +59,6 @@ SELECT * FROM encounter_addenda WHERE tenant_id = current_tenant_id() AND client
 INSERT INTO encounter_addenda (tenant_id, encounter_id, version, body, by_user, client_key)
 VALUES (current_tenant_id(), $1, (SELECT coalesce(max(version), 1) + 1 FROM encounter_addenda a WHERE a.tenant_id = current_tenant_id() AND a.encounter_id = $1), $2, $3, $4)
 RETURNING *;
+
+-- name: MoveEncounters :execrows
+UPDATE encounters SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;

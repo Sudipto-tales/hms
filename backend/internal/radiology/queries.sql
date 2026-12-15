@@ -86,3 +86,6 @@ ON CONFLICT DO NOTHING;
 
 -- name: OrdersByID :many
 SELECT * FROM rad_orders WHERE tenant_id = current_tenant_id() AND id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: MoveRadOrders :execrows
+UPDATE rad_orders SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;

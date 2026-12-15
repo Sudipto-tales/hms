@@ -43,6 +43,8 @@ type Service struct {
 
 	Files *files.Store
 	Room  func(ctx context.Context, tx pgx.Tx, t tenant.Tenant, size int64) error // storage left (usage.Room)
+	// Movers move other modules' records when an emergency record is merged.
+	Movers []Mover
 }
 
 func Open(data *db.DB, gate access.Gate, box *crypto.Box) *Service {
@@ -59,6 +61,7 @@ func (s *Service) HospitalRoutes(r *access.Router) {
 	in.Handle(http.MethodGet, "/patients/{id}/card", read, s.handleCard)
 	in.Handle(http.MethodPost, "/patients", create, s.handleRegister)
 	in.Handle(http.MethodGet, "/patients/{id}", read, s.handleGet)
+	in.Handle(http.MethodPost, "/patients/{id}/merge", access.Can("patient:merge").Again(), s.handleMerge)
 	in.Handle(http.MethodPut, "/patients/{id}", update, s.handleEdit)
 	in.Handle(http.MethodGet, "/patients/{id}/files", read, s.handleFiles)
 	in.Handle(http.MethodPost, "/patients/{id}/files", update, s.handleUpload)
@@ -80,6 +83,7 @@ type Summary struct {
 	Allergies string     `json:"allergies"`
 	Address   string     `json:"-"` // for bills only
 	Marketing bool       `json:"-"`
+	Temporary bool       `json:"temporary"` // emergency record not yet identified or completed
 }
 
 // Get reads one patient inside the caller's tenant transaction.
@@ -96,7 +100,7 @@ func Get(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) (Summary, 
 	if err != nil {
 		return Summary{}, fmt.Errorf("marketing consent: %w", err)
 	}
-	return Summary{ID: p.ID, MRN: p.Mrn, Name: p.Name, Sex: p.Sex, Age: AgeOn(p.Dob, now), Born: p.Dob, Phone: p.Phone, Allergies: p.Allergies, Address: p.Address, Marketing: m}, nil
+	return Summary{ID: p.ID, MRN: p.Mrn, Name: p.Name, Sex: p.Sex, Age: AgeOn(p.Dob, now), Born: p.Dob, Phone: p.Phone, Allergies: p.Allergies, Address: p.Address, Marketing: m, Temporary: p.Temporary}, nil
 }
 
 // Many reads several patients at once, for lists such as the day's appointments. Marketing isn't read.
@@ -107,7 +111,7 @@ func Many(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, now time.Time) (map[u
 	}
 	out := make(map[uuid.UUID]Summary, len(rows))
 	for _, p := range rows {
-		out[p.ID] = Summary{ID: p.ID, MRN: p.Mrn, Name: p.Name, Sex: p.Sex, Age: AgeOn(p.Dob, now), Born: p.Dob, Phone: p.Phone, Allergies: p.Allergies}
+		out[p.ID] = Summary{ID: p.ID, MRN: p.Mrn, Name: p.Name, Sex: p.Sex, Age: AgeOn(p.Dob, now), Born: p.Dob, Phone: p.Phone, Allergies: p.Allergies, Temporary: p.Temporary}
 	}
 	return out, nil
 }

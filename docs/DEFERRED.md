@@ -5,6 +5,15 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Decisions taken, change if you disagree
 | Step | Decision | Why | Cost to change |
 |---|---|---|---|
+| 20 | Pharmacy = a row on an existing stock place of kind pharmacy, with an optional **counter login** chosen from staff logins (role "Pharmacy account"); that login works only at its pharmacy and is blocked while paused (admins may still bill, as the demo). G33 taken as recommended: one session per account still applies | Doc i20, G33; creating logins stays in Staff | Low |
+| 20 | A pharmacy sale is its **own slip** (`PHB-000001`, own payments/refunds) or goes to the patient's **charges** (one charge per sale line, source `pharmacy`, rate = taxable value, GST = item rate), never both. Counter money is not in Billing's day close; Sales & Slips shows the pharmacy's day | Walk-ins have no patient record, bills need one | Medium |
+| 20 | MRP includes GST: line amount = qty × batch MRP − discount; taxable = amount ÷ (1 + GST); total rounds to the rupee when Settings › Tax says so. A charged line can differ from the bill's own tax by ≤ 1 paisa | Indian MRP rule | Low |
+| 20 | Batches are always picked earliest-expiry first by the server; the demo's per-line batch picker is not built (shown as info only) | Doc rule FEFO | Low |
+| 20 | Discount: one bill-level % (0–20, as the demo) applied to every line, only with `invoice:discount` | Existing permission | Low |
+| 20 | Schedule G/H/H1/X need the prescriber's name; H1 and X also the patient's name, and are written to `h1_register` (X treated like H1) | Drugs & Cosmetics Rules | Low |
+| 20 | Returns: counter sale → any quantity, refund by cash/UPI/card, never more than paid (round-off included); sale on the patient's bill → whole lines only and only while unbilled (charge cancelled), else credit note in Billing | Money safety | Low |
+| 20 | Held bills are kept on the server (max 20 per counter), stock re-checked on charge | Survive reloads | Low |
+| 20 | New perms `pos:sell`, `pos:return`, `schedule_h:read`, `pharmacy:admin`; Pharmacy account role gets the first three | — | Low |
 | 20a | One stock batch per GRN line (same batch number from two invoices = two rows, own cost). Cost and MRP kept per base unit in 1/100 paise, cost without GST; GST per line, default the item's rate | Exact cost per tablet for FIFO value and returns | Medium |
 | 20a | Stock places per branch (store/pharmacy/ward/lab), managed by `item:manage` on a Stock Places page; closing a place with stock is refused | Doc i20a rule 1; no demo screen | Low |
 | 20a | Approval limits per hospital in `inventory_settings`: purchase orders above **₹50,000** and adjustments/write-offs/count differences above **₹2,000** (gross value at cost) need a different person (`purchase:approve` / `stock:approve`); changed by `settings:manage` | Doc rule 8 gives no number | Low |
@@ -264,6 +273,14 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Your manual tests, not done yet
 | Step | Test |
 |---|---|
+| 20 | 1. `make migrate-up`, restart API. Stock Places: a place of kind Pharmacy. Staff: add a login "Main counter" with role Pharmacy account. Pharmacies (`/pharmacies`): Add pharmacy on that place with that login. A second pharmacy needs the Multi-counter module |
+| 20 | 2. Receive Dolo into the pharmacy in two batches with different expiry. As a doctor, write a prescription with Dolo; Prescriptions → send icon → Send to pharmacy |
+| 20 | 3. Sign in as the counter login: only Counter, Queue, Sales show its own pharmacy. Queue → Dispense: quantities from 1-0-1 × 5 days; allergy shown; Collect now → slip opens; the batch expiring first was used (Stock › Ledger). Print the slip (A5) |
+| 20 | 4. Dispense another prescription with "Add to the patient's bill": Billing shows the medicine charge unbilled; Sale return of the whole line cancels it |
+| 20 | 5. Counter (POS): F2 search, scan/type the barcode, Enter adds; +strip; discount needs `invoice:discount`; cash shows change; F8 hold, Held bills → Resume; F9 charge. Schedule H item asks for the doctor; H1 asks for the patient name too |
+| 20 | 6. Sales & Slips: day tiles, pick a day, open a slip, Sale return part of it (refund ≤ paid). H1 register tab: the H1 sale, date range, Export CSV opens in a spreadsheet |
+| 20 | 7. Pharmacies: Pause (reason, asks your password again) → the counter login sees "paused" and can't sell; Resume. Compare table |
+| 20 | 8. Phone width (390 px) and dark mode on Counter, Queue, Sales, Pharmacies; compare with `make demo` → Pharmacy › Counter / Prescriptions / Sales & Slips / Administration › Pharmacies |
 | 20a | 1. `make migrate-up`, restart API and worker. Menu (Inventory on): Stock, Purchase Orders, Suppliers, Stock Places. Stock Places: add "Central store" and "Pharmacy" (Main branch), a "Ward" at another branch; approval limits show ₹50,000 / ₹2,000 |
 | 20a | 2. Suppliers: add one (bad GSTIN refused). Stock › Receive stock: supplier, invoice no., Dolo 650 batch + expiry month + cost/MRP per strip → Post GRN. Same invoice again → "already entered". Items tab shows strips + tablets; ledger shows "Purchase (GRN)" |
 | 20a | 3. Opening stock (needs Adjust): GRN kind "Opening stock", no supplier/GST. Non-tracked item (gloves): batch and expiry boxes are disabled |
@@ -492,8 +509,15 @@ Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now
 ## Gaps to fix later
 | Found in | Gap | Proposed fix | Fix by |
 |---|---|---|---|
+| 20 | Customer credit (khata) not built: the demo's "Credit" pay button is left out | Module `khata` (P7) | after launch |
+| 20 | POS customer is free text: it isn't linked to a registered patient (dispensing from a prescription is) | Patient search box on the POS | 24 or on request |
+| 20 | No sales charts (demo daily-sales line, share doughnut, sparklines, per-pharmacy analytics modal): tiles and tables only | Analytics (24) builds daily summary tables | 24 |
+| 20 | UPI at the counter is "charge when it shows on the phone"; no QR on the POS (counter QR exists in Billing's gateways) | Reuse 17c counter QR for pharmacy slips | 26b |
+| 20 | Slip printed from the browser (A5), not the admin's invoice template; not sent on WhatsApp | Reuse billing templates + notify template `pharmacy_slip` | 26b |
+| 20 | Drug licence number of the pharmacy is not stored/printed | Field on the pharmacy + slip | on request |
+| 20 | Scan prescriptions: the dispense dialog shows the page count, not the photo itself | Open the page viewer from the dialog | 24 |
 | 20a | No demo screens for transfers, adjustments approvals, suppliers, purchase orders, stock places: built from the kit | Compare with the rest of the app | — |
-| 20a | Pharmacy sales, ward issues and "use adds one charge" are not here; recall lists patients once those exist | Steps 20 / 21b | 20, 21b |
+| 20a | Ward issues and "use adds one charge" are not here (pharmacy sales now set the patient on the ledger, so recall lists them) | Step 21b | 21b |
 | 20a | Expired batch can't be created on purpose to test the expired path by hand (GRN refuses past expiry) | Tests cover it with a fake clock | — |
 | 19c | No DICOM viewer or PACS link; images are photos/PDFs. Patient link shows text only | PACS/DICOMweb integration and a viewer link when a hospital has one | After launch |
 | 19c | Modality "In use / Free" is from scans in progress, not real machines; no room/slot clash check | Machines and slot calendar per modality | 21b or later |
@@ -543,7 +567,7 @@ Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now
 | 09 | No hospital audit-log page yet: the hospital sees support sessions on Support access only | Audit page with settings | 12 |
 | 09 | Reset codes go by email only | WhatsApp/SMS through a platform channel | G8 / 18 |
 | 09 | The dashboard has no "pending resets" card | Dashboard card | 10 |
-| 16b | Not sent to the pharmacy or to the patient on WhatsApp yet | Pharmacy queue and "Send" | 20 / 18 |
+| 16b | Not sent to the patient on WhatsApp yet (pharmacy send is built in 20) | Notify template | 18 |
 | 16b | A page uploaded but never saved stays in storage (counted) | Nightly cleanup of loose pages older than a day | 19 |
 | 16b | No drug–drug interaction check; allergy check is by words only | A drug database | later |
 | 17a | No payments, receipts, refunds, credit notes, day close or gateways: every bill shows "Due" | Step 17b | 17b |

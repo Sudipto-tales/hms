@@ -49,6 +49,10 @@ const StockPage = lazy(() => import('./stock/StockPage.tsx'))
 const PurchasePage = lazy(() => import('./stock/PurchasePage.tsx'))
 const SuppliersPage = lazy(() => import('./stock/SuppliersPage.tsx'))
 const PlacesPage = lazy(() => import('./stock/PlacesPage.tsx'))
+const PosPage = lazy(() => import('./pharmacy/PosPage.tsx'))
+const RxQueuePage = lazy(() => import('./pharmacy/QueuePage.tsx'))
+const PharmSalesPage = lazy(() => import('./pharmacy/SalesPage.tsx'))
+const PharmaciesPage = lazy(() => import('./pharmacy/PharmaciesPage.tsx'))
 const LabPage = lazy(() => import('./lab/LabPage.tsx'))
 const LabTestsPage = lazy(() => import('./lab/TestsPage.tsx'))
 const LabReportPage = lazy(() => import('./lab/ReportPage.tsx'))
@@ -103,6 +107,10 @@ export default function HospitalApp() {
                   <Route path="/items" element={<ItemsPage />} />
                   <Route path="/stock" element={<StockPage />} />
                   <Route path="/stock/places" element={<PlacesPage />} />
+                  <Route path="/pharmacy" element={<PosPage />} />
+                  <Route path="/pharmacy/queue" element={<RxQueuePage />} />
+                  <Route path="/pharmacy/sales" element={<PharmSalesPage />} />
+                  <Route path="/pharmacies" element={<PharmaciesPage />} />
                   <Route path="/purchase" element={<PurchasePage />} />
                   <Route path="/suppliers" element={<SuppliersPage />} />
                   <Route path="/lab" element={<LabPage />} />

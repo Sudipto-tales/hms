@@ -46,8 +46,15 @@ batch is used, and the payment slip prints. A walk-in buys paracetamol by barcod
 Ledger tab shows every batch balance adding up.
 
 ## Done when
-- [ ] A sale and its stock movement are saved together or not at all.
-- [ ] A POS sale of 5 lines takes < 300 ms server time.
-- [ ] The H1 register contains every H1 sale with prescriber and patient.
+- [x] A sale and its stock movement are saved together or not at all.
+- [x] A POS sale of 5 lines takes < 300 ms server time.
+- [x] The H1 register contains every H1 sale with prescriber and patient.
 
 ## Notes / decisions
+
+## As built (20)
+- Migration 000045: `pharmacies` (place, counter login, active/paused), `pharmacy_sequences` (PHB, PCN), `rx_sends`, `pharmacy_sales` + `pharmacy_sale_lines` (per batch), `pharmacy_payments` (payment/refund), `sale_returns` + lines, `held_bills`, `h1_register`. Ledger kinds `sale`, `sale_return`; charge source `pharmacy`. Sales, lines, payments, returns, register: append-only.
+- Code `internal/pharmacy` (`money.go` table-tested). Uses `inventory.PlaceOf/BatchOf/Shelf/ShelfOf/FEFO/Apply`, `prescriptions.Get/Waiting/MarkSent/MarkDispensed`, `billing.PostPriced/Withdraw`.
+- Routes (module dispense): `/pharmacy/counters`, `/pharmacies` (+PUT, pause (re-auth), resume), `/pharmacy/open?branch=`, `/pharmacy/queue`, `/pharmacy/rx/{id}` (+send, dispense), `/pharmacy/sales[/{id}]`; (pos) `/pharmacy/shelf?q=|ids=`, POST `/pharmacy/sales`, `/pharmacy/held`, `/pharmacy/sales/{id}/returns`; (schedh) `/pharmacy/h1[?format=csv]`.
+- Screens `modules/hospital/pharmacy/`: `/pharmacy` (POS), `/pharmacy/queue`, `/pharmacy/sales` (+H1 tab), `/pharmacies`. Prescriptions list has a Send button.
+- **For 21b/24:** a sale with a patient sets `patient_id` on its ledger rows (recall). Pharmacy money is outside Billing's day close.

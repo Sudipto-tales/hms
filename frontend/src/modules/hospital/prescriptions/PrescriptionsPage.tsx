@@ -1,4 +1,4 @@
-import { Camera, Eye, FileText, Plus, ScanLine, Search, Upload } from 'lucide-react'
+import { Camera, Eye, FileText, Plus, ScanLine, Search, Send, Upload } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fmtDate } from '../../../lib/date.ts'
@@ -10,10 +10,11 @@ import { Empty, Failed, Loading, NoAccess } from '../../../ui/states.tsx'
 import { CARD, TONES, initials } from '../../../ui/styles.ts'
 import { can, useHospital, useMe, type Me } from '../session.ts'
 import { RxDialog, RxView, UploadDialog } from './dialogs.tsx'
+import { SendDialog } from './SendDialog.tsx'
 import { useRxList, type Rx } from './rx.ts'
 
 type Kind = 'all' | 'typed' | 'scan'
-type Dialog = { kind: 'new' } | { kind: 'upload'; camera: boolean } | { kind: 'view'; id: string } | null
+type Dialog = { kind: 'new' } | { kind: 'upload'; camera: boolean } | { kind: 'view'; id: string } | { kind: 'send'; rx: Rx } | null
 
 /** demo pages-care renderRx. */
 export default function PrescriptionsPage() {
@@ -75,7 +76,7 @@ function Loaded({ me }: { me: Me }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {list.map((r) => <Row key={r.id} r={r} onView={() => setDialog({ kind: 'view', id: r.id })} />)}
+              {list.map((r) => <Row key={r.id} r={r} onView={() => setDialog({ kind: 'view', id: r.id })} onSend={'dispense' in me.modules && r.status === 'issued' ? () => setDialog({ kind: 'send', rx: r }) : undefined} />)}
             </tbody>
           </table>
         </div>
@@ -87,11 +88,12 @@ function Loaded({ me }: { me: Me }) {
       {dialog?.kind === 'new' && <RxDialog onClose={() => setDialog(null)} onIssued={(id) => setDialog({ kind: 'view', id })} />}
       {dialog?.kind === 'upload' && <UploadDialog camera={dialog.camera} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'view' && <RxView id={dialog.id} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'send' && <SendDialog rx={dialog.rx} onClose={() => setDialog(null)} />}
     </div>
   )
 }
 
-function Row({ r, onView }: { r: Rx; onView: () => void }) {
+function Row({ r, onView, onSend }: { r: Rx; onView: () => void; onSend?: () => void }) {
   const { t } = useTranslation()
   return (
     <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
@@ -103,7 +105,7 @@ function Row({ r, onView }: { r: Rx; onView: () => void }) {
         ? <span className="text-xs"><span className="block font-medium text-violet-700 dark:text-violet-300">{t('rx.scanned')}</span><span className="text-slate-400">{t('rx.pagesN', { count: r.pages })}</span></span>
         : <>{r.lines.map((l) => l.drug.split(' ')[0]).join(', ')}<span className="block text-xs text-slate-400">{t('rx.itemsN', { count: r.lines.length })}</span></>}</td>
       <td className="px-3 py-3"><Badge tone={r.status === 'dispensed' ? 'emerald' : r.status === 'sent' ? 'sky' : 'slate'}>{t(`rx.status.${r.status}`)}</Badge></td>
-      <td className="px-5 py-3"><div className="flex justify-end gap-1"><IconButton icon={Eye} label={t('rx.preview', { number: r.number })} onClick={onView} /></div></td>
+      <td className="px-5 py-3"><div className="flex justify-end gap-1">{onSend && <IconButton icon={Send} label={t('rx.sendTo', { number: r.number })} onClick={onSend} />}<IconButton icon={Eye} label={t('rx.preview', { number: r.number })} onClick={onView} /></div></td>
     </tr>
   )
 }

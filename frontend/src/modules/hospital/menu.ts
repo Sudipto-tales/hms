@@ -1,10 +1,10 @@
-import { Boxes, ShoppingCart, Truck, Warehouse, FlaskConical, FlaskRound, Link2, ScanLine, PlugZap, Sheet, BedDouble, BedSingle, CalendarClock, CalendarDays, ClipboardList, FileText, Receipt, ListOrdered, Gem, Package, IdCard, Landmark, LayoutDashboard, LayoutGrid, ScrollText, Settings, ShieldCheck, Stethoscope, Users, type LucideIcon } from 'lucide-react'
+import { Pill, Store, ShoppingBasket, ReceiptText, Boxes, ShoppingCart, Truck, Warehouse, FlaskConical, FlaskRound, Link2, ScanLine, PlugZap, Sheet, BedDouble, BedSingle, CalendarClock, CalendarDays, ClipboardList, FileText, Receipt, ListOrdered, Gem, Package, IdCard, Landmark, LayoutDashboard, LayoutGrid, ScrollText, Settings, ShieldCheck, Stethoscope, Users, type LucideIcon } from 'lucide-react'
 import { can, hasEnded, type Me } from './session.ts'
 
 /** Each step adds its own pages here. module: the plan module the page belongs to; none: always there. perm: what it needs. */
 export type Entry = {
   to: string
-  label: 'dashboard' | 'people' | 'roles' | 'subscription' | 'audit' | 'settings' | 'departments' | 'account' | 'doctors' | 'schedules' | 'beds' | 'wards' | 'patients' | 'appointments' | 'queue' | 'items' | 'consult' | 'prescriptions' | 'lab' | 'labTests' | 'radiology' | 'billing' | 'paylinks' | 'paysheet' | 'gateways' | 'stock' | 'purchase' | 'suppliers' | 'places'
+  label: 'dashboard' | 'people' | 'roles' | 'subscription' | 'audit' | 'settings' | 'departments' | 'account' | 'doctors' | 'schedules' | 'beds' | 'wards' | 'patients' | 'appointments' | 'queue' | 'items' | 'consult' | 'prescriptions' | 'lab' | 'labTests' | 'radiology' | 'billing' | 'paylinks' | 'paysheet' | 'gateways' | 'stock' | 'purchase' | 'suppliers' | 'places' | 'pos' | 'rxQueue' | 'pharmSales' | 'pharmacies'
   icon: LucideIcon
   module?: string
   perm?: string
@@ -28,6 +28,10 @@ export const MENU: Entry[] = [
   { to: '/payments/gateways', label: 'gateways', icon: PlugZap, module: 'billing', perm: 'settings:manage' },
   { to: '/doctors', label: 'doctors', icon: Stethoscope, module: 'doctors', perm: 'doctor:read' },
   { to: '/doctors/schedules', label: 'schedules', icon: CalendarClock, module: 'doctors', perm: 'doctor:read' },
+  { to: '/pharmacy', label: 'pos', icon: ShoppingBasket, module: 'pos', perm: 'pos:sell' },
+  { to: '/pharmacy/queue', label: 'rxQueue', icon: Pill, module: 'dispense', perm: 'pharmacy:manage' },
+  { to: '/pharmacy/sales', label: 'pharmSales', icon: ReceiptText, module: 'dispense', perm: 'pharmacy:manage' },
+  { to: '/pharmacies', label: 'pharmacies', icon: Store, module: 'dispense', perm: 'pharmacy:admin' },
   { to: '/items', label: 'items', icon: Package, module: 'inventory', perm: 'stock:view' },
   { to: '/stock', label: 'stock', icon: Boxes, module: 'inventory', perm: 'stock:view' },
   { to: '/purchase', label: 'purchase', icon: ShoppingCart, module: 'inventory', perm: 'stock:view' },

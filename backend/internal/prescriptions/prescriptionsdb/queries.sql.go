@@ -224,6 +224,33 @@ func (q *Queries) LockLoosePage(ctx context.Context, id uuid.UUID) (RxPage, erro
 	return i, err
 }
 
+const lockPrescription = `-- name: LockPrescription :one
+SELECT id, tenant_id, number, branch_id, patient_id, encounter_id, kind, doctor_id, outside_doctor, diagnosis, advice, status, client_key, created_by, created_at FROM prescriptions WHERE tenant_id = current_tenant_id() AND id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockPrescription(ctx context.Context, id uuid.UUID) (Prescription, error) {
+	row := q.db.QueryRow(ctx, lockPrescription, id)
+	var i Prescription
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Number,
+		&i.BranchID,
+		&i.PatientID,
+		&i.EncounterID,
+		&i.Kind,
+		&i.DoctorID,
+		&i.OutsideDoctor,
+		&i.Diagnosis,
+		&i.Advice,
+		&i.Status,
+		&i.ClientKey,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const nextNumber = `-- name: NextNumber :one
 INSERT INTO rx_sequences (tenant_id, last) VALUES (current_tenant_id(), 1)
 ON CONFLICT (tenant_id) DO UPDATE SET last = rx_sequences.last + 1
@@ -419,6 +446,68 @@ type RecentParams struct {
 
 func (q *Queries) Recent(ctx context.Context, arg RecentParams) ([]Prescription, error) {
 	rows, err := q.db.Query(ctx, recent, arg.BranchID, arg.Since, arg.Doctor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Prescription
+	for rows.Next() {
+		var i Prescription
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Number,
+			&i.BranchID,
+			&i.PatientID,
+			&i.EncounterID,
+			&i.Kind,
+			&i.DoctorID,
+			&i.OutsideDoctor,
+			&i.Diagnosis,
+			&i.Advice,
+			&i.Status,
+			&i.ClientKey,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setStatus = `-- name: SetStatus :exec
+UPDATE prescriptions SET status = $2 WHERE tenant_id = current_tenant_id() AND id = $1
+`
+
+type SetStatusParams struct {
+	ID     uuid.UUID
+	Status string
+}
+
+func (q *Queries) SetStatus(ctx context.Context, arg SetStatusParams) error {
+	_, err := q.db.Exec(ctx, setStatus, arg.ID, arg.Status)
+	return err
+}
+
+const waiting = `-- name: Waiting :many
+SELECT id, tenant_id, number, branch_id, patient_id, encounter_id, kind, doctor_id, outside_doctor, diagnosis, advice, status, client_key, created_by, created_at FROM prescriptions
+WHERE tenant_id = current_tenant_id() AND branch_id = $1 AND status IN ('issued', 'sent') AND created_at >= $2::timestamptz
+ORDER BY created_at DESC LIMIT 300
+`
+
+type WaitingParams struct {
+	BranchID uuid.UUID
+	Since    time.Time
+}
+
+// Prescriptions at a branch the pharmacy hasn't dispensed yet.
+func (q *Queries) Waiting(ctx context.Context, arg WaitingParams) ([]Prescription, error) {
+	rows, err := q.db.Query(ctx, waiting, arg.BranchID, arg.Since)
 	if err != nil {
 		return nil, err
 	}

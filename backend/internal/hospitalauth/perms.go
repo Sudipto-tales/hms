@@ -50,7 +50,10 @@ var Catalogue = []PermGroup{
 		p("rad:order", "Order imaging", "radiology"), p("rad:read", "View imaging orders & reports", "radiology"), p("rad:work", "Run scans & upload images", "radiology"),
 		p("rad:report", "Write & sign imaging reports", "radiology"), p("bed:manage", "Bed board: admit, transfer, discharge", "ipd"),
 		p("ward:manage", "Set up wards & beds", "ipd"),
-		p("emergency:manage", "Emergency triage", "emergency"), p("pharmacy:manage", "Pharmacy stock & dispensing", "dispense")}},
+		p("emergency:manage", "Emergency triage", "emergency"), p("pharmacy:manage", "Pharmacy queue, dispensing & sales", "dispense")}},
+	{"Pharmacy", "pill", []Perm{
+		p("pos:sell", "Sell at the pharmacy counter (POS)", "pos"), p("pos:return", "Sale returns & refunds", "pos"),
+		p("schedule_h:read", "Schedule H1 register", "schedh"), p("pharmacy:admin", "Add, edit & pause pharmacies", "dispense")}},
 	{"Items & stock", "boxes", []Perm{
 		p("stock:view", "View items & stock", "inventory"), p("item:manage", "Item list, stock places & reorder levels", "inventory"),
 		p("stock:receive", "Receive stock (GRN) & incoming transfers", "inventory"), p("stock:transfer", "Send stock to another place", "inventory"),
@@ -101,7 +104,7 @@ var SystemRoles = []systemRole{
 	{"doctor", "Doctor", "Consultations, prescriptions, orders", []string{"patient:read", "doctor:read", "appointment:read", "queue:run", "encounter:read", "encounter:write",
 		"prescription:read", "prescription:write", "prescription:upload", "lab:order", "lab:read", "rad:order", "rad:read", "bed:manage"}},
 	{"nurse", "Nurse", "Ward care, vitals, emergency triage", []string{"patient:read", "appointment:read", "encounter:read", "bed:manage", "emergency:manage", "prescription:read", "prescription:upload"}},
-	{"pharmacist", "Pharmacy account", "Prescriptions sent to the pharmacy, dispensing and its sales", []string{"pharmacy:manage", "stock:view", "item:manage", "prescription:read",
+	{"pharmacist", "Pharmacy account", "Prescriptions sent to the pharmacy, dispensing and its sales", []string{"pharmacy:manage", "pos:sell", "pos:return", "schedule_h:read", "stock:view", "item:manage", "prescription:read",
 		"stock:receive", "stock:transfer", "stock:adjust", "purchase:create"}},
 	{"store_keeper", "Store Keeper", "Central store: receiving, transfers, counts, suppliers and purchase orders", []string{"stock:view", "item:manage",
 		"stock:receive", "stock:transfer", "stock:adjust", "purchase:create"}},

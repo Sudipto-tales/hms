@@ -329,3 +329,15 @@ WHERE b.tenant_id = current_tenant_id() AND b.location_id = $1 AND b.batch_id = 
 -- Postgres checks an INSERT's proposed row before ON CONFLICT, so takes update the row directly.
 UPDATE stock_balances SET qty = qty + @qty WHERE tenant_id = current_tenant_id() AND location_id = @location_id AND batch_id = @batch_id
 RETURNING qty;
+
+-- name: BalancesOfItems :many
+-- Batches with stock of some items at one place, earliest expiry first (pharmacy counter).
+SELECT b.batch_id, b.item_id, b.qty, x.batch_no, x.expiry, x.mrp_e4
+FROM stock_balances b
+JOIN stock_batches x ON x.tenant_id = b.tenant_id AND x.id = b.batch_id
+WHERE b.tenant_id = current_tenant_id() AND b.location_id = @location_id AND b.qty > 0 AND b.item_id = ANY(@ids::uuid[])
+ORDER BY b.item_id, x.expiry NULLS LAST, x.created_at, x.id;
+
+-- name: ItemByBarcode :one
+SELECT * FROM items WHERE tenant_id = current_tenant_id() AND barcode = $1 AND active;
+

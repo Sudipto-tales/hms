@@ -853,6 +853,56 @@ func (q *Queries) Balances(ctx context.Context, arg BalancesParams) ([]BalancesR
 	return items, nil
 }
 
+const balancesOfItems = `-- name: BalancesOfItems :many
+SELECT b.batch_id, b.item_id, b.qty, x.batch_no, x.expiry, x.mrp_e4
+FROM stock_balances b
+JOIN stock_batches x ON x.tenant_id = b.tenant_id AND x.id = b.batch_id
+WHERE b.tenant_id = current_tenant_id() AND b.location_id = $1 AND b.qty > 0 AND b.item_id = ANY($2::uuid[])
+ORDER BY b.item_id, x.expiry NULLS LAST, x.created_at, x.id
+`
+
+type BalancesOfItemsParams struct {
+	LocationID uuid.UUID
+	Ids        []uuid.UUID
+}
+
+type BalancesOfItemsRow struct {
+	BatchID uuid.UUID
+	ItemID  uuid.UUID
+	Qty     int64
+	BatchNo string
+	Expiry  *time.Time
+	MrpE4   int64
+}
+
+// Batches with stock of some items at one place, earliest expiry first (pharmacy counter).
+func (q *Queries) BalancesOfItems(ctx context.Context, arg BalancesOfItemsParams) ([]BalancesOfItemsRow, error) {
+	rows, err := q.db.Query(ctx, balancesOfItems, arg.LocationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BalancesOfItemsRow
+	for rows.Next() {
+		var i BalancesOfItemsRow
+		if err := rows.Scan(
+			&i.BatchID,
+			&i.ItemID,
+			&i.Qty,
+			&i.BatchNo,
+			&i.Expiry,
+			&i.MrpE4,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const batch = `-- name: Batch :one
 SELECT id, tenant_id, item_id, grn_id, po_line_id, supplier_id, batch_no, expiry, qty, unit, per_base, rate_paise, mrp_paise, gst_bp, taxable_paise, gst_paise, cost_e4, mrp_e4, position, created_at FROM stock_batches WHERE tenant_id = current_tenant_id() AND id = $1
 `
@@ -1396,6 +1446,42 @@ func (q *Queries) InTransit(ctx context.Context, ids []uuid.UUID) ([]InTransitRo
 		return nil, err
 	}
 	return items, nil
+}
+
+const itemByBarcode = `-- name: ItemByBarcode :one
+SELECT id, tenant_id, code, name, kind, generic, manufacturer, form, strength, hsn, gst_bp, schedule, barcode, base_unit, batch_tracked, chargeable, category_id, active, search, version, client_key, created_by, created_at, updated_at FROM items WHERE tenant_id = current_tenant_id() AND barcode = $1 AND active
+`
+
+func (q *Queries) ItemByBarcode(ctx context.Context, barcode *string) (Item, error) {
+	row := q.db.QueryRow(ctx, itemByBarcode, barcode)
+	var i Item
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Code,
+		&i.Name,
+		&i.Kind,
+		&i.Generic,
+		&i.Manufacturer,
+		&i.Form,
+		&i.Strength,
+		&i.Hsn,
+		&i.GstBp,
+		&i.Schedule,
+		&i.Barcode,
+		&i.BaseUnit,
+		&i.BatchTracked,
+		&i.Chargeable,
+		&i.CategoryID,
+		&i.Active,
+		&i.Search,
+		&i.Version,
+		&i.ClientKey,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const lastSuppliers = `-- name: LastSuppliers :many

@@ -222,3 +222,29 @@ func Withdraw(ctx context.Context, tx pgx.Tx, source string, ref uuid.UUID, reas
 	}
 	return nil
 }
+
+// Priced is a charge at a price the module worked out itself (a medicine at its batch MRP):
+// Rate is before tax, for Qty of one line.
+type Priced struct {
+	Source      string
+	Ref         uuid.UUID
+	BranchID    uuid.UUID
+	PatientID   uuid.UUID
+	Description string
+	Code        string // HSN
+	Qty         int32
+	RatePaise   int64
+	TaxBP       int32
+	At          time.Time
+	AddedBy     *uuid.UUID
+}
+
+// PostPriced adds the charge inside the caller's transaction. Posting the same Ref again adds nothing.
+func PostPriced(ctx context.Context, tx pgx.Tx, c Priced) error {
+	_, err := billingdb.New(tx).AddCharge(ctx, billingdb.AddChargeParams{BranchID: c.BranchID, PatientID: c.PatientID, Source: c.Source, SourceRef: c.Ref,
+		Description: truncate(c.Description, 160), Code: c.Code, Qty: c.Qty, RatePaise: c.RatePaise, Exempt: c.TaxBP == 0, TaxBp: c.TaxBP, VisitAt: c.At, AddedBy: c.AddedBy})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("add charge: %w", err)
+	}
+	return nil
+}

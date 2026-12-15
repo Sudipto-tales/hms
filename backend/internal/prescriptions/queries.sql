@@ -47,3 +47,16 @@ SELECT * FROM rx_pages WHERE tenant_id = current_tenant_id() AND prescription_id
 
 -- name: Page :one
 SELECT * FROM rx_pages WHERE tenant_id = current_tenant_id() AND prescription_id = $1 AND position = $2;
+
+-- name: LockPrescription :one
+SELECT * FROM prescriptions WHERE tenant_id = current_tenant_id() AND id = $1 FOR UPDATE;
+
+-- name: Waiting :many
+-- Prescriptions at a branch the pharmacy hasn't dispensed yet.
+SELECT * FROM prescriptions
+WHERE tenant_id = current_tenant_id() AND branch_id = $1 AND status IN ('issued', 'sent') AND created_at >= @since::timestamptz
+ORDER BY created_at DESC LIMIT 300;
+
+-- name: SetStatus :exec
+UPDATE prescriptions SET status = $2 WHERE tenant_id = current_tenant_id() AND id = $1;
+

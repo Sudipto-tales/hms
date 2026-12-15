@@ -324,3 +324,14 @@ sql:
         emit_pointers_for_null_types: true
         omit_unused_structs: true
         overrides: *overrides
+  - engine: postgresql
+    schema: migrations
+    queries: internal/pharmacy/queries.sql
+    gen:
+      go:
+        package: pharmacydb
+        out: internal/pharmacy/pharmacydb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides

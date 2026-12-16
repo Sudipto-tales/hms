@@ -84,6 +84,7 @@ type Summary struct {
 	Address   string     `json:"-"` // for bills only
 	Marketing bool       `json:"-"`
 	Temporary bool       `json:"temporary"` // emergency record not yet identified or completed
+	Merged    bool       `json:"-"`         // now part of another record: nothing new goes here
 }
 
 // Get reads one patient inside the caller's tenant transaction.
@@ -100,7 +101,7 @@ func Get(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) (Summary, 
 	if err != nil {
 		return Summary{}, fmt.Errorf("marketing consent: %w", err)
 	}
-	return Summary{ID: p.ID, MRN: p.Mrn, Name: p.Name, Sex: p.Sex, Age: AgeOn(p.Dob, now), Born: p.Dob, Phone: p.Phone, Allergies: p.Allergies, Address: p.Address, Marketing: m, Temporary: p.Temporary}, nil
+	return Summary{ID: p.ID, MRN: p.Mrn, Name: p.Name, Sex: p.Sex, Age: AgeOn(p.Dob, now), Born: p.Dob, Phone: p.Phone, Allergies: p.Allergies, Address: p.Address, Marketing: m, Temporary: p.Temporary, Merged: p.MergedInto != nil}, nil
 }
 
 // Many reads several patients at once, for lists such as the day's appointments. Marketing isn't read.

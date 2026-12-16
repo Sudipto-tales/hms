@@ -406,6 +406,10 @@ func TestSearchSpeed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Without fresh statistics the foreign key check below may walk all of the hospital's patients for each term.
+	if _, err := testenv.Owner(t).Exec(ctx, "ANALYZE patients"); err != nil {
+		t.Fatal(err)
+	}
 	// The same terms the app stores (termsOf), built in SQL for speed.
 	if _, err := w.Deps.DB.Exec(ctx, `INSERT INTO patient_search_terms (tenant_id, patient_id, term)
 		SELECT DISTINCT tenant_id, id, t FROM patients, unnest(ARRAY['test', 'person', split_part(name, ' ', 3), right(phone, 10), right(phone, 4), lower(mrn), split_part(mrn, '-', 2)]) t

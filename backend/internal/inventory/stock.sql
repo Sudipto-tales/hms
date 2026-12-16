@@ -343,3 +343,6 @@ SELECT * FROM items WHERE tenant_id = current_tenant_id() AND barcode = $1 AND a
 
 -- name: MoveStock :execrows
 UPDATE stock_movements SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;
+
+-- name: TransfersByID :many
+SELECT * FROM stock_transfers WHERE tenant_id = current_tenant_id() AND id = ANY(@ids::uuid[]) ORDER BY sent_at;

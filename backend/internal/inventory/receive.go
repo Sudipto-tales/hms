@@ -227,7 +227,7 @@ func (s *Service) handleReceive(w http.ResponseWriter, r *http.Request) error {
 				return fmt.Errorf("po lines: %w", err)
 			}
 		}
-		no, err := s.nextNo(ctx, q, "GRN")
+		no, err := nextNo(ctx, q, "GRN")
 		if err != nil {
 			return err
 		}

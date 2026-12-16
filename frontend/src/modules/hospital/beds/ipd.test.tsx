@@ -182,3 +182,21 @@ test('emergency without permission shows no access', async () => {
   open('/emergency', {}, me({ user: { id: 'u2', name: 'Ravi', email: '', admin: false }, perms: ['bed:manage'] }))
   await screen.findByText('No access')
 })
+
+test('items used from the bed board go to that patient, from that ward’s stock', async () => {
+  const place = { branchId: 'b1', branch: 'Main', active: true, can: ['item:use'] }
+  const s = open('/beds', {
+    'GET /department/usages?patient=p1': { body: { usages: [{ id: 'x1', number: 'USE-000001', placeId: 's2', patientId: 'p1', patient: 'Rahul Das', mrn: rahul.mrn, note: '', by: 'Mita', at: '2026-12-11T07:00:00Z',
+      reversed: false, reverseReason: '', lines: [{ item: 'Gauze', unit: 'piece', qty: 3, chargePaise: 900 }] }] } },
+    'GET /department/places': { body: { places: [{ ...place, id: 's1', name: 'ICU', kind: 'ward' }, { ...place, id: 's2', name: 'ward b', kind: 'ward' }] } },
+    'GET /department/shelf?place=s2&q=glo': { body: { items: [{ id: 'i1', code: 'GLOVE', name: 'Gloves', strength: '', baseUnit: 'piece', units: [], chargeable: true, qty: 20 }] } },
+    'POST /department/usages': { status: 201, body: { id: 'x2', number: 'USE-000002', chargedPaise: 1050, unpriced: [] } },
+  }, me({ modules: { ipd: 'on', patients: 'on', department_use: 'on' } }))
+  await user.click(await screen.findByText('Rahul'))
+  expect(await screen.findByText('Gauze × 3')).toBeTruthy()
+  await user.click(screen.getByRole('button', { name: 'Use items' }))
+  await user.type(await screen.findByLabelText('Find an item'), 'glo')
+  await user.click(await screen.findByRole('button', { name: /Gloves/ }))
+  await user.click(screen.getByRole('button', { name: 'Save use' }))
+  await waitFor(() => expect(s.calls.find((c) => c.route === 'POST /department/usages')?.body).toMatchObject({ placeId: 's2', patientId: 'p1', lines: [{ itemId: 'i1', qty: 1 }] }))
+})

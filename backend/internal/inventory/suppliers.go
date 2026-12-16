@@ -345,7 +345,7 @@ func (s *Service) handlePay(w http.ResponseWriter, r *http.Request) error {
 		if due := dues[0].Billed - dues[0].Returned - dues[0].Paid; b.AmountPaise > due {
 			return errOverDue
 		}
-		no, err := s.nextNo(ctx, q, "SP")
+		no, err := nextNo(ctx, q, "SP")
 		if err != nil {
 			return err
 		}
@@ -476,7 +476,7 @@ func (s *Service) handleAddPO(w http.ResponseWriter, r *http.Request) error {
 		if _, err := s.supplier(ctx, q, b.SupplierID, true); err != nil {
 			return err
 		}
-		no, err := s.nextNo(ctx, q, "PO")
+		no, err := nextNo(ctx, q, "PO")
 		if err != nil {
 			return err
 		}

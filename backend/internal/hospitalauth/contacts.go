@@ -171,3 +171,28 @@ func ContactOf(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Contact, error) {
 	}
 	return Contact{r.Name, r.Email, text(r.Phone)}, nil
 }
+
+// Employee is anyone on the hospital's staff list, with a login or not.
+type Employee struct {
+	ID           uuid.UUID
+	Code, Name   string
+	JobType      string
+	BranchID     *uuid.UUID
+	DepartmentID *uuid.UUID
+	Joined       *time.Time
+	Employed     bool
+	Email, Phone string
+}
+
+// Employees lists them all, those who left too; tx is the caller's db.InTenant transaction.
+func Employees(ctx context.Context, tx pgx.Tx) ([]Employee, error) {
+	rows, err := hospitaldb.New(tx).EmployeeList(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("employees: %w", err)
+	}
+	out := make([]Employee, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Employee{r.ID, r.Code, r.Name, r.JobType, r.BranchID, r.DepartmentID, r.JoinedOn, r.Employed, r.Email, text(r.Phone)})
+	}
+	return out, nil
+}

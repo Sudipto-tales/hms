@@ -34,7 +34,7 @@ var Catalogue = []PermGroup{
 		p("attendance:read", "View attendance", "attendance"), p("attendance:record", "Record attendance", "attendance"),
 		p("attendance:approve", "Approve corrections", "attendance"), p("leave:approve", "Approve leave", "attendance"),
 		p("shift:manage", "Manage shifts & rosters", "shifts"), p("payroll:read", "View payroll", "payroll"),
-		p("payroll:process", "Run payroll", "payroll"), p("payslip:publish", "Publish payslips", "payroll")}},
+		p("payroll:process", "Run payroll", "payroll"), p("payroll:approve", "Approve a pay run", "payroll"), p("payslip:publish", "Publish payslips", "payroll")}},
 	{"Patients & appointments", "calendar-check", []Perm{
 		p("patient:read", "View patients", "patients"), p("patient:create", "Register patients", "patients"),
 		p("patient:update", "Edit patient details", "patients"), p("patient:merge", "Merge emergency records into a patient", "emergency"),
@@ -60,7 +60,8 @@ var Catalogue = []PermGroup{
 		p("stock:adjust", "Adjust, count & write off stock; return to supplier", "inventory"),
 		p("stock:approve", "Approve write-offs & count differences above the limit", "inventory"),
 		p("purchase:create", "Suppliers & purchase orders", "inventory"), p("purchase:approve", "Approve purchase orders above the limit", "inventory"),
-		p("supplier:pay", "Record supplier payments", "inventory")}},
+		p("supplier:pay", "Record supplier payments", "inventory"), p("item:request", "Ask the store for items & receive them", "department_use"),
+		p("item:issue", "Issue items to wards & labs", "department_use"), p("item:use", "Use items on patients or in the department", "department_use")}},
 	{"Billing & finance", "receipt", []Perm{
 		p("invoice:create", "Build & issue bills", "billing"), p("charge:add", "Add charges from the price list", "billing"),
 		p("charge:cancel", "Cancel unbilled charges", "billing"), p("invoice:discount", "Give discounts on bills", "billing"),
@@ -103,12 +104,12 @@ var SystemRoles = []systemRole{
 		"report:finance", "payroll:read", "stock:view", "supplier:pay", "purchase:approve"}},
 	{"doctor", "Doctor", "Consultations, prescriptions, orders", []string{"patient:read", "doctor:read", "appointment:read", "queue:run", "encounter:read", "encounter:write",
 		"prescription:read", "prescription:write", "prescription:upload", "lab:order", "lab:read", "rad:order", "rad:read", "bed:manage", "discharge:sign", "emergency:manage"}},
-	{"nurse", "Nurse", "Ward care, vitals, emergency triage", []string{"patient:read", "appointment:read", "encounter:read", "bed:manage", "emergency:manage", "prescription:read", "prescription:upload"}},
+	{"nurse", "Nurse", "Ward care, vitals, emergency triage", []string{"patient:read", "appointment:read", "encounter:read", "bed:manage", "emergency:manage", "prescription:read", "prescription:upload", "item:request", "item:use"}},
 	{"pharmacist", "Pharmacy account", "Prescriptions sent to the pharmacy, dispensing and its sales", []string{"pharmacy:manage", "pos:sell", "pos:return", "schedule_h:read", "stock:view", "item:manage", "prescription:read",
-		"stock:receive", "stock:transfer", "stock:adjust", "purchase:create"}},
+		"stock:receive", "stock:transfer", "stock:adjust", "purchase:create", "item:issue"}},
 	{"store_keeper", "Store Keeper", "Central store: receiving, transfers, counts, suppliers and purchase orders", []string{"stock:view", "item:manage",
-		"stock:receive", "stock:transfer", "stock:adjust", "purchase:create"}},
-	{"lab_tech", "Lab Technician", "Lab orders and results", []string{"patient:read", "lab:read", "lab:result"}},
+		"stock:receive", "stock:transfer", "stock:adjust", "purchase:create", "item:issue"}},
+	{"lab_tech", "Lab Technician", "Lab orders and results", []string{"patient:read", "lab:read", "lab:result", "item:request", "item:use"}},
 	{"pathologist", "Pathologist", "Verifies and releases lab reports; keeps the lab's test list", []string{"patient:read", "lab:read", "lab:result", "lab:verify", "lab:setup"}},
 	{"radiographer", "Radiographer", "Runs scans and uploads the images", []string{"patient:read", "rad:read", "rad:work"}},
 	{"radiologist", "Radiologist", "Writes and signs imaging reports", []string{"patient:read", "rad:read", "rad:work", "rad:report"}},
@@ -116,7 +117,7 @@ var SystemRoles = []systemRole{
 }
 
 // The Branch Manager has everything but handing out access and the hospital-wide admin pages.
-var notForBranchManager = []string{"role:assign", "role:manage", "settings:manage", "channels:manage", "subscription:view", "audit:view"}
+var notForBranchManager = []string{"role:assign", "role:manage", "settings:manage", "channels:manage", "subscription:view", "audit:view", "payroll:approve"}
 
 func init() {
 	for _, g := range Catalogue {

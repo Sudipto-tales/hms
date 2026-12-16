@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, BedDouble, CircleX, ClipboardCheck, FileText, LogIn, LogOut, PenLine, Printer } from 'lucide-react'
+import { ArrowLeftRight, BedDouble, CircleX, ClipboardCheck, FileText, LogIn, LogOut, PackageMinus, PenLine, Printer } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fmtDate } from '../../../lib/date.ts'
@@ -14,6 +14,9 @@ import { toast } from '../../../ui/toast.ts'
 import { useSubmit } from '../../../ui/useSubmit.ts'
 import { hospital } from '../api.ts'
 import { PatientPick, type Picked } from '../appointments/dialogs.tsx'
+import { canUse, useUsages } from '../department/department.ts'
+import { UseDialog } from '../department/dialogs.tsx'
+import { useMe } from '../session.ts'
 import type { Ward } from './beds.ts'
 import { DISCHARGE_KINDS, checkSummary, needsSummary, refreshBeds, useAdmission, type AdmissionDetail, type DischargeKind, type DoctorPick, type Summary } from './ipd.ts'
 
@@ -65,7 +68,7 @@ export function AdmitDialog({ wards, doctors, bedId, patient, erVisitId, onClose
   )
 }
 
-type Step = 'view' | 'transfer' | 'discharge' | 'summary' | 'print'
+type Step = 'view' | 'transfer' | 'discharge' | 'summary' | 'print' | 'use'
 
 /** demo on('bed') for an occupied bed: stay details, transfer, advise discharge, discharge; plus the summary. */
 export function AdmissionDialog({ id, wards, onClose }: { id: string; wards: Ward[]; onClose: () => void }) {
@@ -78,6 +81,7 @@ export function AdmissionDialog({ id, wards, onClose }: { id: string; wards: War
   if (step === 'discharge') return <DischargeDialog d={d} onClose={() => setStep('view')} onDone={onClose} onSummary={() => setStep('summary')} />
   if (step === 'summary') return <SummaryDialog d={d} onClose={() => setStep('view')} />
   if (step === 'print') return <SummaryPrint d={d} onClose={() => setStep('view')} />
+  if (step === 'use') return <UseDialog patient={d.admission.patient} want={{ name: d.admission.ward, kind: 'ward' }} onClose={() => setStep('view')} />
   return <AdmissionView d={d} onClose={onClose} go={setStep} />
 }
 
@@ -87,6 +91,9 @@ function AdmissionView({ d, onClose, go }: { d: AdmissionDetail; onClose: () => 
   const submit = useSubmit()
   const a = d.admission
   const open = a.status !== 'discharged'
+  const items = canUse(useMe())
+  const used = useUsages({ patient: a.patient.id }, items)
+  const shown = (used.data?.usages ?? []).filter((u) => !u.reversed && u.at >= a.admittedAt && (!a.dischargedAt || u.at <= a.dischargedAt))
   const advise = () => void submit.run(async () => {
     await hospital.post(`/admissions/${a.id}/advise`, {})
     toast(t('adm.advised'), `${a.patient.name} · ${t('adm.billingTold')}`, 'amber', ClipboardCheck)
@@ -97,6 +104,7 @@ function AdmissionView({ d, onClose, go }: { d: AdmissionDetail; onClose: () => 
     <>
       {d.summary && <Button icon={Printer} onClick={() => go('print')}>{t('dis.print')}</Button>}
       {d.canSign && <Button icon={PenLine} onClick={() => go('summary')}>{t(d.summary ? 'dis.amend' : 'dis.write')}</Button>}
+      {open && items && <Button icon={PackageMinus} onClick={() => go('use')}>{t('deptStock.use')}</Button>}
       {open && <Button icon={ArrowLeftRight} onClick={() => go('transfer')}>{t('adm.transfer')}</Button>}
       {a.status === 'admitted' && <Button icon={ClipboardCheck} disabled={submit.busy} onClick={advise}>{t('adm.advise')}</Button>}
       {open && <Button kind="primary" icon={LogOut} onClick={() => go('discharge')}>{t('adm.discharge')}</Button>}
@@ -114,6 +122,12 @@ function AdmissionView({ d, onClose, go }: { d: AdmissionDetail; onClose: () => 
         {d.stays.map((s, i) => <li key={i} className="flex flex-wrap items-center gap-2 px-3 py-2"><b>{s.bed}</b><span className="text-slate-500">{s.ward}</span><span className="flex-1" />
           <span className="text-xs text-slate-500">{dt(s.from)} – {s.to ? dt(s.to) : t('adm.now')}</span></li>)}
       </ul>
+      {shown.length > 0 && <>
+        <h4 className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wider text-slate-500">{t('deptStock.patientUsed')}</h4>
+        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm dark:divide-slate-800 dark:border-slate-700">
+          {shown.map((u) => <li key={u.id} className="flex flex-wrap items-center gap-2 px-3 py-2"><span className="min-w-0 flex-1">{u.lines.map((l) => `${l.item} × ${l.qty}`).join(', ')}</span>
+            <span className="text-xs text-slate-500">{u.by} · {dt(u.at)}</span></li>)}
+        </ul></>}
       {d.summary && <p className="mt-4 text-xs text-slate-500">{t('dis.signedBy', { name: d.summary.signedBy, version: d.summary.version, at: dt(d.summary.signedAt) })}</p>}
       {submit.error && <div className="mt-4"><Note tone="rose" icon={CircleX}>{submit.error}</Note></div>}
     </Modal>

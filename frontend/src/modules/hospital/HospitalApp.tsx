@@ -53,6 +53,16 @@ const PosPage = lazy(() => import('./pharmacy/PosPage.tsx'))
 const RxQueuePage = lazy(() => import('./pharmacy/QueuePage.tsx'))
 const PharmSalesPage = lazy(() => import('./pharmacy/SalesPage.tsx'))
 const PharmaciesPage = lazy(() => import('./pharmacy/PharmaciesPage.tsx'))
+const AttendancePage = lazy(() => import('./hr/AttendancePage.tsx'))
+const LeavePage = lazy(() => import('./hr/LeavePage.tsx'))
+const ShiftsPage = lazy(() => import('./hr/ShiftsPage.tsx'))
+const MyAttendancePage = lazy(() => import('./hr/MyAttendancePage.tsx'))
+const MyLeavePage = lazy(() => import('./hr/MyLeavePage.tsx'))
+const PayrollPage = lazy(() => import('./payroll/PayrollPage.tsx'))
+const SalariesPage = lazy(() => import('./payroll/SalariesPage.tsx'))
+const RatesPage = lazy(() => import('./payroll/RatesPage.tsx'))
+const MyPayslipsPage = lazy(() => import('./payroll/MyPayslipsPage.tsx'))
+const DepartmentPage = lazy(() => import('./department/DepartmentPage.tsx'))
 const EmergencyPage = lazy(() => import('./emergency/EmergencyPage.tsx'))
 const LabPage = lazy(() => import('./lab/LabPage.tsx'))
 const LabTestsPage = lazy(() => import('./lab/TestsPage.tsx'))
@@ -112,6 +122,16 @@ export default function HospitalApp() {
                   <Route path="/pharmacy/queue" element={<RxQueuePage />} />
                   <Route path="/pharmacy/sales" element={<PharmSalesPage />} />
                   <Route path="/pharmacies" element={<PharmaciesPage />} />
+                  <Route path="/attendance" element={<AttendancePage />} />
+                  <Route path="/leave" element={<LeavePage />} />
+                  <Route path="/shifts" element={<ShiftsPage />} />
+                  <Route path="/me/attendance" element={<MyAttendancePage />} />
+                  <Route path="/me/leave" element={<MyLeavePage />} />
+                  <Route path="/payroll" element={<PayrollPage />} />
+                  <Route path="/payroll/settings" element={<RatesPage />} />
+                  <Route path="/salaries" element={<SalariesPage />} />
+                  <Route path="/me/payslips" element={<MyPayslipsPage />} />
+                  <Route path="/department" element={<DepartmentPage />} />
                   <Route path="/emergency" element={<EmergencyPage />} />
                   <Route path="/purchase" element={<PurchasePage />} />
                   <Route path="/suppliers" element={<SuppliersPage />} />

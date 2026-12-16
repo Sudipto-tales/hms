@@ -2706,6 +2706,43 @@ func (q *Queries) Transfers(ctx context.Context, arg TransfersParams) ([]StockTr
 	return items, nil
 }
 
+const transfersByID = `-- name: TransfersByID :many
+SELECT id, tenant_id, number, from_id, to_id, status, note, sent_by, sent_at, received_by, received_at, client_key FROM stock_transfers WHERE tenant_id = current_tenant_id() AND id = ANY($1::uuid[]) ORDER BY sent_at
+`
+
+func (q *Queries) TransfersByID(ctx context.Context, ids []uuid.UUID) ([]StockTransfer, error) {
+	rows, err := q.db.Query(ctx, transfersByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StockTransfer
+	for rows.Next() {
+		var i StockTransfer
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Number,
+			&i.FromID,
+			&i.ToID,
+			&i.Status,
+			&i.Note,
+			&i.SentBy,
+			&i.SentAt,
+			&i.ReceivedBy,
+			&i.ReceivedAt,
+			&i.ClientKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const values = `-- name: Values :many
 SELECT b.location_id,
        COALESCE(sum(b.qty * x.cost_e4) FILTER (WHERE x.expiry IS NULL OR x.expiry >= $1::date), 0)::bigint AS cost_e4,

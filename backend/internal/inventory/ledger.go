@@ -153,7 +153,7 @@ func paiseOf(e4 int64) int64 {
 	return (e4 + 50) / 100
 }
 
-func (s *Service) nextNo(ctx context.Context, q *inventorydb.Queries, kind string) (string, error) {
+func nextNo(ctx context.Context, q *inventorydb.Queries, kind string) (string, error) {
 	n, err := q.NextNo(ctx, kind)
 	if err != nil {
 		return "", fmt.Errorf("next %s: %w", kind, err)

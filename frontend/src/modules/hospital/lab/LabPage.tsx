@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Barcode, Check, CircleX, Cog, FileText, FlaskRound, PenLine, Plus, Search, Settings2, TestTube, TriangleAlert, X, XCircle, Zap } from 'lucide-react'
+import { ArrowRight, Barcode, Check, CircleX, Cog, FileText, FlaskRound, PackageMinus, PenLine, Plus, Search, Settings2, TestTube, TriangleAlert, X, XCircle, Zap } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -13,6 +13,8 @@ import { BAR, CARD, TONES, initials } from '../../../ui/styles.ts'
 import { toast } from '../../../ui/toast.ts'
 import { hospital } from '../api.ts'
 import { can, useHospital, useMe } from '../session.ts'
+import { canUse } from '../department/department.ts'
+import { UseDialog } from '../department/dialogs.tsx'
 import { CancelDialog, LabelDialog, OrderDialog } from './dialogs.tsx'
 import { ReportDialog, ResultsDialog } from './results.tsx'
 import { STAGES, TONE, labelsOf, matches, refreshLab, sortWork, useCriticals, useWorklist, type Item, type Label, type Status } from './lab.ts'
@@ -39,13 +41,14 @@ function Loaded() {
   const qc = useQueryClient()
   const q = useWorklist()
   const me = useMe()
+  const usesItems = canUse(me)
   const verifier = can(me, 'lab:verify')
   const [stage, setStage] = useState<Status | 'all'>('all')
   const [needle, setNeedle] = useState('')
   const [busy, setBusy] = useState('')
   // The state lags a fast second click; the ref doesn't.
   const running = useRef(false)
-  const [dialog, setDialog] = useState<{ kind: 'order' } | { kind: 'cancel'; item: Item } | { kind: 'labels'; labels: Label[] } | { kind: 'results'; id: string } | { kind: 'report'; order: string } | null>(null)
+  const [dialog, setDialog] = useState<{ kind: 'order' } | { kind: 'cancel'; item: Item } | { kind: 'labels'; labels: Label[] } | { kind: 'results'; id: string } | { kind: 'report'; order: string } | { kind: 'use'; item?: Item } | null>(null)
   if (!q.data) return <div className={CARD}>{q.isError ? <Failed onRetry={() => void q.refetch()} /> : <Loading />}</div>
   const { items, canWork, canOrder } = q.data
   const list = sortWork(items.filter((x) => (stage === 'all' || x.status === stage) && matches(x, needle)))
@@ -101,6 +104,7 @@ function Loaded() {
           </div>
           {stage !== 'all' && <Button icon={X} size="h-9 px-3" onClick={() => setStage('all')}>{t('lab.clearFilter')}</Button>}
           <span className="flex-1" />
+          {usesItems && <Button icon={PackageMinus} onClick={() => setDialog({ kind: 'use' })}>{t('deptStock.use')}</Button>}
           {canWork && <Button icon={Barcode} disabled={!waiting.length} onClick={() => setDialog({ kind: 'labels', labels: waiting })}>{t('lab.printBarcodes')}</Button>}
           {canOrder && <Button kind="primary" icon={Plus} onClick={() => setDialog({ kind: 'order' })}>{t('lab.newOrder')}</Button>}
         </div>
@@ -125,6 +129,7 @@ function Loaded() {
                   <td className="px-3 py-3"><div className="flex flex-wrap gap-1"><StatusBadge status={x.status} />{x.priority === 'urgent' && <Badge tone="rose" icon={Zap}>{t('lab.urgent')}</Badge>}{x.critical && <Badge tone="rose" icon={TriangleAlert}>{t('lab.critical')}</Badge>}</div></td>
                   <td className="px-3 py-3 pr-5"><div className="flex justify-end gap-1">
                     {next(x)}
+                    {(x.status === 'collected' || x.status === 'processing') && usesItems && <IconButton icon={PackageMinus} label={t('lab.useItems', { patient: x.patient.name })} onClick={() => setDialog({ kind: 'use', item: x })} />}
                     {x.status === 'collected' && canWork && <IconButton icon={Barcode} label={t('lab.reprint', { sample: x.sampleNumber })} onClick={() => setDialog({ kind: 'labels', labels: labelsOf(items.filter((y) => y.sampleNumber === x.sampleNumber)) })} />}
                     {x.status === 'released' && <IconButton icon={FileText} label={t('lab.viewReport', { test: x.name })} onClick={() => setDialog({ kind: 'report', order: x.orderId })} />}
                     {x.status === 'released' && verifier && <IconButton icon={PenLine} label={t('lab.correctTest', { test: x.name })} onClick={() => setDialog({ kind: 'results', id: x.id })} />}
@@ -143,6 +148,7 @@ function Loaded() {
       {dialog?.kind === 'cancel' && <CancelDialog item={dialog.item} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'labels' && <LabelDialog labels={dialog.labels} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'results' && <ResultsDialog itemId={dialog.id} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'use' && <UseDialog patient={dialog.item?.patient} want={{ kind: 'lab' }} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'report' && <ReportDialog orderId={dialog.order} onClose={() => setDialog(null)} />}
     </div>
   )

@@ -12,7 +12,7 @@ export type ItemStock = {
 }
 export type BatchStock = { id: string; itemId: string; no: string; expiry: string | null; expired: boolean; qty: number; costE4: number; mrpE4: number; supplier: string }
 export type Stock = { items: ItemStock[]; batches: BatchStock[]; today: string }
-export type MoveKind = 'receive' | 'opening' | 'transfer_out' | 'transfer_in' | 'adjust' | 'count' | 'write_off' | 'supplier_return'
+export type MoveKind = 'receive' | 'opening' | 'transfer_out' | 'transfer_in' | 'adjust' | 'count' | 'write_off' | 'supplier_return' | 'sale' | 'sale_return' | 'use' | 'use_return'
 export type Move = { id: string; at: string; kind: MoveKind; itemId: string; item: string; batch: string; qty: number; balance: number; refType: string; refId: string; refNo: string; note: string; by: string }
 export type TransferLine = { batchId: string; itemId: string; item: string; batchNo: string; expiry: string | null; sent: number; received: number | null; costE4: number }
 export type Transfer = { id: string; number: string; fromId: string; toId: string; status: 'sent' | 'received'; note: string; sentBy: string; sentAt: string; receivedBy: string; receivedAt: string | null; lines: TransferLine[] }
@@ -48,6 +48,7 @@ export const WRITE_OFF_REASONS = ['Expired', 'Damaged / broken', 'Leaked / spoil
 /** demo pages-shop KIND: ledger badge colours. */
 export const MOVE_TONE: Record<MoveKind, Tone> = {
   receive: 'emerald', opening: 'slate', transfer_out: 'violet', transfer_in: 'teal', adjust: 'amber', count: 'amber', write_off: 'rose', supplier_return: 'rose',
+  sale: 'sky', sale_return: 'teal', use: 'sky', use_return: 'teal',
 }
 export const PO_TONE: Record<POStatus, Tone> = { draft: 'slate', pending: 'amber', approved: 'sky', partial: 'violet', received: 'emerald', cancelled: 'slate' }
 export const MOVE_KINDS = Object.keys(MOVE_TONE) as MoveKind[]

@@ -2,6 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { CircleX, Download, LoaderCircle, Lock, ScrollText } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { saveFile } from '../lib/download.ts'
 import { ApiError, type createApi } from '../lib/api.ts'
 import { fmtDateTime } from '../lib/date.ts'
 import { Button } from './Button.tsx'
@@ -54,11 +55,7 @@ export function AuditLog({ api, scope, kinds, file, canExport }: { api: Api; sco
     setExporting(true)
     try {
       const blob = await api.file(`/audit.csv${query(f)}`)
-      const a = document.createElement('a')
-      a.href = URL.createObjectURL(blob)
-      a.download = file
-      a.click()
-      URL.revokeObjectURL(a.href)
+      saveFile(blob, file)
       toast(t('audit.exported'), t('audit.exportedText'), 'teal', Download)
     } catch (e) {
       if (!(e instanceof ApiError && e.code === 'cancelled')) toast(t('audit.exportFailed'), e instanceof ApiError ? e.message : t('common.serverError'), 'rose', CircleX)

@@ -429,3 +429,6 @@ SELECT id, name FROM users WHERE tenant_id = current_tenant_id() AND id = ANY(@i
 
 -- name: UserContact :one
 SELECT name, email, phone FROM users WHERE tenant_id = current_tenant_id() AND id = $1;
+
+-- name: EmployeeList :many
+SELECT id, code, name, job_type, branch_id, department_id, joined_on, employed, email, phone FROM users WHERE tenant_id = current_tenant_id() ORDER BY name, id;

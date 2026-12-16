@@ -47,7 +47,8 @@ func (s *Service) moveRoutes(in *access.Router) {
 	in.Handle(http.MethodPost, "/stock/returns", access.Can("stock:adjust"), s.handleReturn)
 }
 
-type batchQty struct {
+// BatchQty is so many base units of one batch.
+type BatchQty struct {
 	BatchID uuid.UUID `json:"batchId"`
 	Qty     int64     `json:"qty"`
 }
@@ -66,7 +67,7 @@ func balanceOf(ctx context.Context, q *inventorydb.Queries, place, batch uuid.UU
 		CostE4: r.CostE4, MrpE4: r.MrpE4, SupplierID: r.SupplierID, CreatedAt: r.CreatedAt}, nil
 }
 
-func checkLines(f validate.Fields, lines []batchQty, signed bool) {
+func checkLines(f validate.Fields, lines []BatchQty, signed bool) {
 	if len(lines) == 0 || len(lines) > maxLines {
 		f.Add("lines", fmt.Sprintf("Add 1 to %d lines.", maxLines))
 	}
@@ -91,7 +92,7 @@ type sendBody struct {
 	FromID uuid.UUID  `json:"fromId"`
 	ToID   uuid.UUID  `json:"toId"`
 	Note   string     `json:"note"`
-	Lines  []batchQty `json:"lines"`
+	Lines  []BatchQty `json:"lines"`
 
 	key *uuid.UUID
 }
@@ -116,66 +117,40 @@ func (s *Service) handleSend(w http.ResponseWriter, r *http.Request) error {
 	}
 	now := s.Now()
 	status := http.StatusCreated
-	var made inventorydb.StockTransfer
+	var id uuid.UUID
+	var no string
 	err := s.in(ctx, func(tx pgx.Tx, q *inventorydb.Queries) error {
 		if old, err := q.TransferByKey(ctx, b.key); err == nil {
-			status, made = http.StatusOK, old
+			status, id, no = http.StatusOK, old.ID, old.Number
 			return nil
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("by key: %w", err)
 		}
-		from, err := s.place(ctx, q, b.FromID, "stock:transfer", true)
+		if _, err := s.place(ctx, q, b.FromID, "stock:transfer", true); err != nil {
+			return err
+		}
+		made, err := Send(ctx, tx, Shipment{From: b.FromID, To: b.ToID, Note: b.Note, Lines: b.Lines, By: p.User.ID, At: now, Key: b.key})
 		if err != nil {
 			return err
 		}
-		to, err := q.Location(ctx, b.ToID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errNoPlace
-		} else if err != nil {
-			return fmt.Errorf("place: %w", err)
-		}
-		if !to.Active {
-			return errPlaceClosed
-		}
-		no, err := s.nextNo(ctx, q, "TRF")
-		if err != nil {
-			return err
-		}
-		made, err = q.AddTransfer(ctx, inventorydb.AddTransferParams{Number: no, FromID: from.ID, ToID: to.ID, Note: b.Note, SentBy: p.User.ID, SentAt: now, ClientKey: b.key})
-		if uniqueOn(err, "stock_transfers_tenant_id_client_key_key") {
-			return errAlreadySent
-		} else if err != nil {
-			return fmt.Errorf("add transfer: %w", err)
-		}
-		for _, l := range b.Lines {
-			bal, err := balanceOf(ctx, q, from.ID, l.BatchID)
-			if err != nil {
-				return err
-			}
-			if _, err := Apply(ctx, tx, Move{Location: from.ID, Batch: l.BatchID, Item: bal.ItemID, Qty: -l.Qty, Kind: MoveTransferOut, RefType: "transfer",
-				RefID: made.ID, RefNo: no, Note: "To " + to.Name, By: p.User.ID, At: now}); err != nil {
-				return err
-			}
-			if err := q.AddTransferLine(ctx, inventorydb.AddTransferLineParams{TransferID: made.ID, BatchID: l.BatchID, ItemID: bal.ItemID, Sent: l.Qty}); err != nil {
-				return fmt.Errorf("transfer line: %w", err)
-			}
-		}
-		return s.audit(ctx, tx, r, "transfer_sent", "stock_transfer", made.ID, map[string]string{"number": no, "lines": strconv.Itoa(len(b.Lines))})
+		id, no = made.ID, made.No
+		return s.audit(ctx, tx, r, "transfer_sent", "stock_transfer", id, map[string]string{"number": no, "lines": strconv.Itoa(len(b.Lines))})
 	})
 	if err != nil {
 		return err
 	}
-	httpx.Write(w, status, map[string]any{"id": made.ID, "number": made.Number})
+	httpx.Write(w, status, map[string]any{"id": id, "number": no})
 	return nil
 }
 
-type takeLine struct {
+// TakeLine is what arrived of one batch of a transfer.
+type TakeLine struct {
 	BatchID  uuid.UUID `json:"batchId"`
 	Received int64     `json:"received"`
 }
 
 type takeBody struct {
-	Lines []takeLine `json:"lines"`
+	Lines []TakeLine `json:"lines"`
 	Note  string     `json:"note"`
 }
 
@@ -210,49 +185,12 @@ func (s *Service) handleTake(w http.ResponseWriter, r *http.Request) error {
 		} else if err != nil {
 			return fmt.Errorf("transfer: %w", err)
 		}
-		to, err := s.place(ctx, q, t.ToID, "stock:receive", false)
-		if err != nil {
+		if _, err := s.place(ctx, q, t.ToID, "stock:receive", false); err != nil {
 			return err
 		}
-		if t.Status != "sent" {
-			return errTransferIn
-		}
-		lines, err := q.TransferLines(ctx, []uuid.UUID{t.ID})
+		short, err := Take(ctx, tx, t.ID, b.Lines, b.Note, p.User.ID, now)
 		if err != nil {
-			return fmt.Errorf("lines: %w", err)
-		}
-		if len(lines) != len(b.Lines) {
-			return httpx.Invalid(validate.Fields{"lines": "Enter what arrived for every line."})
-		}
-		short := int64(0)
-		for _, l := range lines {
-			i := slices.IndexFunc(b.Lines, func(x takeLine) bool { return x.BatchID == l.BatchID })
-			if i < 0 {
-				return httpx.Invalid(validate.Fields{"lines": "Enter what arrived for every line."})
-			}
-			got := b.Lines[i].Received
-			if got > l.Sent {
-				return httpx.Invalid(validate.Fields{"lines." + strconv.Itoa(i) + ".received": "More than was sent. Record the extra as an adjustment."})
-			}
-			short += l.Sent - got
-			if err := q.ReceiveTransferLine(ctx, inventorydb.ReceiveTransferLineParams{TransferID: t.ID, BatchID: l.BatchID, Received: &got}); err != nil {
-				return fmt.Errorf("receive line: %w", err)
-			}
-			if got > 0 {
-				if _, err := Apply(ctx, tx, Move{Location: to.ID, Batch: l.BatchID, Item: l.ItemID, Qty: got, Kind: MoveTransferIn, RefType: "transfer",
-					RefID: t.ID, RefNo: t.Number, Note: b.Note, By: p.User.ID, At: now}); err != nil {
-					return err
-				}
-			}
-		}
-		if short > 0 && b.Note == "" {
-			return httpx.Invalid(validate.Fields{"note": "Some of it didn't arrive: say what happened."})
-		}
-		if _, err := q.MarkReceived(ctx, inventorydb.MarkReceivedParams{ID: t.ID, ReceivedBy: &p.User.ID, ReceivedAt: &now}); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return errTransferIn
-			}
-			return fmt.Errorf("mark received: %w", err)
+			return err
 		}
 		return s.audit(ctx, tx, r, "transfer_received", "stock_transfer", t.ID, map[string]string{"number": t.Number, "short": strconv.FormatInt(short, 10)})
 	})
@@ -485,7 +423,7 @@ func (s *Service) handleAdjust(w http.ResponseWriter, r *http.Request) error {
 			net += delta * bal.CostE4
 			gross += max(delta, -delta) * bal.CostE4
 		}
-		no, err := s.nextNo(ctx, q, "ADJ")
+		no, err := nextNo(ctx, q, "ADJ")
 		if err != nil {
 			return err
 		}
@@ -784,7 +722,7 @@ func (s *Service) handleReturn(w http.ResponseWriter, r *http.Request) error {
 		}
 		cost := paiseOf(b.Qty * bal.CostE4)
 		value := cost + taxOf(cost, batch.GstBp)
-		no, err := s.nextNo(ctx, q, "DN")
+		no, err := nextNo(ctx, q, "DN")
 		if err != nil {
 			return err
 		}

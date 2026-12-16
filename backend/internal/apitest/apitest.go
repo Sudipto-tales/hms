@@ -23,8 +23,10 @@ import (
 	"hms/internal/access"
 	"hms/internal/dashboard"
 	"hms/internal/deploys"
+	"hms/internal/deptuse"
 	"hms/internal/doctors"
 	"hms/internal/hospitalauth"
+	"hms/internal/hr"
 	"hms/internal/httpapi"
 	"hms/internal/lab"
 	"hms/internal/mailer"
@@ -32,6 +34,7 @@ import (
 	"hms/internal/movers"
 	"hms/internal/notify"
 	"hms/internal/patients"
+	"hms/internal/payroll"
 	"hms/internal/pharmacy"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
@@ -89,6 +92,9 @@ type Server struct {
 	Shops    *pharmacy.Service
 	IPD      *ipd.Service
 	IPDJobs  *ipd.Jobs
+	Depts    *deptuse.Service
+	HR       *hr.Service
+	Pay      *payroll.Service
 	// Set, it can't be handed anything.
 	QueueDown bool
 	Routes    []access.Route
@@ -173,12 +179,18 @@ func New(t *testing.T) *Server {
 	s.Shops.Now = s.People.Now
 	s.IPD = ipd.Open(deps.Data, mods.Gate, s.Notify, deps.Redis)
 	s.IPD.Now = s.People.Now
+	s.Depts = deptuse.Open(deps.Data, mods.Gate)
+	s.Depts.Now = s.People.Now
+	s.HR = hr.Open(deps.Data, mods.Gate, s.Notify)
+	s.HR.Now = s.People.Now
+	s.Pay = payroll.Open(deps.Data, mods.Gate, s.Notify, auth.Box, mods.Switcher("attendance"))
+	s.Pay.Now = s.People.Now
 	s.IPDJobs = &ipd.Jobs{Service: s.IPD, Tenants: tenants.All, Switched: mods.Switcher("ipd")}
 	s.ApptJobs = &appointments.Jobs{Service: s.Appts, Tenants: tenants.All, Switched: mods.Switcher("appointments")}
 	if err := s.Sys.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs, s.Use, s.Board, s.Sys, s.Ships, s.Set, s.Doctors, s.Wards, s.Patients, s.Appts, s.Items, s.Enc, s.Rx, s.Bills, s.Lab, s.Rad, s.Shops, s.IPD)
+	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs, s.Use, s.Board, s.Sys, s.Ships, s.Set, s.Doctors, s.Wards, s.Patients, s.Appts, s.Items, s.Enc, s.Rx, s.Bills, s.Lab, s.Rad, s.Shops, s.IPD, s.Depts, s.HR, s.Pay)
 	return s
 }
 

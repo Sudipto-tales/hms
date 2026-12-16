@@ -1142,6 +1142,54 @@ func (q *Queries) EmailTaken(ctx context.Context, arg EmailTakenParams) (bool, e
 	return exists, err
 }
 
+const employeeList = `-- name: EmployeeList :many
+SELECT id, code, name, job_type, branch_id, department_id, joined_on, employed, email, phone FROM users WHERE tenant_id = current_tenant_id() ORDER BY name, id
+`
+
+type EmployeeListRow struct {
+	ID           uuid.UUID
+	Code         string
+	Name         string
+	JobType      string
+	BranchID     *uuid.UUID
+	DepartmentID *uuid.UUID
+	JoinedOn     *time.Time
+	Employed     bool
+	Email        string
+	Phone        *string
+}
+
+func (q *Queries) EmployeeList(ctx context.Context) ([]EmployeeListRow, error) {
+	rows, err := q.db.Query(ctx, employeeList)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EmployeeListRow
+	for rows.Next() {
+		var i EmployeeListRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Name,
+			&i.JobType,
+			&i.BranchID,
+			&i.DepartmentID,
+			&i.JoinedOn,
+			&i.Employed,
+			&i.Email,
+			&i.Phone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const endPersona = `-- name: EndPersona :one
 UPDATE persona_sessions SET ended_at = $3::timestamptz, ended_how = $4::text
 WHERE tenant_id = $1 AND id = $2 AND ended_at IS NULL RETURNING id, tenant_id, user_id, platform_user_id, platform_user_name, reason, can_write, code_hash, session_hash, code_expires_at, created_at, redeemed_at, expires_at, ended_at, ended_how

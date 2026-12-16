@@ -346,3 +346,47 @@ sql:
         emit_pointers_for_null_types: true
         omit_unused_structs: true
         overrides: *overrides
+  - engine: postgresql
+    schema: migrations
+    queries: internal/deptuse/queries.sql
+    gen:
+      go:
+        package: deptusedb
+        out: internal/deptuse/deptusedb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides: *overrides
+  - engine: postgresql
+    schema: migrations
+    queries: internal/hr/queries.sql
+    gen:
+      go:
+        package: hrdb
+        out: internal/hr/hrdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: timestamptz, nullable: true, go_type: { type: time.Time, pointer: true } }
+          - { db_type: date, go_type: time.Time }
+  - engine: postgresql
+    schema: migrations
+    queries: internal/payroll/queries.sql
+    gen:
+      go:
+        package: payrolldb
+        out: internal/payroll/payrolldb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: timestamptz, nullable: true, go_type: { type: time.Time, pointer: true } }
+          - { db_type: date, go_type: time.Time }
+          - { db_type: date, nullable: true, go_type: { type: time.Time, pointer: true } }

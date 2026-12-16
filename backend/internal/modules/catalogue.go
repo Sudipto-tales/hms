@@ -73,7 +73,7 @@ var Catalogue = []Module{
 }
 
 // built lists modules whose step has shipped.
-var built = []string{"appointments", "billing", "counters", "dispense", "doctors", "emergency", "emr", "inventory", "ipd", "lab", "patients", "pos", "prescriptions", "radiology", "schedh"}
+var built = []string{"appointments", "attendance", "billing", "counters", "department_use", "dispense", "doctors", "emergency", "emr", "inventory", "ipd", "lab", "patients", "payroll", "pos", "prescriptions", "radiology", "schedh", "shifts"}
 
 var byKey = func() map[string]Module {
 	out := map[string]Module{}

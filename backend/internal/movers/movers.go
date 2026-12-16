@@ -5,6 +5,7 @@ package movers
 import (
 	"hms/internal/appointments"
 	"hms/internal/billing"
+	"hms/internal/deptuse"
 	"hms/internal/encounters"
 	"hms/internal/inventory"
 	"hms/internal/ipd"
@@ -25,6 +26,7 @@ func All() []patients.Mover {
 		{Name: "radiology", Move: radiology.MovePatient},
 		{Name: "stock", Move: inventory.MovePatient},
 		{Name: "pharmacy", Move: pharmacy.MovePatient},
+		{Name: "department use", Move: deptuse.MovePatient},
 		{Name: "inpatient", Move: ipd.MovePatient},
 	}
 }

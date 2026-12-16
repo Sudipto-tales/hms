@@ -5,6 +5,26 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Decisions taken, change if you disagree
 | Step | Decision | Why | Cost to change |
 |---|---|---|---|
+| 22b | Income tax is the new regime only, worked out on the whole year and spread over the months left; pay from before HMS or another employer is typed in per person. **The default rates and the 10-employee sheet still need the accountant** (the payroll page reminds until someone is named as the checker) | User's decision 2026-12-14 | Low |
+| 22b | Pay runs go month by month, never a future month, never skipping one; the first may be up to 2 months back. Process → approve → publish; before publishing it can be sent back | Nothing is paid twice or forgotten | Medium |
+| 22b | New perm `payroll:approve` (only Tenant Admin by default); whoever processed a run can't approve it, except an Admin. Nobody changes their own pay, except an Admin | Two people on money; a small hospital may have one admin | Low |
+| 22b | Running payroll needs the permission at **every** branch; a branch's HR sees and edits only its own people's pay | One run per hospital | Medium |
+| 22b | Unpaid days = attendance's count (leave without pay + unexplained absence) + days before joining or after the last working day. HR may set the number per person and month, with a reason | Doc 22 | Low |
+| 22b | Pay is whole rupees; loss of pay = unpaid days ÷ calendar days of the month, on each pay part; PF and tax round to the nearest rupee, ESI up | Common practice, ask the accountant | Low |
+| 22b | PF, ESI, professional tax and TDS lines only; the hospital's own PF/ESI share is shown, not added to the salary | Demo + user's decision | Low |
+| 22b | Bank file = a plain NEFT CSV (name, account, IFSC, amount) after approval, with the password again and audited; account numbers are stored encrypted and leave the server only there | Every bank's format differs | Low |
+| 22a | Nobody is absent before "Count attendance from" (the day HR was first used); job types can be exempt from checking in | Old months would be all absences | Low |
+| 22a | Coming late never cuts pay; a missing check-out counts as present and is flagged; an unexplained absence is unpaid | Demo text; HR can override in the pay run | Low |
+| 22a | A published shift beats the weekly day off and holidays | Hospitals run every day | Low |
+| 22a | Leave year = calendar year; someone joining mid-year gets a share by months; carry-over up to the type's limit | Common norm | Medium |
+| 22a | Nobody decides their own request, except a Tenant Admin. Attendance rules, leave types and shift types need the permission at every branch | Least power | Low |
+| 22a | Roster cell is a dropdown, not the demo's click-to-cycle | Keyboard, touch and fewer mistakes | Low |
+| 21b | A use on a patient is charged at the batch's **MRP** (GST taken out of it), like pharmacy sales; items marked not chargeable, or with no MRP, aren't charged and the screen says so | Same price wherever the item is used | Medium |
+| 21b | A wrong use is **reversed** with a reason (stock back, charge cancelled); once billed it is refused, Billing gives a credit note | Issued bills never change | Low |
+| 21b | Issued items are in transit until the ward presses Receive; a shortage needs a note | Doc i20a rule 5 | Low |
+| 21b | The store may issue part; the rest stays open until issued or closed with a reason | Common in hospitals | Low |
+| 21b | Only wards and labs (stock places) ask and use; OPD, ER or OT get a stock place of type Ward | Existing place types | Low |
+| 21b | New perms: nurse and lab technician `item:request` + `item:use`; store keeper and pharmacist `item:issue`; the usage report needs `stock:view` | Least power | Low |
 | 21 | Bed-days counted by the **midnight census** (IST): one day per midnight in a bed, charged at that ward's price; a same-day discharge counts 1 day | Indian hospital norm; one rule for every ward | Medium: ask the accountant |
 | 21 | Bed charges post nightly (00:05 IST, job `ipd:bed_days`) and on discharge, each day once (ref = admission + date): re-running adds nothing | Safe to re-run (Done when) | Low |
 | 21 | A ward with no price posts nothing for those days; discharge says which wards | Never guess a price | Low |
@@ -283,6 +303,22 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Your manual tests, not done yet
 | Step | Test |
 |---|---|
+| 22a | 1. `make migrate-up`, restart API and worker. Console › hospital › modules: Attendance, Shifts, Payroll on. Staff: Bablu (nurse, with a login, Employee role) and Neha (HR Manager). Templates for messages, if wanted: `correction_decided`, `leave_decided`, `roster_published`, `swap_asked`, `swap_decided`, `payslip_ready` |
+| 22a | 2. As Bablu on a phone, My Attendance (`/me/attendance`): Check in → time shows and the button becomes Check out. As Neha, Attendance: Bablu is Present or Late. Export month downloads a CSV |
+| 22a | 3. Neha: Shift Management (`/shifts`): give Bablu Night on two days next week → "changes not published"; Publish → Bablu sees them under My shifts |
+| 22a | 4. Bablu: My Leave: 2 days of Casual on those days. Neha: Leave Requests shows the roster clash in amber; Approve asks once more; Bablu's balance drops by 2 |
+| 22a | 5. Bablu: Request correction for yesterday. Neha: Attendance › Corrections › Approve; the day shows "Corrected" |
+| 22b | 6. Admin: Salaries (`/salaries`): give Bablu a salary from this month, and tax and bank details (it asks for your password). Payroll (`/payroll`): his line shows gross, loss of pay, PF, ESI, net; others are listed as "No salary yet" |
+| 22b | 7. Process → Approve → Bank file (CSV with his account) → Publish. As Bablu, My Payslips (`/me/payslips`): the slip; Print or save as PDF (A4). Back in Payroll nothing can be changed any more |
+| 22b | 8. Payroll › Rates: show the numbers and `backend/internal/payroll/sample.csv` to the accountant, then fill in "Checked by". 390 px and dark mode on all nine pages, next to `make demo` › HR & Payroll and My Work |
+| 21b | 1. `make migrate-up`, restart API and worker. Console › hospital › modules: "Department requests & use" on. Stock Places: one place of type Ward, **named exactly like a ward** in Wards & beds (e.g. Ward B). Roles made before today: tick the three new item permissions for Nurse, Lab Technician, Store Keeper and Pharmacy |
+| 21b | 2. Department Stock (`/department`) as a nurse: Request items › Gloves, 5 boxes, Urgent › Send. As the store keeper: To issue › Issue › send only 40 → "Partly issued"; issue the other 10 → "Issued". Stock › Ledger of the store shows both transfers |
+| 21b | 3. As the nurse: Our requests › Receive both; on one type 2 fewer → it asks what happened. Billing › the patient: still nothing charged |
+| 21b | 4. Bed Management › click Rahul's bed › Use items: Ward B is already chosen; 2 gloves › Save → "added to the patient's charges"; the bed shows Gloves × 2; Billing › Rahul shows exactly one line for 2 gloves |
+| 21b | 5. Used items › Reverse that entry with a reason: gone from Rahul's charges, stock is back. Use again, issue his bill, Reverse → refused |
+| 21b | 6. Laboratory: "Use items" at the top (department use, no patient), and the box icon on a collected sample (that patient) |
+| 21b | 7. Usage report: this month by department, cost and charged. Batch recall of the gloves' batch lists Rahul |
+| 21b | 8. 390 px width and dark mode on `/department` and its dialogs (no demo screen; built from the kit) |
 | 21 | 1. `make migrate-up`, restart API and worker. Hospital Admin › modules: IPD and Emergency on. Wards & beds: two wards with a price each (e.g. General ₹1,500, ICU ₹6,000) |
 | 21 | 2. Bed Management in two browser windows: click a free bed › Admit here › pick patient, doctor, reason › the bed turns Occupied with the first name in **both** windows without reload |
 | 21 | 3. Click the occupied bed: stay, bed-days, charges. Transfer to the ICU bed: old bed goes to Cleaning. Advise discharge: tile counts "Discharge advised" |
@@ -527,6 +563,19 @@ Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now
 ## Gaps to fix later
 | Found in | Gap | Proposed fix | Fix by |
 |---|---|---|---|
+| 22b | Default PF/ESI/tax rates and the sample sheet aren't confirmed by an accountant | Accountant checks `sample.csv` and the Rates page | before the first real pay run |
+| 22b | No Form 16, tax declaration, old tax regime, or the higher TDS when a PAN is missing (the Salaries page shows "No PAN") | Add after the accountant's answer | before launch |
+| 22b | No bonus, overtime, advances, arrears or one-off additions/deductions; no correction of a published month except by unpaid days in the next one | Extra lines per run | on request |
+| 22b | ESI stops the month the gross passes the limit; the law keeps someone covered to the end of the 6-month period. States with a special month for professional tax (Maharashtra, February) need the table edited that month | Contribution periods; per-month table | before launch |
+| 22b | A month processed before its end counts the days to come as paid; absences after that aren't recovered by themselves | List them in the next run | on request |
+| 22b | No PF/ESI return files (ECR); the bank file is one general format | Per bank / portal format | on request |
+| 22a | Check-in has no location check; no biometric device or CSV import of punches | Geofence per branch; import page | on request |
+| 22 | HR dashboard and Employee home from the demo aren't built | Comes with role dashboards | 24 |
+| 22 | The last working day is kept in Salaries, not on the staff page where someone is marked as left | Ask for it when deactivating | later |
+| 21b | Roles a hospital already has don't get new permissions by themselves (true for every step) | Tick them in Roles & Permissions, or a one-time top-up of unedited system roles before launch | 18 |
+| 21b | No alert to the store when an urgent request arrives; the page updates when reopened or focused | Live stream like the bed board | on request |
+| 21b | Other modules (lab, billing, admissions) don't check that a patient record was merged away; only stock use does. The lists never offer such a record | Check `patients.Summary.Merged` in each | 18 |
+| 21b | Schedule H1 medicines used on a ward aren't written to the H1 register (pharmacy sales are) | Ask the pharmacist whether ward use must be listed | before launch |
 | 21 | No advance deposit at admission, no interim bill | Billing deposit ledger | 17 follow-up |
 | 21 | No nursing notes, vitals charting, medication administration (MAR) or doctor rounds for inpatients | Nursing module | later |
 | 21 | No ER charges (consultation, procedures) posted automatically; add them from Billing | ER tariff codes | later |
@@ -541,7 +590,6 @@ Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now
 | 20 | Drug licence number of the pharmacy is not stored/printed | Field on the pharmacy + slip | on request |
 | 20 | Scan prescriptions: the dispense dialog shows the page count, not the photo itself | Open the page viewer from the dialog | 24 |
 | 20a | No demo screens for transfers, adjustments approvals, suppliers, purchase orders, stock places: built from the kit | Compare with the rest of the app | — |
-| 20a | Ward issues and "use adds one charge" are not here (pharmacy sales now set the patient on the ledger, so recall lists them) | Step 21b | 21b |
 | 20a | Expired batch can't be created on purpose to test the expired path by hand (GRN refuses past expiry) | Tests cover it with a fake clock | — |
 | 19c | No DICOM viewer or PACS link; images are photos/PDFs. Patient link shows text only | PACS/DICOMweb integration and a viewer link when a hospital has one | After launch |
 | 19c | Modality "In use / Free" is from scans in progress, not real machines; no room/slot clash check | Machines and slot calendar per modality | 21b or later |

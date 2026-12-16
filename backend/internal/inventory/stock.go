@@ -495,7 +495,8 @@ type LedgerRow struct {
 	By      string    `json:"by"`
 }
 
-var moveKinds = []string{MoveReceive, MoveOpening, MoveTransferOut, MoveTransferIn, MoveAdjust, MoveCount, MoveWriteOff, MoveSupplierReturn}
+var moveKinds = []string{MoveReceive, MoveOpening, MoveTransferOut, MoveTransferIn, MoveAdjust, MoveCount, MoveWriteOff, MoveSupplierReturn,
+	MoveSale, MoveSaleReturn, MoveUse, MoveUseReturn}
 
 func (s *Service) handleLedger(w http.ResponseWriter, r *http.Request) error {
 	ctx, v := r.Context(), r.URL.Query()

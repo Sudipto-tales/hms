@@ -66,9 +66,9 @@ A hospital without a central store receives straight into its pharmacy.
 - [x] Two parallel sales of the last unit: exactly one succeeds. (20a: two parallel transfers of the last unit, `TestLastUnitOnce`; sales reuse `Apply` in 20)
 - [x] Any sequence of movements keeps balance = ledger total, never below zero. (`TestLedgerProperty`, nightly reconcile)
 - [x] Expired stock can't leave except as a return or write-off. (`TestExpired`)
-- [ ] Re-sending the same "use" adds one charge, not two.
+- [x] Re-sending the same "use" adds one charge, not two. (21b: `TestAskIssueUse`, four at once in `TestLastPieceOnce`)
 - [x] Batch recall lists every patient who received the batch. (`TestRecall`; patients appear once 20/21b write `patient_id` movements)
-- [ ] With Inventory off: doctors can still prescribe (free text); pharmacy sales and issues show "temporarily unavailable".
+- [x] With Inventory off: doctors can still prescribe (free text); pharmacy sales and issues show "temporarily unavailable". (one gate for all; `TestModulesOff` in `internal/deptuse`)
 
 ## As built (15a)
 - Tables `items`, `item_units`, `item_categories` (migration 000035). `items.search` is the lower-cased name, generic, maker, code, barcode, strength.
@@ -81,6 +81,15 @@ A hospital without a central store receives straight into its pharmacy.
 - Routes: `/stock/places`, `/stock/limits`, `/stock?place=`, `/stock/ledger`, `/stock/values`, `/stock/recall?batch=`, `/stock/grns`, `/stock/transfers`, `/stock/adjustments` (+approve/reject), `/stock/returns`, `/suppliers` (+payments), `/purchase-orders` (+submit/approve/cancel). Every POST takes a client `key`.
 - Screens: `/stock` (demo pages-shop tabs Items, Expiry, Reorder, Ledger, Count + Transfers, Adjustments), `/purchase`, `/suppliers`, `/stock/places` (kit-built).
 - Nightly `inventory:reconcile` → `stock_reconcile` → System Check hospitals "stock" fail.
+
+## As built (21b)
+- Package `internal/deptuse`, module `department_use`, migration 000047. Tables `item_requests` + `item_request_lines`, `item_issues` (one per stock transfer), `item_usages` + `item_usage_lines` (one line per batch).
+- A department is a stock place of kind ward or lab; it asks a store or pharmacy, at any branch. Nothing links a ward (21a) to its stock place: the bed board picks the place with the ward's name.
+- Issue = `inventory.Send` (earliest expiry first), received with `inventory.Take`; the stock page's transfers use the same two. Part issues keep the request open; the store can close the rest with a reason.
+- Use = ledger kind `use`, charge source `item_use` at batch MRP through `billing.PostPriced`, one per batch line. Not charged: no patient, item not chargeable, MRP 0 (the screen says so), Billing off.
+- Reverse = `use_return` + `billing.Withdraw`; refused once billed. Patient merge: mover `department use`; a merged record can't be used (`patients.Summary.Merged`).
+- Routes `/department/…`: places, shelf, requests (+cancel, issue, decline), issues/{id}/receive, usages (+reverse), report. Perms `item:request`, `item:issue`, `item:use`; report `stock:view`.
+- Screens: `/department` (kit-built), "Use items" on the bed board and lab worklist.
 
 ## Notes / decisions
 - Equipment: separate module, later.

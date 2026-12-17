@@ -38,6 +38,7 @@ import (
 	"hms/internal/pharmacy"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
+	"hms/internal/portal"
 	"hms/internal/prescriptions"
 	"hms/internal/provision"
 	"hms/internal/radiology"
@@ -95,6 +96,7 @@ type Server struct {
 	Depts    *deptuse.Service
 	HR       *hr.Service
 	Pay      *payroll.Service
+	Portal   *portal.Service
 	// Set, it can't be handed anything.
 	QueueDown bool
 	Routes    []access.Route
@@ -185,12 +187,15 @@ func New(t *testing.T) *Server {
 	s.HR.Now = s.People.Now
 	s.Pay = payroll.Open(deps.Data, mods.Gate, s.Notify, auth.Box, mods.Switcher("attendance"))
 	s.Pay.Now = s.People.Now
+	s.Portal = portal.Open(portal.Service{DB: deps.Data, Redis: deps.Redis, Modules: mods, Ended: s.Subs.Ended, Tenants: tenants, Texts: s.Notify, Patients: s.Patients, Appts: s.Appts,
+		Rx: s.Rx, Lab: s.Lab, Rad: s.Rad, Bills: s.Bills, Secure: true})
+	s.Portal.Now, s.Portal.Later = s.People.Now, func(_ string, f func()) { f() }
 	s.IPDJobs = &ipd.Jobs{Service: s.IPD, Tenants: tenants.All, Switched: mods.Switcher("ipd")}
 	s.ApptJobs = &appointments.Jobs{Service: s.Appts, Tenants: tenants.All, Switched: mods.Switcher("appointments")}
 	if err := s.Sys.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs, s.Use, s.Board, s.Sys, s.Ships, s.Set, s.Doctors, s.Wards, s.Patients, s.Appts, s.Items, s.Enc, s.Rx, s.Bills, s.Lab, s.Rad, s.Shops, s.IPD, s.Depts, s.HR, s.Pay)
+	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs, s.Use, s.Board, s.Sys, s.Ships, s.Set, s.Doctors, s.Wards, s.Patients, s.Appts, s.Items, s.Enc, s.Rx, s.Bills, s.Lab, s.Rad, s.Shops, s.IPD, s.Depts, s.HR, s.Pay, s.Portal)
 	return s
 }
 

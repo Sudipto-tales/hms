@@ -37,7 +37,7 @@ var Catalogue = []PermGroup{
 		p("payroll:process", "Run payroll", "payroll"), p("payroll:approve", "Approve a pay run", "payroll"), p("payslip:publish", "Publish payslips", "payroll")}},
 	{"Patients & appointments", "calendar-check", []Perm{
 		p("patient:read", "View patients", "patients"), p("patient:create", "Register patients", "patients"),
-		p("patient:update", "Edit patient details", "patients"), p("patient:merge", "Merge emergency records into a patient", "emergency"),
+		p("patient:update", "Edit patient details", "patients"), p("patient:merge", "Merge emergency records into a patient", "emergency"), p("portal:approve", "Approve family members on the patient portal", "portal"),
 		p("doctor:read", "View doctors & schedules", "doctors"), p("doctor:create", "Add doctors", "doctors"),
 		p("doctor:update", "Edit doctors", "doctors"), p("schedule:manage", "Doctor schedules & leave", "doctors"),
 		p("appointment:read", "View appointments", "appointments"), p("appointment:create", "Book & reschedule", "appointments"),
@@ -98,7 +98,7 @@ var SystemRoles = []systemRole{
 	{"branch_manager", "Branch Manager", "Everything at one branch except roles and admins", nil},
 	{"hr_manager", "HR Manager", "Employees, attendance, leave and payroll", []string{"staff:read", "staff:create", "staff:update",
 		"attendance:read", "attendance:record", "attendance:approve", "leave:approve", "shift:manage", "payroll:read", "payroll:process", "payslip:publish"}},
-	{"receptionist", "Receptionist", "Front desk: patients, appointments, invoices", []string{"patient:read", "patient:create", "patient:update",
+	{"receptionist", "Receptionist", "Front desk: patients, appointments, invoices", []string{"patient:read", "patient:create", "patient:update", "portal:approve",
 		"doctor:read", "appointment:read", "appointment:create", "appointment:cancel", "queue:run", "invoice:create", "charge:add", "payment:collect", "prescription:read", "prescription:upload", "lab:order", "lab:read", "rad:order", "rad:read"}},
 	{"accountant", "Accountant", "Billing, collections, refunds and payroll view", []string{"invoice:create", "charge:add", "charge:cancel", "invoice:discount", "invoice:show_diagnosis", "payment:collect", "payment:refund",
 		"report:finance", "payroll:read", "stock:view", "supplier:pay", "purchase:approve"}},

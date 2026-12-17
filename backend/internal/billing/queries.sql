@@ -177,6 +177,15 @@ VALUES ($1, current_tenant_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 
 ON CONFLICT (tenant_id, client_key) DO NOTHING
 RETURNING *;
 
+-- name: AddPortalLink :one
+INSERT INTO payment_links (id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, expires_at, client_key, portal_account, created_at)
+VALUES ($1, current_tenant_id(), $2, $3, $4, 'link', $5, $6, $7, $8, $9, $10, $11, $12, $13)
+ON CONFLICT (tenant_id, client_key) DO NOTHING
+RETURNING *;
+
+-- name: PortalLinks :many
+SELECT * FROM payment_links WHERE tenant_id = current_tenant_id() AND bill_id = $1 AND portal_account IS NOT NULL ORDER BY created_at DESC;
+
 -- name: LinkByKey :one
 SELECT * FROM payment_links WHERE tenant_id = current_tenant_id() AND client_key = $1;
 

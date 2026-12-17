@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { Compass, Lock } from 'lucide-react'
-import { lazy, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BrowserRouter, Route, Routes } from 'react-router'
 import { ApiError } from '../../lib/api.ts'
@@ -69,9 +69,15 @@ const LabTestsPage = lazy(() => import('./lab/TestsPage.tsx'))
 const LabReportPage = lazy(() => import('./lab/ReportPage.tsx'))
 const RadiologyPage = lazy(() => import('./radiology/RadiologyPage.tsx'))
 const ImagingPage = lazy(() => import('./radiology/ImagingPage.tsx'))
+const PortalRequestsPage = lazy(() => import('./patients/PortalRequestsPage.tsx'))
+const PortalApp = lazy(() => import('../portal/PortalApp.tsx'))
 const DisplayPage = lazy(() => import('./appointments/DisplayPage.tsx'))
 
+/** Patients and staff never share a session, so the portal is an app of its own at /portal. */
+const isPortal = () => /^\/portal(\/|$)/.test(window.location.pathname)
+
 export default function HospitalApp() {
+  const [portal] = useState(isPortal)
   const [queries] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   // Its own client: signing out empties the other one, and the hospital must stay.
   const [door] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
@@ -79,7 +85,7 @@ export default function HospitalApp() {
     <QueryClientProvider client={door}>
       <Door>
         <QueryClientProvider client={queries}>
-          <BrowserRouter>
+          {portal ? <Suspense fallback={<Loading />}><PortalApp /></Suspense> : <BrowserRouter>
             <SessionProvider api={hospital} idleMinutes={30}>
               <Routes>
                 <Route path="/login" element={<LoginPage />} />
@@ -106,6 +112,7 @@ export default function HospitalApp() {
                   <Route path="/patients" element={<PatientsPage />} />
                   <Route path="/appointments" element={<CalendarPage />} />
                   <Route path="/appointments/queue" element={<QueuePage />} />
+                  <Route path="/patient-portal" element={<PortalRequestsPage />} />
                   <Route path="/patients/new" element={<RegisterPage />} />
                   <Route path="/patients/:id/edit" element={<RegisterPage />} />
                   <Route path="/consult" element={<ConsultPage />} />
@@ -144,7 +151,7 @@ export default function HospitalApp() {
                 </Route>
               </Routes>
             </SessionProvider>
-          </BrowserRouter>
+          </BrowserRouter>}
           <Toasts />
         </QueryClientProvider>
       </Door>

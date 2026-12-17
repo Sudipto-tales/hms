@@ -18,6 +18,7 @@ import (
 	"hms/internal/notify"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
+	"hms/internal/portal"
 	"hms/internal/provision"
 	"hms/internal/subscription"
 	"hms/internal/tenant"
@@ -30,6 +31,12 @@ type Part any
 
 type consolePart interface{ ConsoleRoutes(*access.Router) }
 type hospitalPart interface{ HospitalRoutes(*access.Router) }
+
+// patientPart is the patient portal: its own realm, where no staff session works.
+type patientPart interface {
+	Guard(http.ResponseWriter, *http.Request, access.Rule) (*http.Request, error)
+	Routes(*access.Router)
+}
 type hookPart interface{ HookRoutes(chi.Router) }
 
 func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Service, tenants *tenant.Service, mods *modules.Service, people *hospitalauth.Service, makes *provision.Service, channels *notify.Service, subs *subscription.Service, use *usage.Service, more ...Part) (chi.Router, []access.Route) {
@@ -78,7 +85,18 @@ func NewRouter(cfg config.Config, deps *platform.Deps, auth *platformauth.Servic
 			}
 		}
 	})
-	return r, append(console.Routes, hospital.Routes...)
+	routes := append(console.Routes, hospital.Routes...)
+	for _, m := range more {
+		if p, ok := m.(patientPart); ok {
+			r.Route(portal.Prefix, func(r chi.Router) {
+				r.Use(tenants.Realm)
+				patient := access.NewRouter(r, portal.Prefix, p.Guard)
+				p.Routes(patient)
+				routes = append(routes, patient.Routes...)
+			})
+		}
+	}
+	return r, routes
 }
 
 // health reports the API and its dependencies. 200 only when every check passes.

@@ -24,6 +24,12 @@ WHERE tenant_id = current_tenant_id() AND id = $1;
 -- name: SamePhone :many
 SELECT * FROM patients WHERE tenant_id = current_tenant_id() AND phone = $1 ORDER BY created_at DESC LIMIT 5;
 
+-- name: OwnPhone :many
+SELECT * FROM patients WHERE tenant_id = current_tenant_id() AND phone = $1 AND NOT temporary AND merged_into IS NULL ORDER BY created_at LIMIT 20;
+
+-- name: ByMRN :one
+SELECT * FROM patients WHERE tenant_id = current_tenant_id() AND mrn = $1 AND NOT temporary AND merged_into IS NULL;
+
 -- name: Recent :many
 SELECT p.* FROM patients p
 WHERE p.tenant_id = current_tenant_id()

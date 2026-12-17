@@ -153,6 +153,7 @@ type Info struct {
 	Room          string
 	RegNo         string
 	Qualification string
+	FeePaise      int64 // a first visit, before any tax
 	DepartmentID  *uuid.UUID
 	HomeBranch    *uuid.UUID
 	Branches      []uuid.UUID // where they have weekly sessions
@@ -179,7 +180,7 @@ func Roster(ctx context.Context, tx pgx.Tx) ([]Info, error) {
 		if i < 0 {
 			continue
 		}
-		in := Info{ID: d.ID, Name: d.Name, Specialty: profiles[i].Specialty, Room: profiles[i].Room, RegNo: profiles[i].RegNo, Qualification: profiles[i].Qualification, DepartmentID: d.DepartmentID, HomeBranch: d.BranchID, Branches: []uuid.UUID{}}
+		in := Info{ID: d.ID, Name: d.Name, Specialty: profiles[i].Specialty, Room: profiles[i].Room, RegNo: profiles[i].RegNo, Qualification: profiles[i].Qualification, FeePaise: profiles[i].FeePaise, DepartmentID: d.DepartmentID, HomeBranch: d.BranchID, Branches: []uuid.UUID{}}
 		for _, x := range all {
 			if x.UserID == d.ID && !slices.Contains(in.Branches, x.BranchID) {
 				in.Branches = append(in.Branches, x.BranchID)

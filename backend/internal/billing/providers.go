@@ -29,6 +29,7 @@ type LinkIn struct {
 	Purpose string
 	Phone   string
 	Expires time.Time
+	Back    string // where the gateway sends the payer afterwards; empty: it stays on its own page
 }
 
 // Paid is a verified "link paid" event.
@@ -173,6 +174,9 @@ func (r razorpay) Check(ctx context.Context, k Keys) error {
 func (r razorpay) Create(ctx context.Context, k Keys, in LinkIn) (string, string, error) {
 	body := map[string]any{"amount": in.Amount, "currency": "INR", "accept_partial": false, "description": in.Purpose, "reference_id": in.Ref,
 		"expire_by": in.Expires.Unix(), "reminder_enable": false, "notify": map[string]bool{"sms": false, "email": false}}
+	if in.Back != "" {
+		body["callback_url"], body["callback_method"] = in.Back, "get"
+	}
 	if in.Phone != "" {
 		body["customer"] = map[string]string{"contact": "+91" + in.Phone}
 	}

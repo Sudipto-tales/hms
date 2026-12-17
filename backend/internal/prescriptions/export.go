@@ -56,3 +56,33 @@ func MarkSent(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 func MarkDispensed(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	return prescriptionsdb.New(tx).SetStatus(ctx, prescriptionsdb.SetStatusParams{ID: id, Status: "dispensed"})
 }
+
+// OfPatient lists a patient's prescriptions, newest first (the patient portal).
+func OfPatient(ctx context.Context, tx pgx.Tx, patient uuid.UUID, now time.Time) ([]Rx, error) {
+	q := prescriptionsdb.New(tx)
+	rows, err := q.OfPatient(ctx, patient)
+	if err != nil {
+		return nil, fmt.Errorf("of patient: %w", err)
+	}
+	return view(ctx, tx, q, rows, now)
+}
+
+// PatientPage links to page n (from 0) of the patient's own scanned prescription, for a short while.
+func (s *Service) PatientPage(ctx context.Context, tx pgx.Tx, id, patient uuid.UUID, n int16) (string, error) {
+	q := prescriptionsdb.New(tx)
+	x, err := q.Prescription(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && x.PatientID != patient {
+		return "", errNoRx
+	}
+	if err != nil {
+		return "", fmt.Errorf("prescription: %w", err)
+	}
+	p, err := q.Page(ctx, prescriptionsdb.PageParams{PrescriptionID: &x.ID, Position: &n})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errNoPage
+	}
+	if err != nil {
+		return "", fmt.Errorf("page: %w", err)
+	}
+	return s.Files.Link(ctx, p.FileKey)
+}

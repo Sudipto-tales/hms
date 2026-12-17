@@ -26,7 +26,7 @@ import (
 
 var (
 	Visits   = []string{"opd", "followup"}
-	Channels = []string{"desk", "phone", "walk_in"} // "online" is for the patient portal
+	Channels = []string{"desk", "phone", "walk_in"} // "online": BookOnline, from the patient portal
 
 	errFinal    = &httpx.Error{Status: http.StatusConflict, Code: "wrong_status", Message: "This appointment has moved on. Reload to see where it is now."}
 	errNotMoved = &httpx.Error{Status: http.StatusConflict, Code: "not_booked", Message: "Only an appointment that is still booked can move to another time."}
@@ -355,7 +355,7 @@ func (s *Service) handleBook(w http.ResponseWriter, r *http.Request) error {
 		}
 		made, err = q.Book(ctx, appointmentsdb.BookParams{BranchID: slot.Branch, PatientID: pt.ID, DoctorID: doc.ID, StartsAt: slot.Start,
 			EndsAt: slot.End, Day: day, Visit: b.Visit, Channel: b.Channel, Notes: b.Notes, Remind: b.Notify,
-			Reminded: remindedFor(slot.Start, now), ClientKey: b.key, CreatedBy: p.User.ID})
+			Reminded: remindedFor(slot.Start, now), ClientKey: b.key, CreatedBy: &p.User.ID})
 		switch {
 		case unique(err, "one_booking_a_slot"):
 			return errSlotTaken
@@ -554,6 +554,7 @@ func (s *Service) handleMove(w http.ResponseWriter, r *http.Request) error {
 	now, day := s.Now(), dayOf(b.start)
 	var a appointmentsdb.Appointment
 	var msg *sent
+	var was uuid.UUID
 	err := s.in(ctx, func(tx pgx.Tx, q *appointmentsdb.Queries) error {
 		var err error
 		if a, err = appt(ctx, q, r, "appointment:create"); err != nil {
@@ -578,8 +579,9 @@ func (s *Service) handleMove(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		from := a.StartsAt
+		was = a.BranchID
 		a.StartsAt, a.EndsAt, a.Day, a.BranchID = slot.Start, slot.End, day, slot.Branch
-		err = q.Move(ctx, appointmentsdb.MoveParams{ID: a.ID, StartsAt: slot.Start, EndsAt: slot.End, Day: day, Reminded: remindedFor(slot.Start, now)})
+		err = q.Move(ctx, appointmentsdb.MoveParams{ID: a.ID, StartsAt: slot.Start, EndsAt: slot.End, Day: day, Reminded: remindedFor(slot.Start, now), BranchID: slot.Branch})
 		switch {
 		case unique(err, "one_booking_a_slot"):
 			return errSlotTaken
@@ -606,6 +608,9 @@ func (s *Service) handleMove(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	s.changed(ctx, t.ID, a.BranchID)
+	if was != a.BranchID {
+		s.changed(ctx, t.ID, was)
+	}
 	httpx.Write(w, http.StatusOK, map[string]any{"id": a.ID, "notified": s.deliver(ctx, t.ID, msg)})
 	return nil
 }
@@ -695,6 +700,9 @@ func (s *Service) handleGet(w http.ResponseWriter, r *http.Request) error {
 		out := make([]eventOut, 0, len(evs))
 		for _, e := range evs {
 			o := eventOut{Status: e.Status, StartsAt: e.StartsAt, Reason: e.Reason, At: e.At}
+			if e.ByPortal {
+				o.By = "Patient portal"
+			}
 			if e.ByUser != nil {
 				if i := slices.IndexFunc(people, func(x hospitalauth.Person) bool { return x.ID == *e.ByUser }); i >= 0 {
 					o.By = people[i].Name

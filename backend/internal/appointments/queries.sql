@@ -5,6 +5,13 @@ SELECT * FROM appointments WHERE tenant_id = current_tenant_id() AND client_key 
 INSERT INTO appointments (tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, notes, remind, reminded, client_key, created_by)
 VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *;
 
+-- name: BookOnline :one
+INSERT INTO appointments (tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, notes, remind, reminded, client_key, portal_account)
+VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, 'opd', 'online', $7, true, $8, $9, $10) RETURNING *;
+
+-- name: Upcoming :many
+SELECT * FROM appointments WHERE tenant_id = current_tenant_id() AND patient_id = $1 AND status = 'booked' AND starts_at > @now::timestamptz;
+
 -- name: Appointment :one
 SELECT * FROM appointments WHERE tenant_id = current_tenant_id() AND id = $1;
 
@@ -30,7 +37,7 @@ SELECT * FROM appointments WHERE tenant_id = current_tenant_id() AND patient_id 
 UPDATE appointments SET status = $2, token = $3, cancel_reason = $4, updated_at = now() WHERE tenant_id = current_tenant_id() AND id = $1;
 
 -- name: Move :exec
-UPDATE appointments SET starts_at = $2, ends_at = $3, day = $4, reminded = $5, updated_at = now() WHERE tenant_id = current_tenant_id() AND id = $1;
+UPDATE appointments SET starts_at = $2, ends_at = $3, day = $4, reminded = $5, branch_id = $6, updated_at = now() WHERE tenant_id = current_tenant_id() AND id = $1;
 
 -- name: Due :many
 SELECT id FROM appointments
@@ -60,6 +67,9 @@ SELECT * FROM appointments WHERE tenant_id = current_tenant_id() AND doctor_id =
 
 -- name: AddEvent :exec
 INSERT INTO appointment_events (tenant_id, appointment_id, status, starts_at, reason, by_user) VALUES (current_tenant_id(), $1, $2, $3, $4, $5);
+
+-- name: AddOnlineEvent :exec
+INSERT INTO appointment_events (tenant_id, appointment_id, status, starts_at, reason, by_portal) VALUES (current_tenant_id(), $1, $2, $3, $4, true);
 
 -- name: Events :many
 SELECT * FROM appointment_events WHERE tenant_id = current_tenant_id() AND appointment_id = $1 ORDER BY id;

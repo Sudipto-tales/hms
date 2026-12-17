@@ -5,6 +5,15 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Decisions taken, change if you disagree
 | Step | Decision | Why | Cost to change |
 |---|---|---|---|
+| 23 | Access follows the registered phone number, live: everyone registered with it is shown. If nobody is any more, the account sees nothing, family links included | Doc 23 "automatic by registered phone"; a changed number must end access | Medium |
+| 23 | An unknown number gets the same answer as a known one; only no message is sent | Nobody can find out who is a patient | Low |
+| 23 | Code limits: 5 minutes, 5 tries, 60 s between codes; 3 per 15 minutes and 10 a day per number; 30 asks and 60 tries per 15 minutes per IP | Doc 23 asks for limits without numbers | Low |
+| 23 | Family members are asked for by MRN + relation and approved at the desk (new perm `portal:approve`, receptionist by default); at most 5 waiting and 10 a day | Doc 23 "manual approval" | Low |
+| 23 | Online booking: at most 3 upcoming per patient, one per doctor per day, 60 days ahead. Nothing is paid at booking | Keeps slots from being hoarded | Low |
+| 23 | Each bill is paid on its own; one payment page per bill and amount, valid 24 h | No double payment | Low |
+| 23 | Opening records is audited once per sign-in and patient, and each report, bill and page each time | Readable log, still complete for documents | Low |
+| 23 | "Download" opens the sheet and the print window (Save as PDF); no PDF is made on the server | Same as every other print in HMS | Medium |
+| 23 | A portal sign-in ends after 30 idle minutes, 12 hours at most; several devices may be signed in at once | Family phones are shared | Low |
 | 22b | Income tax is the new regime only, worked out on the whole year and spread over the months left; pay from before HMS or another employer is typed in per person. **The default rates and the 10-employee sheet still need the accountant** (the payroll page reminds until someone is named as the checker) | User's decision 2026-12-14 | Low |
 | 22b | Pay runs go month by month, never a future month, never skipping one; the first may be up to 2 months back. Process → approve → publish; before publishing it can be sent back | Nothing is paid twice or forgotten | Medium |
 | 22b | New perm `payroll:approve` (only Tenant Admin by default); whoever processed a run can't approve it, except an Admin. Nobody changes their own pay, except an Admin | Two people on money; a small hospital may have one admin | Low |
@@ -303,6 +312,14 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Your manual tests, not done yet
 | Step | Test |
 |---|---|
+| 23 | 1. `make migrate-up`, restart API. Console: Patient portal module on for Sun. Give Rahul the phone 9876543210, plus a released CBC, an unpaid bill and the Test gateway (17c) |
+| 23 | 2. `http://sun.<local domain>/portal`: enter 9876543210. Open Mailpit (port 8025): the code is there. Type it: "Hello, Rahul". A wrong code says so; an unknown number looks the same but sends nothing |
+| 23 | 3. Lab Reports: CBC is listed; View, then Download opens the print window. An order not released shows "In progress" |
+| 23 | 4. Bills & Payments: Pay → test checkout → pay by UPI → back → Refresh: paid, and staff see the receipt |
+| 23 | 5. My Appointments: book, reschedule and cancel. The booking shows in the staff's Appointments |
+| 23 | 6. Home › Add a family member: the mother's MRN. Reception › Portal Requests: check and Approve. Reload the portal: she is in the switcher; her records show, not his |
+| 23 | 7. End the subscription in the console: the portal says view-only and has no book or pay buttons |
+| 23 | 8. On a phone and in dark mode: all six pages, the health card's print, and a photographed prescription; compare with `make demo` → View as Patient |
 | 22a | 1. `make migrate-up`, restart API and worker. Console › hospital › modules: Attendance, Shifts, Payroll on. Staff: Bablu (nurse, with a login, Employee role) and Neha (HR Manager). Templates for messages, if wanted: `correction_decided`, `leave_decided`, `roster_published`, `swap_asked`, `swap_decided`, `payslip_ready` |
 | 22a | 2. As Bablu on a phone, My Attendance (`/me/attendance`): Check in → time shows and the button becomes Check out. As Neha, Attendance: Bablu is Present or Late. Export month downloads a CSV |
 | 22a | 3. Neha: Shift Management (`/shifts`): give Bablu Night on two days next week → "changes not published"; Publish → Bablu sees them under My shifts |
@@ -563,6 +580,14 @@ Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now
 ## Gaps to fix later
 | Found in | Gap | Proposed fix | Fix by |
 |---|---|---|---|
+| 23 | Everyone registered with one number sees each other's records; a recycled number shows the old owner's until the desk changes it | A per-patient "not on the portal" switch | before launch |
+| 23 | The hospital must add a message template `portal_code` (purpose OTP) and a channel, or no codes are sent (the sign-in page says so) | HMS support adds it when setting up channels | 07 setup / 18 |
+| 23 | Roles of hospitals that already exist don't get `portal:approve` by themselves | Admin ticks it in Roles | at go-live |
+| 23 | No alert or badge for staff when a family request arrives | Badge on the menu entry | on request |
+| 23 | Someone else can use up a number's codes for the day | Accept, or add a captcha | 18 |
+| 23 | Behind a proxy all patients share one IP limit (same as 02a) | Read the real address from Caddy | 18 |
+| 23 | No privacy-notice acceptance on first sign-in (DPDP) | A lawyer's text with the terms (G20) | before launch |
+| 23 | No teleconsult, "Pay all" or medicine refill (demo has them) | Own steps | later |
 | 22b | Default PF/ESI/tax rates and the sample sheet aren't confirmed by an accountant | Accountant checks `sample.csv` and the Rates page | before the first real pay run |
 | 22b | No Form 16, tax declaration, old tax regime, or the higher TDS when a PAN is missing (the Salaries page shows "No PAN") | Add after the accountant's answer | before launch |
 | 22b | No bonus, overtime, advances, arrears or one-off additions/deductions; no correction of a published month except by unpaid days in the next one | Extra lines per run | on request |
@@ -627,7 +652,6 @@ Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now
 | 04a | No module has a hospital page yet, so a menu entry disappearing is only proven by a test | Seen for real with the first module's page | 12 |
 | 08a | The staff "contact your organisation" screen is proven by tests only | Check it with a real staff login (04b manual test 7) | 04b |
 | 08a | Clock-driven changes (reminders, grace, expiry) can't be seen live without waiting days | Tests use a fake clock; locally, switch off/on in the console instead. Add a local-only "run the daily job now" command if wanted | 08b |
-| 08a | The hospital's sign-in page and the patient portal don't say the subscription has ended | Portal stays open by design (13/23); sign-in shows the ended screen after it | 23 |
 | 08b | A verified payment can't be reversed (bounced cheque, wrong match): GST credit notes need the accountant's rules (G35) | Credit notes `HMS/CN/26-27/0001` reversing the invoice's paid amount, with maker–checker | 17a (with G35) |
 | 08b | No bank-statement import: Finance matches by eye | CSV import that ticks matching UTRs | 19+ |
 | 08b | The `subscription:extend` without-payment approval list and the payments queue have no dashboard warning yet | Dashboard card | 10 |

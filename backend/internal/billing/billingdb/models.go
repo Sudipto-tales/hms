@@ -144,24 +144,25 @@ type PaymentGateway struct {
 }
 
 type PaymentLink struct {
-	ID          uuid.UUID
-	TenantID    uuid.UUID
-	BranchID    uuid.UUID
-	BillID      uuid.UUID
-	GatewayID   uuid.UUID
-	Kind        string
-	AmountPaise int64
-	Purpose     string
-	Phone       string
-	Ref         string
-	Url         string
-	Status      string
-	ExpiresAt   time.Time
-	PaidAt      *time.Time
-	CancelledBy *uuid.UUID
-	ClientKey   uuid.UUID
-	CreatedBy   uuid.UUID
-	CreatedAt   time.Time
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	BranchID      uuid.UUID
+	BillID        uuid.UUID
+	GatewayID     uuid.UUID
+	Kind          string
+	AmountPaise   int64
+	Purpose       string
+	Phone         string
+	Ref           string
+	Url           string
+	Status        string
+	ExpiresAt     time.Time
+	PaidAt        *time.Time
+	CancelledBy   *uuid.UUID
+	ClientKey     uuid.UUID
+	CreatedBy     *uuid.UUID
+	CreatedAt     time.Time
+	PortalAccount *uuid.UUID
 }
 
 type PrintPreset struct {

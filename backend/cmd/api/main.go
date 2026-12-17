@@ -36,6 +36,7 @@ import (
 	"hms/internal/pharmacy"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
+	"hms/internal/portal"
 	"hms/internal/prescriptions"
 	"hms/internal/provision"
 	"hms/internal/radiology"
@@ -121,6 +122,11 @@ func main() {
 	depts := deptuse.Open(deps.Data, mods.Gate)
 	staff := hr.Open(deps.Data, mods.Gate, channels)
 	pay := payroll.Open(deps.Data, mods.Gate, channels, auth.Box, mods.Switcher("attendance"))
+	doors := portal.Open(portal.Service{DB: deps.Data, Redis: deps.Redis, Modules: mods, Ended: subs.Ended, Tenants: tenants, Texts: channels, Patients: pts, Appts: appts,
+		Rx: rx, Lab: labs, Rad: rads, Bills: bills, Secure: !cfg.Local()})
+	if cfg.Local() {
+		doors.LocalMail = auth.Mail
+	}
 	board := &dashboard.Service{Redis: deps.Redis, Tenants: tenants, Subs: subs, People: people, Team: auth, Checks: sys, Now: time.Now}
 	if err := people.SeedAllRoles(context.Background()); err != nil {
 		slog.Error("startup", "err", err)
@@ -134,7 +140,7 @@ func main() {
 	if err := ships.Record(context.Background(), "api"); err != nil {
 		slog.Error("deployment not recorded", "err", err)
 	}
-	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels, subs, use, board, sys, ships, set, docs, beds, pts, appts, items, enc, rx, bills, labs, rads, shops, inpatient, depts, staff, pay)
+	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels, subs, use, board, sys, ships, set, docs, beds, pts, appts, items, enc, rx, bills, labs, rads, shops, inpatient, depts, staff, pay, doors)
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		slog.Info("api listening", "addr", cfg.HTTPAddr, "env", cfg.Env)

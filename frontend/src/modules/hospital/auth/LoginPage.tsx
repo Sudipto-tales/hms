@@ -112,6 +112,7 @@ function Password({ email, setEmail, problem, notice, onCheck, onDone }: Passwor
         <ErrorBox>{shown}</ErrorBox>
         <Primary busy={busy}>{t('hlogin.submit')}{!busy && <ArrowRight className="h-4 w-4" />}</Primary>
       </form>
+      <p className="mt-5 text-center text-sm text-slate-500">{t('portal.door.patient')} <a href="/portal" className={LINK}>{t('portal.door.toPortal')}</a></p>
     </div>
   )
 }

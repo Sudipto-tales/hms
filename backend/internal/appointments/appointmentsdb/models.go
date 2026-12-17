@@ -11,26 +11,27 @@ import (
 )
 
 type Appointment struct {
-	ID           uuid.UUID
-	TenantID     uuid.UUID
-	BranchID     uuid.UUID
-	PatientID    uuid.UUID
-	DoctorID     uuid.UUID
-	StartsAt     time.Time
-	EndsAt       time.Time
-	Day          time.Time
-	Visit        string
-	Channel      string
-	Status       string
-	Token        *int32
-	Notes        string
-	CancelReason string
-	Remind       bool
-	Reminded     int16
-	ClientKey    uuid.UUID
-	CreatedBy    uuid.UUID
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	BranchID      uuid.UUID
+	PatientID     uuid.UUID
+	DoctorID      uuid.UUID
+	StartsAt      time.Time
+	EndsAt        time.Time
+	Day           time.Time
+	Visit         string
+	Channel       string
+	Status        string
+	Token         *int32
+	Notes         string
+	CancelReason  string
+	Remind        bool
+	Reminded      int16
+	ClientKey     uuid.UUID
+	CreatedBy     *uuid.UUID
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	PortalAccount *uuid.UUID
 }
 
 type AppointmentEvent struct {
@@ -42,4 +43,5 @@ type AppointmentEvent struct {
 	Reason        string
 	ByUser        *uuid.UUID
 	At            time.Time
+	ByPortal      bool
 }

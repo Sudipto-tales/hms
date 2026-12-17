@@ -108,11 +108,9 @@ export function RxDialog({ patient, encounterId, diagnosis = '', onClose, onIssu
 }
 
 /** demo pages-care rxSheet: the hospital letterhead, printable on A4 or A5. */
-export function RxSheet({ rx }: { rx: Rx }) {
+export function RxSheet({ rx, branch }: { rx: Rx; branch: string }) {
   const { t } = useTranslation()
   const { name } = useHospital()
-  const me = useMe()
-  const branch = me.branches?.find((b) => b.id === rx.branchId)?.name ?? ''
   return (
     <div className="rx-sheet rounded-xl border border-slate-200 p-5 text-sm dark:border-slate-700">
       <div className="flex items-start justify-between border-b border-slate-200 pb-3 dark:border-slate-700"><div><p className="text-base font-bold text-teal-700 dark:text-teal-300">{name}</p><p className="text-xs text-slate-500">{branch}</p></div>
@@ -128,11 +126,14 @@ export function RxSheet({ rx }: { rx: Rx }) {
   )
 }
 
-function ScanPages({ rx }: { rx: Rx }) {
+const staffPage = (id: string, n: number) => hospital.get<{ url: string }>(`/prescriptions/${id}/pages/${n}`)
+
+/** page: where the link to page n (from 1) comes from; the patient portal has its own. */
+export function ScanPages({ rx, page = staffPage }: { rx: Rx; page?: (id: string, n: number) => Promise<{ url: string }> }) {
   const { t } = useTranslation()
   const links = useQuery({
     queryKey: ['prescriptions', 'pages', rx.id],
-    queryFn: () => Promise.all(Array.from({ length: rx.pages }, (_, i) => hospital.get<{ url: string }>(`/prescriptions/${rx.id}/pages/${i + 1}`).then((r) => r.url))),
+    queryFn: () => Promise.all(Array.from({ length: rx.pages }, (_, i) => page(rx.id, i + 1).then((r) => r.url))),
     staleTime: 60_000,
   })
   if (!links.data) return links.isError ? <Failed onRetry={() => void links.refetch()} /> : <Loading />
@@ -153,6 +154,7 @@ export function RxView({ id, onClose }: { id: string; onClose: () => void }) {
   const sheet = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<'A5' | 'A4'>('A5')
   const rx = q.data
+  const me = useMe()
   const foot = rx?.kind === 'typed' ? (
     <div className="flex flex-wrap items-center justify-end gap-2">
       <select className="adm-select" aria-label={t('rx.paper')} value={size} onChange={(e) => setSize(e.target.value as 'A5' | 'A4')}><option value="A5">A5</option><option value="A4">A4</option></select>
@@ -162,7 +164,7 @@ export function RxView({ id, onClose }: { id: string; onClose: () => void }) {
   ) : undefined
   return (
     <Modal title={rx?.number ?? t('rx.title')} sub={rx ? `${rx.patient.name} · ${fmtDate(rx.createdAt.slice(0, 10))}` : undefined} icon={rx?.kind === 'scan' ? ScanLine : FileText} tone={rx?.kind === 'scan' ? 'violet' : 'teal'} size="max-w-xl" onClose={onClose} foot={foot}>
-      {!rx ? (q.isError ? <Failed onRetry={() => void q.refetch()} /> : <Loading />) : rx.kind === 'scan' ? <ScanPages rx={rx} /> : <div ref={sheet}><RxSheet rx={rx} /></div>}
+      {!rx ? (q.isError ? <Failed onRetry={() => void q.refetch()} /> : <Loading />) : rx.kind === 'scan' ? <ScanPages rx={rx} /> : <div ref={sheet}><RxSheet rx={rx} branch={me.branches?.find((b) => b.id === rx.branchId)?.name ?? ''} /></div>}
     </Modal>
   )
 }

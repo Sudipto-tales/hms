@@ -311,3 +311,40 @@ func (s *Service) Maintain(ctx context.Context, _ *asynq.Task) error {
 		return err
 	})
 }
+
+// CanText says whether a message of this kind can reach a phone: its channel, or the fallback, is
+// SMS or WhatsApp with an approved template.
+func (s *Service) CanText(ctx context.Context, tenant uuid.UUID, purpose, template string) (ok bool, err error) {
+	err = s.DB.InTenant(ctx, tenant, func(tx pgx.Tx) error {
+		q := notifydb.New(tx)
+		route, err := q.Route(ctx, notifydb.RouteParams{TenantID: tenant, Purpose: purpose})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, id := range []*uuid.UUID{&route.PrimaryID, route.FallbackID} {
+			if id == nil || ok {
+				continue
+			}
+			ch, err := q.Channel(ctx, notifydb.ChannelParams{TenantID: tenant, ID: *id})
+			if err != nil {
+				return err
+			}
+			if ch.Channel == "email" {
+				continue
+			}
+			tpl, err := q.Template(ctx, notifydb.TemplateParams{TenantID: tenant, Key: template, Channel: ch.Channel})
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			ok = tpl.Approved
+		}
+		return nil
+	})
+	return ok, err
+}

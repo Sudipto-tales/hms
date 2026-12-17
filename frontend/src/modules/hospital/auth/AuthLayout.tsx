@@ -1,12 +1,15 @@
-import { HeartPulse, KeyRound, LaptopMinimalCheck, ScanQrCode } from 'lucide-react'
+import { CalendarCheck, FileCheck, HeartPulse, IndianRupee, KeyRound, LaptopMinimalCheck, ScanQrCode } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useHospital } from '../session.ts'
 import { ThemeButton } from '../../../ui/AppShell.tsx'
 
 const rules = [['rule1', KeyRound], ['rule2', ScanQrCode], ['rule3', LaptopMinimalCheck]] as const
-export function AuthLayout({ stepper, children }: { stepper?: ReactNode; children: ReactNode }) {
+const patientRules = [['rule1', FileCheck], ['rule2', CalendarCheck], ['rule3', IndianRupee]] as const
+/** patient: the portal's own words on the side panel. */
+export function AuthLayout({ stepper, patient, children }: { stepper?: ReactNode; patient?: boolean; children: ReactNode }) {
   const { t } = useTranslation()
+  const words = patient ? 'portal.door' : 'hlogin'
   const { theme } = useHospital()
   const name = theme?.displayName ?? t('brand.name')
   return (
@@ -19,20 +22,20 @@ export function AuthLayout({ stepper, children }: { stepper?: ReactNode; childre
           {theme?.logoUrl ? <img src={theme.logoUrl} alt="" className="h-10 w-10 rounded-xl bg-white object-contain" /> : <div className="grid h-10 w-10 place-items-center rounded-xl bg-white/15 ring-1 ring-white/25 backdrop-blur"><HeartPulse className="h-5 w-5" /></div>}
           <div className="leading-tight">
             <p className="text-base font-bold tracking-tight">{name}</p>
-            <p className="text-xs text-teal-100/80">{t('hlogin.sub')}</p>
+            <p className="text-xs text-teal-100/80">{t(`${words}.sub`)}</p>
           </div>
         </div>
         <div className="relative my-auto max-w-md py-8 [@media(max-height:760px)]:py-4">
           <svg className="ecg mb-6 h-14 w-full text-teal-200/70 [@media(max-height:760px)]:hidden" viewBox="0 0 400 60" fill="none" aria-hidden="true">
             <path d="M0 30h120l10-14 12 30 14-44 14 50 10-22h40l8-8 8 8h164" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          <h2 className="text-3xl font-bold leading-tight tracking-tight xl:text-4xl">{t('hlogin.panelTitle')}</h2>
-          <p className="mt-4 text-[15px] leading-relaxed text-teal-50/85">{t('hlogin.panelText')}</p>
+          <h2 className="text-3xl font-bold leading-tight tracking-tight xl:text-4xl">{t(`${words}.panelTitle`)}</h2>
+          <p className="mt-4 text-[15px] leading-relaxed text-teal-50/85">{t(`${words}.panelText`)}</p>
           <ul className="mt-8 space-y-4 [@media(max-height:760px)]:mt-5 [@media(max-height:760px)]:space-y-3">
-            {rules.map(([key, Icon]) => (
+            {(patient ? patientRules : rules).map(([key, Icon]) => (
               <li key={key} className="flex gap-4">
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/10 ring-1 ring-white/20"><Icon className="h-5 w-5" /></span>
-                <div><p className="font-semibold">{t(`hlogin.${key}`)}</p><p className="text-sm text-teal-50/75">{t(`hlogin.${key}Text`)}</p></div>
+                <div><p className="font-semibold">{t(`${words}.${key}`)}</p><p className="text-sm text-teal-50/75">{t(`${words}.${key}Text`)}</p></div>
               </li>
             ))}
           </ul>

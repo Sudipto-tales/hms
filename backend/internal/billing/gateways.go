@@ -409,7 +409,7 @@ func (s *Service) handleLink(w http.ResponseWriter, r *http.Request) error {
 		}
 		err = s.in(ctx, func(tx pgx.Tx, q *billingdb.Queries) error {
 			l, err := q.AddLink(ctx, billingdb.AddLinkParams{ID: id, BranchID: bill.BranchID, BillID: bill.ID, GatewayID: gw.ID, Kind: b.Kind, AmountPaise: b.Amount,
-				Purpose: purpose, Phone: b.Phone, Ref: ref, Url: url, ExpiresAt: expires, ClientKey: b.key, CreatedBy: p.User.ID, CreatedAt: now})
+				Purpose: purpose, Phone: b.Phone, Ref: ref, Url: url, ExpiresAt: expires, ClientKey: b.key, CreatedBy: &p.User.ID, CreatedAt: now})
 			if errors.Is(err, pgx.ErrNoRows) { // the same form sent twice at once: keep the first
 				l, err = q.LinkByKey(ctx, b.key)
 			}
@@ -472,7 +472,9 @@ func (s *Service) handleLinks(w http.ResponseWriter, r *http.Request) error {
 func (s *Service) linksOut(ctx context.Context, tx pgx.Tx, q *billingdb.Queries, ls []billingdb.PaymentLink, now time.Time, out *[]linkOut) error {
 	bills, gws, by := map[uuid.UUID]billingdb.Bill{}, map[uuid.UUID]billingdb.PaymentGateway{}, []uuid.UUID{}
 	for _, l := range ls {
-		by = append(by, l.CreatedBy)
+		if l.CreatedBy != nil {
+			by = append(by, *l.CreatedBy)
+		}
 	}
 	names, err := hospitalauth.NamesOf(ctx, tx, by)
 	if err != nil {
@@ -493,7 +495,11 @@ func (s *Service) linksOut(ctx context.Context, tx pgx.Tx, q *billingdb.Queries,
 			}
 			gws[l.GatewayID] = g
 		}
-		*out = append(*out, s.linkOf(l, bills[l.BillID], gws[l.GatewayID], names[l.CreatedBy], now))
+		who := "Patient portal"
+		if l.CreatedBy != nil {
+			who = names[*l.CreatedBy]
+		}
+		*out = append(*out, s.linkOf(l, bills[l.BillID], gws[l.GatewayID], who, now))
 	}
 	return nil
 }
@@ -660,7 +666,7 @@ var fakePage = template.Must(template.New("fake").Parse(`<!doctype html><html><h
 {{if .Done}}<h1>Paid ✓</h1><p>You can close this page.</p>{{else if .Gone}}<h1>This link is closed</h1>{{else}}
 <h1>Pay ₹{{.Rupees}}</h1><p>{{.Purpose}}</p>
 <form method="post"><button name="method" value="upi" style="padding:12px 20px">Pay by UPI</button> <button name="method" value="card" style="padding:12px 20px">Pay by card</button></form>{{end}}
-</body></html>`))
+{{if .Back}}<p><a href="{{.Back}}">Back to the hospital</a></p>{{end}}</body></html>`))
 
 func (s *Service) handleFakePage(w http.ResponseWriter, r *http.Request) error {
 	if !s.Pay.Local {
@@ -701,9 +707,13 @@ func (s *Service) handleFakePage(w http.ResponseWriter, r *http.Request) error {
 		}
 		done = true
 	}
+	back := ""
+	if l.PortalAccount != nil {
+		back = s.Tenants.URL(tenant.From(ctx)) + "/portal/bills?back=1"
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	return fakePage.Execute(w, map[string]any{"Done": done, "Gone": !done && (l.Status != "pending" || s.Now().After(l.ExpiresAt)),
-		"Rupees": fmt.Sprintf("%d.%02d", l.AmountPaise/100, l.AmountPaise%100), "Purpose": l.Purpose})
+		"Rupees": fmt.Sprintf("%d.%02d", l.AmountPaise/100, l.AmountPaise%100), "Purpose": l.Purpose, "Back": back})
 }
 
 func (s *Service) inKeys(_ context.Context, g billingdb.PaymentGateway) (Keys, error) {

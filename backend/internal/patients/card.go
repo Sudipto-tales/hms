@@ -22,7 +22,8 @@ var errNoCard = &httpx.Error{Status: http.StatusNotFound, Code: "not_found", Mes
 // reception opens the right record and a made-up link opens nothing.
 func cardOwner(t uuid.UUID) string { return "card/" + t.String() }
 
-func (s *Service) cardToken(t, patient uuid.UUID) (string, error) {
+// CardToken is the token a patient's card QR carries.
+func (s *Service) CardToken(t, patient uuid.UUID) (string, error) {
 	sealed, keyID, err := s.Box.Seal(patient[:], cardOwner(t))
 	if err != nil {
 		return "", fmt.Errorf("seal card: %w", err)
@@ -55,7 +56,7 @@ func (s *Service) handleCard(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		token, err = s.cardToken(tenant.From(ctx).ID, p.ID)
+		token, err = s.CardToken(tenant.From(ctx).ID, p.ID)
 		return err
 	})
 	if err != nil {

@@ -5,7 +5,7 @@
 **Before anything:** read [DEFERRED](./DEFERRED.md). Frontend notes: end of i02.
 **Demo copied from:** commit `08b07fc`. If the demo changes, say which screens to update.
 
-**Commit state:** 21b, 22a and 22b are together in the working tree on top of `ce41497`; commit them together as one commit (21b alone is also saved as `~/.cache/hms-drafts/21b.patch`). **If a test run is ever cut off** (the laptop slept during one on 2026-12-16), run it again before trusting a failure. **Next: 23.**
+**Commit state:** everything up to 23 is committed (23 on `build/step-23`, merged to main). **If a test run is ever cut off** (the laptop slept during one on 2026-12-16), run it again before trusting a failure. **Next: 24**, split: 24a role home screens; 24b analytics (nightly summaries, CSV/PDF); 24c notifications, command palette, tour, assistant, media storage, Hindi + Bengali.
 
 ## Steps, in order
 Start with what is listed; `CLAUDE.md` says when to read more. **Docs:** `i02` is an implementation file, `10` a design doc, `§` a section →
@@ -56,6 +56,7 @@ Start with what is listed; `CLAUDE.md` says when to read more. **Docs:** `i02` i
 ## Done
 | Step | Date | Auto checks | User tested | Notes |
 |---|---|---|---|---|
+| 23 | 2026-12-17 | 8 of 8 (lint re-checked after a gofmt fix) | not yet | Read "As built (23)" in i23: portal `Guard`; other modules are read through their own portal functions. Hospital must add template `portal_code` |
 | 22 (22a, 22b) | 2026-12-17 | 8 of 8 | not yet | Read "As built" in i22: `hr.MonthOf`/`LockMonth`, payslips are snapshots. **Payroll rates and `sample.csv` need the accountant before a real run.** Message templates are listed in DEFERRED |
 | 21b | 2026-12-16 | 8 of 8 | not yet | Read "As built (21b)" in i20a: `inventory.Send/Take`, charge source `item_use` |
 | 21 | 2026-12-15 | 8 of 8 | not yet | Read "As built (21)" in i21: any new module storing `patient_id` adds a mover in `internal/movers`; live streams via `internal/live`. Hospital must add template `er_alert` |

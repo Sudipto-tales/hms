@@ -41,7 +41,7 @@ Print a section: `tools/map sec <id> "<heading>"`. Number = KB.
 - **i20a** 20a — Inventory (steps 15a, 20a and 21b) (8.1): Purpose 0.8 · How stock moves 0.4 · What we build 2.3 · How (in order) 0.3 · Client demo 0.3 · Done when 0.8 · As built (15a) 0.7 · As built (20a) 1.0 · As built (21b) 1.3 · Notes / decisions 0.1
 - **i21** 21 — In-patient (wards & beds) and Emergency (modules H1, H2 of Doc 08) (4.0): Purpose 0.4 · What we build 0.7 · How (in order) 0.1 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1 · As built (21a, 2026-12-13) 0.9 · As built (21, 2026-12-14) 1.3
 - **i22** 22 — HR: attendance, leave, shifts, payroll, employee self-service (modules A1–A4) (4.8): Purpose 0.5 · What we build 0.8 · How (in order) 0.2 · Client demo 0.2 · Done when 0.3 · As built (22a): attendance, leave, shifts 1.5 · As built (22b): payroll 1.2 · Notes / decisions 0.1
-- **i23** 23 — Patient portal (module K6) (1.8): Purpose 0.5 · What we build 0.7 · How (in order) 0.2 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
+- **i23** 23 — Patient portal (module K6) (3.3): Purpose 0.5 · What we build 0.7 · How (in order) 0.2 · Client demo 0.2 · Done when 0.2 · As built (23) 1.5 · Notes / decisions 0.1
 - **i24** 24 — Role dashboards, analytics, notifications centre, assistant, media storage (2.2): Purpose 0.6 · What we build 1.1 · Client demo 0.2 · Done when 0.2 · Notes / decisions 0.1
 - **i25** 25 — Setup Flows designer (module P7) (1.8): Purpose 0.5 · What we build 0.7 · How (in order) 0.2 · Client demo 0.2 · Done when 0.1 · Notes / decisions 0.1
 - **i26** 26 — System Map, alerts and Deployments (module P8) (3.0): Purpose 0.6 · What we build 1.2 · How (in order) 0.2 · Client demo 0.2 · Done when 0.1 · Notes / decisions 0.6

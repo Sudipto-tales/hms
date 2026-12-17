@@ -323,6 +323,37 @@ func (q *Queries) ByClientKey(ctx context.Context, clientKey uuid.UUID) (Patient
 	return i, err
 }
 
+const byMRN = `-- name: ByMRN :one
+SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at, temporary, merged_into FROM patients WHERE tenant_id = current_tenant_id() AND mrn = $1 AND NOT temporary AND merged_into IS NULL
+`
+
+func (q *Queries) ByMRN(ctx context.Context, mrn string) (Patient, error) {
+	row := q.db.QueryRow(ctx, byMRN, mrn)
+	var i Patient
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Mrn,
+		&i.Name,
+		&i.Dob,
+		&i.Sex,
+		&i.BloodGroup,
+		&i.Phone,
+		&i.Address,
+		&i.Allergies,
+		&i.Chronic,
+		&i.HomeBranchID,
+		&i.ClientKey,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Temporary,
+		&i.MergedInto,
+	)
+	return i, err
+}
+
 const candidates = `-- name: Candidates :many
 SELECT patient_id FROM patient_search_terms
 WHERE tenant_id = current_tenant_id() AND term >= $1::text AND term < $2::text LIMIT $3::int
@@ -919,6 +950,50 @@ func (q *Queries) NextMRN(ctx context.Context) (int64, error) {
 	var mrn int64
 	err := row.Scan(&mrn)
 	return mrn, err
+}
+
+const ownPhone = `-- name: OwnPhone :many
+SELECT id, tenant_id, mrn, name, dob, sex, blood_group, phone, address, allergies, chronic, home_branch_id, client_key, version, created_by, created_at, updated_at, temporary, merged_into FROM patients WHERE tenant_id = current_tenant_id() AND phone = $1 AND NOT temporary AND merged_into IS NULL ORDER BY created_at LIMIT 20
+`
+
+func (q *Queries) OwnPhone(ctx context.Context, phone string) ([]Patient, error) {
+	rows, err := q.db.Query(ctx, ownPhone, phone)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Patient
+	for rows.Next() {
+		var i Patient
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Mrn,
+			&i.Name,
+			&i.Dob,
+			&i.Sex,
+			&i.BloodGroup,
+			&i.Phone,
+			&i.Address,
+			&i.Allergies,
+			&i.Chronic,
+			&i.HomeBranchID,
+			&i.ClientKey,
+			&i.Version,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Temporary,
+			&i.MergedInto,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const patient = `-- name: Patient :one

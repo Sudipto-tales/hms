@@ -30,7 +30,18 @@ Rahul enters his phone number at `sun.<domain>/portal`, gets an OTP, sees his CB
 his pending bill by UPI. His mother's record appears under the family switcher.
 
 ## Done when
-- [ ] Penetration-style tests: a portal user can't read another patient by changing IDs.
-- [ ] OTP abuse is rate-limited per phone and per IP.
+- [x] Penetration-style tests: a portal user can't read another patient by changing IDs. (`TestCantReachOthers`)
+- [x] OTP abuse is rate-limited per phone and per IP. (`TestCodes`)
+
+## As built (23)
+- Package `internal/portal`, migration 000050, module `portal`. Routes `/api/v1/portal/*`; cookie `hms_pp_<tenant>`; session realm `tenant:<id>:portal`, 30 minutes idle, 12 hours at most.
+- `Guard` works out on **every request** whom the account may see: patients registered with that number now, plus family links the hospital approved. A changed number therefore ends access at once. Every `/p/{patient}/…` route passes it, and each module's query filters by the patient again.
+- Other modules are read through their own functions only: `appointments/online.go`, `patients/portal.go`, `prescriptions/export.go`, `lab/portal.go`, `radiology/portal.go`, `billing/portal.go`. Only released reports come out.
+- Codes: 5 minutes, 5 tries, a new one after 60 s; 3 per 15 minutes and 10 a day per number; 30 asks and 60 tries per 15 minutes per IP. An unknown number gets the same answer as a known one.
+- Payment opens the step 17c gateway page; a bill becomes paid only through the ledger. The gateway returns to `/portal/bills?back=1`.
+- Subscription ended: reading works, every change is refused, and the pages hide the buttons.
+- Codes use the hospital's own message template `portal_code` (purpose OTP). Local only: they go to Mailpit, to `<10 digits>@portal.local`.
+- Staff: `/patient-portal` (Portal Requests), permission `portal:approve`.
+- Screens in `frontend/src/modules/portal`; `usePerson()` is whose records are on screen, and choosing someone else starts the page afresh.
 
 ## Notes / decisions

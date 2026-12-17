@@ -295,7 +295,7 @@ const addLink = `-- name: AddLink :one
 INSERT INTO payment_links (id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, expires_at, client_key, created_by, created_at)
 VALUES ($1, current_tenant_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (tenant_id, client_key) DO NOTHING
-RETURNING id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at
+RETURNING id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at, portal_account
 `
 
 type AddLinkParams struct {
@@ -311,7 +311,7 @@ type AddLinkParams struct {
 	Url         string
 	ExpiresAt   time.Time
 	ClientKey   uuid.UUID
-	CreatedBy   uuid.UUID
+	CreatedBy   *uuid.UUID
 	CreatedAt   time.Time
 }
 
@@ -352,6 +352,7 @@ func (q *Queries) AddLink(ctx context.Context, arg AddLinkParams) (PaymentLink, 
 		&i.ClientKey,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.PortalAccount,
 	)
 	return i, err
 }
@@ -483,6 +484,70 @@ func (q *Queries) AddPayment(ctx context.Context, arg AddPaymentParams) (Payment
 		&i.LinkID,
 		&i.FeePaise,
 		&i.FeeTaxPaise,
+	)
+	return i, err
+}
+
+const addPortalLink = `-- name: AddPortalLink :one
+INSERT INTO payment_links (id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, expires_at, client_key, portal_account, created_at)
+VALUES ($1, current_tenant_id(), $2, $3, $4, 'link', $5, $6, $7, $8, $9, $10, $11, $12, $13)
+ON CONFLICT (tenant_id, client_key) DO NOTHING
+RETURNING id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at, portal_account
+`
+
+type AddPortalLinkParams struct {
+	ID            uuid.UUID
+	BranchID      uuid.UUID
+	BillID        uuid.UUID
+	GatewayID     uuid.UUID
+	AmountPaise   int64
+	Purpose       string
+	Phone         string
+	Ref           string
+	Url           string
+	ExpiresAt     time.Time
+	ClientKey     uuid.UUID
+	PortalAccount *uuid.UUID
+	CreatedAt     time.Time
+}
+
+func (q *Queries) AddPortalLink(ctx context.Context, arg AddPortalLinkParams) (PaymentLink, error) {
+	row := q.db.QueryRow(ctx, addPortalLink,
+		arg.ID,
+		arg.BranchID,
+		arg.BillID,
+		arg.GatewayID,
+		arg.AmountPaise,
+		arg.Purpose,
+		arg.Phone,
+		arg.Ref,
+		arg.Url,
+		arg.ExpiresAt,
+		arg.ClientKey,
+		arg.PortalAccount,
+		arg.CreatedAt,
+	)
+	var i PaymentLink
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.BranchID,
+		&i.BillID,
+		&i.GatewayID,
+		&i.Kind,
+		&i.AmountPaise,
+		&i.Purpose,
+		&i.Phone,
+		&i.Ref,
+		&i.Url,
+		&i.Status,
+		&i.ExpiresAt,
+		&i.PaidAt,
+		&i.CancelledBy,
+		&i.ClientKey,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.PortalAccount,
 	)
 	return i, err
 }
@@ -1303,7 +1368,7 @@ func (q *Queries) Lines(ctx context.Context, ids []uuid.UUID) ([]BillLine, error
 }
 
 const link = `-- name: Link :one
-SELECT id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at FROM payment_links WHERE tenant_id = current_tenant_id() AND id = $1
+SELECT id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at, portal_account FROM payment_links WHERE tenant_id = current_tenant_id() AND id = $1
 `
 
 func (q *Queries) Link(ctx context.Context, id uuid.UUID) (PaymentLink, error) {
@@ -1328,12 +1393,13 @@ func (q *Queries) Link(ctx context.Context, id uuid.UUID) (PaymentLink, error) {
 		&i.ClientKey,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.PortalAccount,
 	)
 	return i, err
 }
 
 const linkByKey = `-- name: LinkByKey :one
-SELECT id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at FROM payment_links WHERE tenant_id = current_tenant_id() AND client_key = $1
+SELECT id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at, portal_account FROM payment_links WHERE tenant_id = current_tenant_id() AND client_key = $1
 `
 
 func (q *Queries) LinkByKey(ctx context.Context, clientKey uuid.UUID) (PaymentLink, error) {
@@ -1358,12 +1424,13 @@ func (q *Queries) LinkByKey(ctx context.Context, clientKey uuid.UUID) (PaymentLi
 		&i.ClientKey,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.PortalAccount,
 	)
 	return i, err
 }
 
 const linkByRef = `-- name: LinkByRef :one
-SELECT id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at FROM payment_links WHERE tenant_id = current_tenant_id() AND gateway_id = $1 AND ref = $2
+SELECT id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at, portal_account FROM payment_links WHERE tenant_id = current_tenant_id() AND gateway_id = $1 AND ref = $2
 `
 
 type LinkByRefParams struct {
@@ -1393,6 +1460,7 @@ func (q *Queries) LinkByRef(ctx context.Context, arg LinkByRefParams) (PaymentLi
 		&i.ClientKey,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.PortalAccount,
 	)
 	return i, err
 }
@@ -1415,7 +1483,7 @@ func (q *Queries) LinkPaid(ctx context.Context, arg LinkPaidParams) (int64, erro
 }
 
 const linksAt = `-- name: LinksAt :many
-SELECT id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at FROM payment_links WHERE tenant_id = current_tenant_id() AND branch_id = $1 AND created_at >= $2 ORDER BY created_at DESC LIMIT 500
+SELECT id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at, portal_account FROM payment_links WHERE tenant_id = current_tenant_id() AND branch_id = $1 AND created_at >= $2 ORDER BY created_at DESC LIMIT 500
 `
 
 type LinksAtParams struct {
@@ -1451,6 +1519,7 @@ func (q *Queries) LinksAt(ctx context.Context, arg LinksAtParams) ([]PaymentLink
 			&i.ClientKey,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.PortalAccount,
 		); err != nil {
 			return nil, err
 		}
@@ -1463,7 +1532,7 @@ func (q *Queries) LinksAt(ctx context.Context, arg LinksAtParams) ([]PaymentLink
 }
 
 const linksOfBill = `-- name: LinksOfBill :many
-SELECT id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at FROM payment_links WHERE tenant_id = current_tenant_id() AND branch_id = $1 AND bill_id = $2 ORDER BY created_at DESC
+SELECT id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at, portal_account FROM payment_links WHERE tenant_id = current_tenant_id() AND branch_id = $1 AND bill_id = $2 ORDER BY created_at DESC
 `
 
 type LinksOfBillParams struct {
@@ -1499,6 +1568,7 @@ func (q *Queries) LinksOfBill(ctx context.Context, arg LinksOfBillParams) ([]Pay
 			&i.ClientKey,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.PortalAccount,
 		); err != nil {
 			return nil, err
 		}
@@ -1928,6 +1998,50 @@ func (q *Queries) PaymentsOn(ctx context.Context, arg PaymentsOnParams) ([]Payme
 			&i.LinkID,
 			&i.FeePaise,
 			&i.FeeTaxPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const portalLinks = `-- name: PortalLinks :many
+SELECT id, tenant_id, branch_id, bill_id, gateway_id, kind, amount_paise, purpose, phone, ref, url, status, expires_at, paid_at, cancelled_by, client_key, created_by, created_at, portal_account FROM payment_links WHERE tenant_id = current_tenant_id() AND bill_id = $1 AND portal_account IS NOT NULL ORDER BY created_at DESC
+`
+
+func (q *Queries) PortalLinks(ctx context.Context, billID uuid.UUID) ([]PaymentLink, error) {
+	rows, err := q.db.Query(ctx, portalLinks, billID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PaymentLink
+	for rows.Next() {
+		var i PaymentLink
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.BranchID,
+			&i.BillID,
+			&i.GatewayID,
+			&i.Kind,
+			&i.AmountPaise,
+			&i.Purpose,
+			&i.Phone,
+			&i.Ref,
+			&i.Url,
+			&i.Status,
+			&i.ExpiresAt,
+			&i.PaidAt,
+			&i.CancelledBy,
+			&i.ClientKey,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.PortalAccount,
 		); err != nil {
 			return nil, err
 		}

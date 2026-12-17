@@ -35,8 +35,29 @@ func (q *Queries) AddEvent(ctx context.Context, arg AddEventParams) error {
 	return err
 }
 
+const addOnlineEvent = `-- name: AddOnlineEvent :exec
+INSERT INTO appointment_events (tenant_id, appointment_id, status, starts_at, reason, by_portal) VALUES (current_tenant_id(), $1, $2, $3, $4, true)
+`
+
+type AddOnlineEventParams struct {
+	AppointmentID uuid.UUID
+	Status        string
+	StartsAt      time.Time
+	Reason        string
+}
+
+func (q *Queries) AddOnlineEvent(ctx context.Context, arg AddOnlineEventParams) error {
+	_, err := q.db.Exec(ctx, addOnlineEvent,
+		arg.AppointmentID,
+		arg.Status,
+		arg.StartsAt,
+		arg.Reason,
+	)
+	return err
+}
+
 const appointment = `-- name: Appointment :one
-SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at FROM appointments WHERE tenant_id = current_tenant_id() AND id = $1
+SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at, portal_account FROM appointments WHERE tenant_id = current_tenant_id() AND id = $1
 `
 
 func (q *Queries) Appointment(ctx context.Context, id uuid.UUID) (Appointment, error) {
@@ -63,12 +84,13 @@ func (q *Queries) Appointment(ctx context.Context, id uuid.UUID) (Appointment, e
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PortalAccount,
 	)
 	return i, err
 }
 
 const between = `-- name: Between :many
-SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at FROM appointments
+SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at, portal_account FROM appointments
 WHERE tenant_id = current_tenant_id() AND branch_id = $1 AND starts_at >= $2::timestamptz AND starts_at < $3::timestamptz
 ORDER BY starts_at, doctor_id
 `
@@ -109,6 +131,7 @@ func (q *Queries) Between(ctx context.Context, arg BetweenParams) ([]Appointment
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PortalAccount,
 		); err != nil {
 			return nil, err
 		}
@@ -122,7 +145,7 @@ func (q *Queries) Between(ctx context.Context, arg BetweenParams) ([]Appointment
 
 const book = `-- name: Book :one
 INSERT INTO appointments (tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, notes, remind, reminded, client_key, created_by)
-VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at
+VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at, portal_account
 `
 
 type BookParams struct {
@@ -138,7 +161,7 @@ type BookParams struct {
 	Remind    bool
 	Reminded  int16
 	ClientKey uuid.UUID
-	CreatedBy uuid.UUID
+	CreatedBy *uuid.UUID
 }
 
 func (q *Queries) Book(ctx context.Context, arg BookParams) (Appointment, error) {
@@ -179,12 +202,71 @@ func (q *Queries) Book(ctx context.Context, arg BookParams) (Appointment, error)
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PortalAccount,
+	)
+	return i, err
+}
+
+const bookOnline = `-- name: BookOnline :one
+INSERT INTO appointments (tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, notes, remind, reminded, client_key, portal_account)
+VALUES (current_tenant_id(), $1, $2, $3, $4, $5, $6, 'opd', 'online', $7, true, $8, $9, $10) RETURNING id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at, portal_account
+`
+
+type BookOnlineParams struct {
+	BranchID      uuid.UUID
+	PatientID     uuid.UUID
+	DoctorID      uuid.UUID
+	StartsAt      time.Time
+	EndsAt        time.Time
+	Day           time.Time
+	Notes         string
+	Reminded      int16
+	ClientKey     uuid.UUID
+	PortalAccount *uuid.UUID
+}
+
+func (q *Queries) BookOnline(ctx context.Context, arg BookOnlineParams) (Appointment, error) {
+	row := q.db.QueryRow(ctx, bookOnline,
+		arg.BranchID,
+		arg.PatientID,
+		arg.DoctorID,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.Day,
+		arg.Notes,
+		arg.Reminded,
+		arg.ClientKey,
+		arg.PortalAccount,
+	)
+	var i Appointment
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.BranchID,
+		&i.PatientID,
+		&i.DoctorID,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Day,
+		&i.Visit,
+		&i.Channel,
+		&i.Status,
+		&i.Token,
+		&i.Notes,
+		&i.CancelReason,
+		&i.Remind,
+		&i.Reminded,
+		&i.ClientKey,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PortalAccount,
 	)
 	return i, err
 }
 
 const byClientKey = `-- name: ByClientKey :one
-SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at FROM appointments WHERE tenant_id = current_tenant_id() AND client_key = $1
+SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at, portal_account FROM appointments WHERE tenant_id = current_tenant_id() AND client_key = $1
 `
 
 func (q *Queries) ByClientKey(ctx context.Context, clientKey uuid.UUID) (Appointment, error) {
@@ -211,6 +293,7 @@ func (q *Queries) ByClientKey(ctx context.Context, clientKey uuid.UUID) (Appoint
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PortalAccount,
 	)
 	return i, err
 }
@@ -249,7 +332,7 @@ func (q *Queries) Due(ctx context.Context, arg DueParams) ([]uuid.UUID, error) {
 }
 
 const events = `-- name: Events :many
-SELECT id, tenant_id, appointment_id, status, starts_at, reason, by_user, at FROM appointment_events WHERE tenant_id = current_tenant_id() AND appointment_id = $1 ORDER BY id
+SELECT id, tenant_id, appointment_id, status, starts_at, reason, by_user, at, by_portal FROM appointment_events WHERE tenant_id = current_tenant_id() AND appointment_id = $1 ORDER BY id
 `
 
 func (q *Queries) Events(ctx context.Context, appointmentID uuid.UUID) ([]AppointmentEvent, error) {
@@ -270,6 +353,7 @@ func (q *Queries) Events(ctx context.Context, appointmentID uuid.UUID) ([]Appoin
 			&i.Reason,
 			&i.ByUser,
 			&i.At,
+			&i.ByPortal,
 		); err != nil {
 			return nil, err
 		}
@@ -282,7 +366,7 @@ func (q *Queries) Events(ctx context.Context, appointmentID uuid.UUID) ([]Appoin
 }
 
 const lockAppointment = `-- name: LockAppointment :one
-SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at FROM appointments WHERE tenant_id = current_tenant_id() AND id = $1 FOR UPDATE
+SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at, portal_account FROM appointments WHERE tenant_id = current_tenant_id() AND id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockAppointment(ctx context.Context, id uuid.UUID) (Appointment, error) {
@@ -309,6 +393,7 @@ func (q *Queries) LockAppointment(ctx context.Context, id uuid.UUID) (Appointmen
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PortalAccount,
 	)
 	return i, err
 }
@@ -353,7 +438,7 @@ func (q *Queries) MissedBefore(ctx context.Context, day time.Time) ([]MissedBefo
 }
 
 const move = `-- name: Move :exec
-UPDATE appointments SET starts_at = $2, ends_at = $3, day = $4, reminded = $5, updated_at = now() WHERE tenant_id = current_tenant_id() AND id = $1
+UPDATE appointments SET starts_at = $2, ends_at = $3, day = $4, reminded = $5, branch_id = $6, updated_at = now() WHERE tenant_id = current_tenant_id() AND id = $1
 `
 
 type MoveParams struct {
@@ -362,6 +447,7 @@ type MoveParams struct {
 	EndsAt   time.Time
 	Day      time.Time
 	Reminded int16
+	BranchID uuid.UUID
 }
 
 func (q *Queries) Move(ctx context.Context, arg MoveParams) error {
@@ -371,6 +457,7 @@ func (q *Queries) Move(ctx context.Context, arg MoveParams) error {
 		arg.EndsAt,
 		arg.Day,
 		arg.Reminded,
+		arg.BranchID,
 	)
 	return err
 }
@@ -409,7 +496,7 @@ func (q *Queries) NextToken(ctx context.Context, arg NextTokenParams) (int32, er
 }
 
 const nextWaiting = `-- name: NextWaiting :one
-SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at FROM appointments WHERE tenant_id = current_tenant_id() AND doctor_id = $1 AND day = $2 AND branch_id = $3 AND status = 'checked_in'
+SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at, portal_account FROM appointments WHERE tenant_id = current_tenant_id() AND doctor_id = $1 AND day = $2 AND branch_id = $3 AND status = 'checked_in'
 ORDER BY token LIMIT 1 FOR UPDATE
 `
 
@@ -443,12 +530,13 @@ func (q *Queries) NextWaiting(ctx context.Context, arg NextWaitingParams) (Appoi
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PortalAccount,
 	)
 	return i, err
 }
 
 const ofDay = `-- name: OfDay :many
-SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at FROM appointments WHERE tenant_id = current_tenant_id() AND branch_id = $1 AND day = $2 ORDER BY starts_at, doctor_id
+SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at, portal_account FROM appointments WHERE tenant_id = current_tenant_id() AND branch_id = $1 AND day = $2 ORDER BY starts_at, doctor_id
 `
 
 type OfDayParams struct {
@@ -486,6 +574,7 @@ func (q *Queries) OfDay(ctx context.Context, arg OfDayParams) ([]Appointment, er
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PortalAccount,
 		); err != nil {
 			return nil, err
 		}
@@ -498,7 +587,7 @@ func (q *Queries) OfDay(ctx context.Context, arg OfDayParams) ([]Appointment, er
 }
 
 const ofPatient = `-- name: OfPatient :many
-SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at FROM appointments WHERE tenant_id = current_tenant_id() AND patient_id = $1 ORDER BY starts_at DESC LIMIT 100
+SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at, portal_account FROM appointments WHERE tenant_id = current_tenant_id() AND patient_id = $1 ORDER BY starts_at DESC LIMIT 100
 `
 
 func (q *Queries) OfPatient(ctx context.Context, patientID uuid.UUID) ([]Appointment, error) {
@@ -531,6 +620,7 @@ func (q *Queries) OfPatient(ctx context.Context, patientID uuid.UUID) ([]Appoint
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PortalAccount,
 		); err != nil {
 			return nil, err
 		}
@@ -608,8 +698,59 @@ func (q *Queries) Taken(ctx context.Context, arg TakenParams) ([]time.Time, erro
 	return items, nil
 }
 
+const upcoming = `-- name: Upcoming :many
+SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at, portal_account FROM appointments WHERE tenant_id = current_tenant_id() AND patient_id = $1 AND status = 'booked' AND starts_at > $2::timestamptz
+`
+
+type UpcomingParams struct {
+	PatientID uuid.UUID
+	Now       time.Time
+}
+
+func (q *Queries) Upcoming(ctx context.Context, arg UpcomingParams) ([]Appointment, error) {
+	rows, err := q.db.Query(ctx, upcoming, arg.PatientID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Appointment
+	for rows.Next() {
+		var i Appointment
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.BranchID,
+			&i.PatientID,
+			&i.DoctorID,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Day,
+			&i.Visit,
+			&i.Channel,
+			&i.Status,
+			&i.Token,
+			&i.Notes,
+			&i.CancelReason,
+			&i.Remind,
+			&i.Reminded,
+			&i.ClientKey,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.PortalAccount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const withDoctor = `-- name: WithDoctor :many
-SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at FROM appointments WHERE tenant_id = current_tenant_id() AND doctor_id = $1 AND day = $2 AND status = 'with_doctor' FOR UPDATE
+SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at, portal_account FROM appointments WHERE tenant_id = current_tenant_id() AND doctor_id = $1 AND day = $2 AND status = 'with_doctor' FOR UPDATE
 `
 
 type WithDoctorParams struct {
@@ -647,6 +788,7 @@ func (q *Queries) WithDoctor(ctx context.Context, arg WithDoctorParams) ([]Appoi
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PortalAccount,
 		); err != nil {
 			return nil, err
 		}

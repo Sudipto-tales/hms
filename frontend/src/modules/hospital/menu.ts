@@ -1,10 +1,10 @@
-import { BadgeIndianRupee, Smartphone, CalendarCheck, FileBadge, Wallet, CalendarRange, Fingerprint, Plane, UserCheck, PackageOpen, Siren, Pill, Store, ShoppingBasket, ReceiptText, Boxes, ShoppingCart, Truck, Warehouse, FlaskConical, FlaskRound, Link2, ScanLine, PlugZap, Sheet, BedDouble, BedSingle, CalendarClock, CalendarDays, ClipboardList, FileText, Receipt, ListOrdered, Gem, Package, IdCard, Landmark, LayoutDashboard, LayoutGrid, ScrollText, Settings, ShieldCheck, Stethoscope, Users, type LucideIcon } from 'lucide-react'
+import { BadgeIndianRupee, Smartphone, CalendarCheck, ChartColumn, FileBadge, Wallet, CalendarRange, Fingerprint, Plane, UserCheck, PackageOpen, Siren, Pill, Store, ShoppingBasket, ReceiptText, Boxes, ShoppingCart, Truck, Warehouse, FlaskConical, FlaskRound, Link2, ScanLine, PlugZap, Sheet, BedDouble, BedSingle, CalendarClock, CalendarDays, ClipboardList, FileText, Receipt, ListOrdered, Gem, Package, IdCard, Landmark, LayoutDashboard, LayoutGrid, ScrollText, Settings, ShieldCheck, Stethoscope, Users, type LucideIcon } from 'lucide-react'
 import { can, hasEnded, type Me } from './session.ts'
 
 /** Each step adds its own pages here. module: the plan module the page belongs to; none: always there. perm: what it needs. */
 export type Entry = {
   to: string
-  label: 'dashboard' | 'people' | 'roles' | 'subscription' | 'audit' | 'settings' | 'departments' | 'account' | 'doctors' | 'schedules' | 'beds' | 'wards' | 'patients' | 'appointments' | 'queue' | 'items' | 'consult' | 'prescriptions' | 'lab' | 'labTests' | 'radiology' | 'billing' | 'paylinks' | 'paysheet' | 'gateways' | 'stock' | 'purchase' | 'suppliers' | 'places' | 'pos' | 'rxQueue' | 'pharmSales' | 'pharmacies' | 'emergency' | 'department' | 'attendance' | 'leave' | 'shifts' | 'myAttendance' | 'myLeave' | 'payroll' | 'salaries' | 'myPayslips' | 'portal'
+  label: 'dashboard' | 'people' | 'roles' | 'subscription' | 'audit' | 'settings' | 'departments' | 'account' | 'doctors' | 'schedules' | 'beds' | 'wards' | 'patients' | 'appointments' | 'queue' | 'items' | 'consult' | 'prescriptions' | 'lab' | 'labTests' | 'radiology' | 'billing' | 'paylinks' | 'paysheet' | 'gateways' | 'stock' | 'purchase' | 'suppliers' | 'places' | 'pos' | 'rxQueue' | 'pharmSales' | 'pharmacies' | 'emergency' | 'department' | 'attendance' | 'leave' | 'shifts' | 'myAttendance' | 'myLeave' | 'payroll' | 'salaries' | 'analytics' | 'myPayslips' | 'portal'
   icon: LucideIcon
   module?: string
   /** One permission, or any of several. */
@@ -13,6 +13,7 @@ export type Entry = {
 
 export const MENU: Entry[] = [
   { to: '/', label: 'dashboard', icon: LayoutDashboard },
+  { to: '/analytics', label: 'analytics', icon: ChartColumn, module: 'reports', perm: 'report:finance' },
   { to: '/staff', label: 'people', icon: IdCard, perm: 'staff:read' },
   { to: '/roles', label: 'roles', icon: ShieldCheck, perm: 'role:manage' },
   { to: '/attendance', label: 'attendance', icon: UserCheck, module: 'attendance', perm: 'attendance:read' },

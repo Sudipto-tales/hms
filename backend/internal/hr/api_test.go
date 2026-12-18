@@ -2,6 +2,7 @@ package hr_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -300,6 +301,9 @@ func TestLeave(t *testing.T) {
 	if again := w.bablu.Do("POST", app+"/me/leave", b).Want(t, 200, "").Body; again["id"] != made["id"] {
 		t.Fatal(again)
 	}
+	if got := w.neha.Bells(); !slices.Equal(got, []string{"leave_asked /leave"}) { // once: the resend rings nothing
+		t.Fatal(got)
+	}
 	w.bablu.Do("POST", app+"/me/leave", w.leave("Sick", "2026-06-22", "2026-06-22")).Want(t, 409, "leave_overlap")
 	if x := w.balance(w.bablu, "Casual"); x["total"] != 12.0 || x["waiting"] != 3.0 || x["left"] != 9.0 {
 		t.Fatal(x)
@@ -322,6 +326,9 @@ func TestLeave(t *testing.T) {
 	w.bablu.Do("POST", path+"/decide", body{"approve": true, "note": ""}).Want(t, 403, "forbidden")
 	w.neha.Do("POST", path+"/decide", body{"approve": true, "note": "Enjoy"}).Want(t, 200, "")
 	w.neha.Do("POST", path+"/decide", body{"approve": false, "note": ""}).Want(t, 409, "already_decided")
+	if got := w.bablu.Bells(); !slices.Equal(got, []string{"leave_decided /me/leave"}) {
+		t.Fatal(got)
+	}
 	if x := w.balance(w.bablu, "Casual"); x["taken"] != 3.0 || x["left"] != 9.0 {
 		t.Fatal(x)
 	}

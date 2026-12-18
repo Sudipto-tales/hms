@@ -44,8 +44,8 @@ function Loaded() {
   const [needle, setNeedle] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [params, setParams] = useSearchParams()
-  const [open, setOpenState] = useState<string | null>(params.get('open'))
-  const setOpen = (id: string | null) => { setOpenState(id); if (!id && params.has('open')) setParams({}, { replace: true }) }
+  const open = params.get('open')
+  const setOpen = (id: string | null) => setParams(id ? { open: id } : {}, { replace: true, state: location.state as unknown })
   const q = usePatients(useDebounced(needle), filter)
   const c = useCounts()
   if (!q.data) return <div className={CARD}>{q.isError ? <Failed onRetry={() => void q.refetch()} /> : <Loading />}</div>

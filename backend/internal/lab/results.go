@@ -21,6 +21,7 @@ import (
 	"hms/internal/lab/labdb"
 	"hms/internal/notify"
 	"hms/internal/patients"
+	"hms/internal/personal"
 	"hms/internal/tenant"
 	"hms/internal/validate"
 )
@@ -295,6 +296,7 @@ func (s *Service) readItem(ctx context.Context, q *labdb.Queries, r *http.Reques
 
 // alert is a critical value to tell the ordering doctor about once the transaction is saved.
 type alert struct {
+	doctor  uuid.UUID
 	contact hospitalauth.Contact
 	data    map[string]string
 }
@@ -313,13 +315,17 @@ func critical(ctx context.Context, tx pgx.Tx, o labdb.LabOrder, x labdb.LabOrder
 		return nil, err
 	}
 	l := lines[i]
-	return &alert{c, map[string]string{"doctor": c.Name, "patient": pt.Name, "mrn": pt.MRN, "test": x.Name, "line": l.Name,
+	return &alert{*o.DoctorID, c, map[string]string{"doctor": c.Name, "patient": pt.Name, "mrn": pt.MRN, "test": x.Name, "line": l.Name,
 		"value": strings.TrimSpace(l.Value + " " + l.Unit), "flag": map[string]string{"LL": "critically low", "HH": "critically high"}[l.Flag],
 		"order": o.Number, "hospital": tenant.From(ctx).Name}}, nil
 }
 
 func (s *Service) sendAlert(ctx context.Context, a *alert) {
-	if a == nil || s.Messages == nil {
+	if a == nil {
+		return
+	}
+	s.Bell.Ring(ctx, tenant.From(ctx).ID, []uuid.UUID{a.doctor}, personal.Notice{Kind: "lab_critical", Params: map[string]string{"order": a.data["order"]}, Link: "/lab"})
+	if s.Messages == nil {
 		return
 	}
 	_, err := s.Messages.Send(ctx, tenant.From(ctx).ID, notify.Message{Purpose: "alert", Template: "lab_critical", Phone: a.contact.Phone, Email: a.contact.Email, Data: a.data})

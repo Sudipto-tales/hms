@@ -35,6 +35,7 @@ import (
 	"hms/internal/notify"
 	"hms/internal/patients"
 	"hms/internal/payroll"
+	"hms/internal/personal"
 	"hms/internal/pharmacy"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
@@ -42,6 +43,7 @@ import (
 	"hms/internal/prescriptions"
 	"hms/internal/provision"
 	"hms/internal/radiology"
+	"hms/internal/reports"
 	"hms/internal/session"
 	"hms/internal/settings"
 	"hms/internal/subscription"
@@ -63,40 +65,43 @@ type Upload []byte
 type CSV string
 
 type Server struct {
-	T        *testing.T
-	Deps     *platform.Deps
-	Auth     *platformauth.Service
-	People   *hospitalauth.Service
-	Mail     *Outbox // what hospitals were sent
-	Ahead    time.Duration
-	Makes    *provision.Service
-	Queued   []uuid.UUID // hospitals waiting for the worker
-	Notify   *notify.Service
-	Sends    []notify.Job // messages waiting for the worker
-	Subs     *subscription.Service
-	Use      *usage.Service
-	Board    *dashboard.Service
-	Sys      *syscheck.API
-	Ships    *deploys.Service
-	Set      *settings.Service
-	Doctors  *doctors.Service
-	Wards    *wards.Service
-	Patients *patients.Service
-	Appts    *appointments.Service
-	ApptJobs *appointments.Jobs
-	Items    *inventory.Service
-	Enc      *encounters.Service
-	Rx       *prescriptions.Service
-	Bills    *billing.Service
-	Lab      *lab.Service
-	Rad      *radiology.Service
-	Shops    *pharmacy.Service
-	IPD      *ipd.Service
-	IPDJobs  *ipd.Jobs
-	Depts    *deptuse.Service
-	HR       *hr.Service
-	Pay      *payroll.Service
-	Portal   *portal.Service
+	T          *testing.T
+	Deps       *platform.Deps
+	Auth       *platformauth.Service
+	People     *hospitalauth.Service
+	Mail       *Outbox // what hospitals were sent
+	Ahead      time.Duration
+	Makes      *provision.Service
+	Queued     []uuid.UUID // hospitals waiting for the worker
+	Notify     *notify.Service
+	Sends      []notify.Job // messages waiting for the worker
+	Subs       *subscription.Service
+	Use        *usage.Service
+	Board      *dashboard.Service
+	Sys        *syscheck.API
+	Ships      *deploys.Service
+	Set        *settings.Service
+	Doctors    *doctors.Service
+	Wards      *wards.Service
+	Patients   *patients.Service
+	Appts      *appointments.Service
+	ApptJobs   *appointments.Jobs
+	Items      *inventory.Service
+	Enc        *encounters.Service
+	Rx         *prescriptions.Service
+	Bills      *billing.Service
+	Lab        *lab.Service
+	Rad        *radiology.Service
+	Shops      *pharmacy.Service
+	IPD        *ipd.Service
+	IPDJobs    *ipd.Jobs
+	Depts      *deptuse.Service
+	HR         *hr.Service
+	Pay        *payroll.Service
+	Mine       *personal.Service
+	Portal     *portal.Service
+	Figures    *reports.Service
+	FigureJobs *reports.Jobs
 	// Set, it can't be handed anything.
 	QueueDown bool
 	Routes    []access.Route
@@ -190,12 +195,18 @@ func New(t *testing.T) *Server {
 	s.Portal = portal.Open(portal.Service{DB: deps.Data, Redis: deps.Redis, Modules: mods, Ended: s.Subs.Ended, Tenants: tenants, Texts: s.Notify, Patients: s.Patients, Appts: s.Appts,
 		Rx: s.Rx, Lab: s.Lab, Rad: s.Rad, Bills: s.Bills, Secure: true})
 	s.Portal.Now, s.Portal.Later = s.People.Now, func(_ string, f func()) { f() }
+	s.Figures = reports.Open(deps.Data, mods.Gate, mods.Switcher("inventory"))
+	s.Figures.Now = s.People.Now
+	s.FigureJobs = &reports.Jobs{DB: deps.Data, Tenants: tenants.All, Now: s.People.Now}
+	s.Mine = personal.Open(deps.Data, deps.Redis)
+	s.Mine.Now = s.People.Now
+	s.Lab.Bell, s.Rad.Bell, s.Depts.Bell, s.HR.Bell, s.Pay.Bell = s.Mine.Ring, s.Mine.Ring, s.Mine.Ring, s.Mine.Ring, s.Mine.Ring
 	s.IPDJobs = &ipd.Jobs{Service: s.IPD, Tenants: tenants.All, Switched: mods.Switcher("ipd")}
 	s.ApptJobs = &appointments.Jobs{Service: s.Appts, Tenants: tenants.All, Switched: mods.Switcher("appointments")}
 	if err := s.Sys.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs, s.Use, s.Board, s.Sys, s.Ships, s.Set, s.Doctors, s.Wards, s.Patients, s.Appts, s.Items, s.Enc, s.Rx, s.Bills, s.Lab, s.Rad, s.Shops, s.IPD, s.Depts, s.HR, s.Pay, s.Portal)
+	s.mux, s.Routes = httpapi.NewRouter(cfg, deps, auth, tenants, mods, s.People, s.Makes, s.Notify, s.Subs, s.Use, s.Board, s.Sys, s.Ships, s.Set, s.Doctors, s.Wards, s.Patients, s.Appts, s.Items, s.Enc, s.Rx, s.Bills, s.Lab, s.Rad, s.Shops, s.IPD, s.Depts, s.HR, s.Pay, s.Portal, s.Figures, s.Mine)
 	return s
 }
 
@@ -469,4 +480,20 @@ func (r Reply) Want(t *testing.T, code int, errCode string) Reply {
 		t.Fatalf("got %d %s, want %d %s", r.Code, r.Raw, code, errCode)
 	}
 	return r
+}
+
+// Bells lists what waits unread in this person's bell, newest first, as "kind link".
+func (b *Browser) Bells() []string {
+	b.s.T.Helper()
+	r := b.Do("GET", tenant.Prefix+"/me/notifications", nil).Want(b.s.T, 200, "")
+	if strings.Contains(strings.ToLower(r.Raw), "test ") {
+		b.s.T.Fatal("a patient is named in the bell: " + r.Raw)
+	}
+	out := []string{}
+	for _, x := range r.Body["list"].([]any) {
+		if n := x.(map[string]any); n["read"] != true {
+			out = append(out, n["kind"].(string)+" "+n["link"].(string))
+		}
+	}
+	return out
 }

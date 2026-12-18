@@ -155,7 +155,7 @@ function Loaded() {
 }
 
 /** demo pages-care renderClinical "Critical results": unacknowledged ones of the last week; a doctor acknowledges. */
-function Criticals({ onOpen }: { onOpen: (item: string) => void }) {
+export function Criticals({ onOpen }: { onOpen: (item: string) => void }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const q = useCriticals(true)

@@ -127,7 +127,7 @@ function Loaded() {
 }
 
 /** demo renderClinical "Critical results" for imaging: unacknowledged critical findings; a doctor acknowledges. */
-function Criticals({ onOpen }: { onOpen: (id: string) => void }) {
+export function Criticals({ onOpen }: { onOpen: (id: string) => void }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const q = useCriticals()

@@ -1795,6 +1795,42 @@ func (q *Queries) LockTransfer(ctx context.Context, id uuid.UUID) (StockTransfer
 	return i, err
 }
 
+const lowByBranch = `-- name: LowByBranch :many
+SELECT l.branch_id, count(*) AS items
+FROM location_items li
+JOIN stock_locations l ON l.tenant_id = li.tenant_id AND l.id = li.location_id AND l.active
+JOIN items i ON i.tenant_id = li.tenant_id AND i.id = li.item_id AND i.active
+WHERE li.tenant_id = current_tenant_id() AND li.reorder_level > 0
+  AND li.reorder_level >= (SELECT COALESCE(sum(b.qty), 0) FROM stock_balances b WHERE b.tenant_id = li.tenant_id AND b.location_id = li.location_id AND b.item_id = li.item_id)
+GROUP BY l.branch_id
+`
+
+type LowByBranchRow struct {
+	BranchID uuid.UUID
+	Items    int64
+}
+
+// How many items at each branch are at or below a place's reorder level.
+func (q *Queries) LowByBranch(ctx context.Context) ([]LowByBranchRow, error) {
+	rows, err := q.db.Query(ctx, lowByBranch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LowByBranchRow
+	for rows.Next() {
+		var i LowByBranchRow
+		if err := rows.Scan(&i.BranchID, &i.Items); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markReceived = `-- name: MarkReceived :one
 UPDATE stock_transfers SET status = 'received', received_by = $2, received_at = $3
 WHERE tenant_id = current_tenant_id() AND id = $1 AND status = 'sent' RETURNING id, tenant_id, number, from_id, to_id, status, note, sent_by, sent_at, received_by, received_at, client_key

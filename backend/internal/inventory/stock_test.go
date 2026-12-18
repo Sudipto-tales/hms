@@ -1,6 +1,7 @@
 package inventory_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -145,6 +146,19 @@ func TestStockJourney(t *testing.T) {
 	chemist.Branch = w.main
 
 	keeper.Do("PUT", app+"/stock/places/"+w.store+"/reorder", body{"levels": []body{{"itemId": w.dolo, "level": 300}}}).Want(t, 204, "")
+	// The nightly job tells the keeper once, however many nights it stays unread.
+	jobs := &inventory.Jobs{DB: w.Deps.Data, Now: w.People.Now, Bell: w.Mine.Ring, Switched: func(context.Context, tenant.Tenant) (bool, error) { return true, nil },
+		Tenants: func(context.Context) ([]tenant.Tenant, error) {
+			return []tenant.Tenant{{ID: uuid.MustParse(w.id), Slug: "t"}}, nil
+		}}
+	for range 2 {
+		if err := jobs.Reconcile(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := keeper.Bells(); len(got) != 1 || got[0] != "low_stock /stock" || len(chemist.Bells()) != 0 {
+		t.Fatal(got)
+	}
 	if it := w.stock(keeper, w.store).items[w.dolo]; it["reorder"] != 300.0 || it["qty"] != 0.0 {
 		t.Fatal(it)
 	}

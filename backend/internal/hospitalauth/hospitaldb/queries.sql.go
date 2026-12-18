@@ -1427,6 +1427,46 @@ func (q *Queries) Grants(ctx context.Context, arg GrantsParams) ([]GrantsRow, er
 	return items, nil
 }
 
+const holders = `-- name: Holders :many
+SELECT DISTINCT u.id, (r.system_key IS NOT DISTINCT FROM 'admin')::boolean AS full_access
+FROM users u
+JOIN user_roles ur ON ur.tenant_id = u.tenant_id AND ur.user_id = u.id
+JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
+WHERE u.tenant_id = current_tenant_id() AND u.status = 'active' AND (ur.branch_id IS NULL OR ur.branch_id = $1::uuid)
+  AND (r.system_key = 'admin' OR EXISTS (SELECT 1 FROM role_permissions p WHERE p.tenant_id = r.tenant_id AND p.role_id = r.id AND p.perm = $2))
+`
+
+type HoldersParams struct {
+	Branch uuid.UUID
+	Perm   string
+}
+
+type HoldersRow struct {
+	ID         uuid.UUID
+	FullAccess bool
+}
+
+// Active people whose role allows perm at a branch. full: the role holds everything (admin).
+func (q *Queries) Holders(ctx context.Context, arg HoldersParams) ([]HoldersRow, error) {
+	rows, err := q.db.Query(ctx, holders, arg.Branch, arg.Perm)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HoldersRow
+	for rows.Next() {
+		var i HoldersRow
+		if err := rows.Scan(&i.ID, &i.FullAccess); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAdmins = `-- name: LockAdmins :exec
 SELECT pg_advisory_xact_lock(hashtext('admins:' || $1::uuid::text))
 `

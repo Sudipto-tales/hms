@@ -51,7 +51,7 @@ function Loaded() {
   )
 }
 
-function Punch({ mine }: { mine: MyDays }) {
+export function Punch({ mine }: { mine: MyDays }) {
   const { t } = useTranslation()
   const { busy, act } = useAct()
   const [now, setNow] = useState(nowTime)

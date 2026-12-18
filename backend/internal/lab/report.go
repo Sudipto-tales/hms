@@ -22,6 +22,7 @@ import (
 	"hms/internal/lab/labdb"
 	"hms/internal/notify"
 	"hms/internal/patients"
+	"hms/internal/personal"
 	"hms/internal/settings"
 	"hms/internal/tenant"
 	"hms/internal/validate"
@@ -82,8 +83,9 @@ func (s *Service) reportLink(ctx context.Context, order uuid.UUID, now time.Time
 
 // sent is the patient's report message, sent after the transaction is saved.
 type sent struct {
-	phone string
-	data  map[string]string
+	phone  string
+	data   map[string]string
+	doctor *uuid.UUID
 }
 
 // reportDue marks the order reported once every test is released or cancelled, and prepares the message.
@@ -113,10 +115,13 @@ func (s *Service) reportDue(ctx context.Context, tx pgx.Tx, q *labdb.Queries, or
 	if err != nil {
 		return nil, err
 	}
-	return &sent{pt.Phone, map[string]string{"name": pt.Name, "order": o.Number, "link": link, "days": fmt.Sprint(linkDays), "hospital": tenant.From(ctx).Name}}, nil
+	return &sent{pt.Phone, map[string]string{"name": pt.Name, "order": o.Number, "link": link, "days": fmt.Sprint(linkDays), "hospital": tenant.From(ctx).Name}, o.DoctorID}, nil
 }
 
 func (s *Service) deliver(ctx context.Context, m *sent) {
+	if m != nil && m.doctor != nil {
+		s.Bell.Ring(ctx, tenant.From(ctx).ID, []uuid.UUID{*m.doctor}, personal.Notice{Kind: "lab_ready", Params: map[string]string{"order": m.data["order"]}, Link: "/lab"})
+	}
 	if m == nil || s.Messages == nil || m.phone == "" {
 		return
 	}

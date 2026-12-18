@@ -2,6 +2,7 @@ import { CalendarCheck, FileCheck, HeartPulse, IndianRupee, KeyRound, LaptopMini
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useHospital } from '../session.ts'
+import { LangMenu } from '../personal/LangMenu.tsx'
 import { ThemeButton } from '../../../ui/AppShell.tsx'
 
 const rules = [['rule1', KeyRound], ['rule2', ScanQrCode], ['rule3', LaptopMinimalCheck]] as const
@@ -49,6 +50,7 @@ export function AuthLayout({ stepper, patient, children }: { stepper?: ReactNode
             {theme?.logoUrl ? <img src={theme.logoUrl} alt="" className="h-9 w-9 rounded-xl bg-white object-contain" /> : <div className={`grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-teal-500 ${theme ? 'to-teal-700' : 'to-cyan-700'} text-white shadow-sm`}><HeartPulse className="h-5 w-5" /></div>}
             <p className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">{name}</p>
           </div>
+          <LangMenu />
           <ThemeButton className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800" />
         </header>
         <div className="mx-auto flex w-full max-w-[440px] flex-1 flex-col justify-center py-8">

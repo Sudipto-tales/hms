@@ -1,4 +1,4 @@
-import { Building2, Check, ChevronDown, ChevronsUpDown, CircleX, HeartPulse, Hospital, LaptopMinimalCheck, LifeBuoy, LogOut, VenetianMask } from 'lucide-react'
+import { Building2, Check, Compass, FolderCog, FolderOpen, Search, ChevronDown, ChevronsUpDown, CircleX, HeartPulse, Hospital, LaptopMinimalCheck, LifeBuoy, LogOut, VenetianMask } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
@@ -15,6 +15,14 @@ import { TermsPage } from './auth/TermsPage.tsx'
 import { OwnPasswordPage } from './auth/OwnPasswordPage.tsx'
 import { branchId, setBranch } from './branch.ts'
 import { MENU, OPEN_WHEN_ENDED, visible } from './menu.ts'
+import { isLang, savedLang, setLang } from '../../i18n/index.ts'
+import { Bell } from './personal/Bell.tsx'
+import { Helper } from './personal/Helper.tsx'
+import { LangMenu } from './personal/LangMenu.tsx'
+import { Palette } from './personal/Palette.tsx'
+import { usePrefs, useSavePrefs } from './personal/personal.ts'
+import { StorageDialog } from './personal/StorageDialog.tsx'
+import { Tour } from './personal/Tour.tsx'
 import { hasEnded, useHospital, useMe, useSession, type Me } from './session.ts'
 import { Banner, Ended } from './subscription/Ended.tsx'
 
@@ -59,6 +67,21 @@ function Shell() {
   }, [signIn])
   const closed = hasEnded(me.subscription) && !(me.user.admin && OPEN_WHEN_ENDED.includes(pathname))
 
+  const prefs = usePrefs(!me.persona && !closed)
+  const save = useSavePrefs()
+  const [finding, setFinding] = useState(false), [storing, setStoring] = useState(false), [touring, setTouring] = useState<boolean | null>(null)
+  const p = prefs.data
+  // The language kept with the login follows the person to another computer; a first login keeps what was picked on the sign-in page.
+  useEffect(() => { if (p?.saved && isLang(p.lang) && p.lang !== (savedLang() ?? 'en')) void setLang(p.lang).catch(() => {}) }, [p?.saved, p?.lang])
+  const keep = (change: Parameters<typeof save.mutate>[0]) => { if (!me.persona) save.mutate(change) } // lost only if offline: it is asked again
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !closed) { e.preventDefault(); setFinding((on) => !on) } }
+    document.addEventListener('keydown', keys)
+    return () => document.removeEventListener('keydown', keys)
+  }, [closed])
+  const tour = touring ?? (!!p && !p.toured && pathname === '/')
+  const endTour = () => { setTouring(false); if (p && !p.toured) keep({ toured: true, ...(p.saved ? {} : { lang: isLang(savedLang()) ? savedLang() as 'hi' : 'en' }) }) }
+
   async function forget() {
     try {
       await hospital.post('/auth/device/forget')
@@ -93,6 +116,9 @@ function Shell() {
             </span>
           </div>
           {me.trustedUntil && <MenuItem icon={LaptopMinimalCheck} onClick={() => { close(); void forget() }}>{t('hshell.forget')}</MenuItem>}
+          {p && <MenuItem icon={FolderCog} onClick={() => { close(); setStoring(true) }}>{t('me.storage')}</MenuItem>}
+          {p?.folder && p.storage !== 'device' && <MenuItem icon={FolderOpen} onClick={() => { close(); window.open(p.folder, '_blank', 'noopener,noreferrer') }}>{t('me.openFolder', { name: t(`me.${p.storage}`) })}</MenuItem>}
+          {!closed && <MenuItem icon={Compass} onClick={() => { close(); void navigate('/'); setTouring(true) }}>{t('me.tour')}</MenuItem>}
           <MenuItem icon={LifeBuoy} onClick={() => { close(); void navigate('/support-access') }}>{t('support.title')}</MenuItem>
           <MenuItem icon={LogOut} danger onClick={() => { close(); void signOut() }}>{t(me.persona ? 'persona.end' : 'shell.signOut')}</MenuItem>
         </>
@@ -144,11 +170,19 @@ function Shell() {
       place={place}
       nav={[{ group: t('hshell.overview'), items: visible(MENU, me).map((e) => ({ ...e, label: t(`hshell.${e.label}`) })) }]}
       account={account}
-      tools={<button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800" aria-label={t('shell.signOut')} title={t('shell.signOut')} onClick={() => void signOut()}><LogOut className="h-5 w-5" /></button>}
+      tools={<>
+        {!closed && <button type="button" data-tour="search" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white" aria-label={t('me.search')} title={`${t('me.search')} (Ctrl K)`} aria-keyshortcuts="Control+K Meta+K" onClick={() => setFinding(true)}><Search className="h-5 w-5" /></button>}
+        {!closed && !me.persona && <Bell />}
+        <LangMenu onPick={(lang) => keep({ lang })} /></>}
+      last={<button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-slate-800" aria-label={t('shell.signOut')} title={t('shell.signOut')} onClick={() => void signOut()}><LogOut className="h-5 w-5" /></button>}
     >
       {me.persona && <PersonaBar persona={me.persona} name={me.user.name} onEnd={() => void signOut()} />}
-      {closed ? <Ended /> : <><Banner /><Outlet /></>}
+      {closed ? <Ended /> : <><Banner /><div data-tour={pathname === '/' ? 'page' : undefined}><Outlet /></div></>}
       <ReauthDialog />
+      {!closed && pathname !== '/pharmacy' && <Helper />}
+      {finding && <Palette onClose={() => setFinding(false)} />}
+      {storing && p && <StorageDialog prefs={p} onClose={() => setStoring(false)} />}
+      {tour && !closed && pathname === '/' && <Tour onEnd={endTour} />}
     </AppShell>
   )
 }

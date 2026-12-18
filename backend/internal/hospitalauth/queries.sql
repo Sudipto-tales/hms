@@ -432,3 +432,12 @@ SELECT name, email, phone FROM users WHERE tenant_id = current_tenant_id() AND i
 
 -- name: EmployeeList :many
 SELECT id, code, name, job_type, branch_id, department_id, joined_on, employed, email, phone FROM users WHERE tenant_id = current_tenant_id() ORDER BY name, id;
+
+-- name: Holders :many
+-- Active people whose role allows perm at a branch. full: the role holds everything (admin).
+SELECT DISTINCT u.id, (r.system_key IS NOT DISTINCT FROM 'admin')::boolean AS full_access
+FROM users u
+JOIN user_roles ur ON ur.tenant_id = u.tenant_id AND ur.user_id = u.id
+JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
+WHERE u.tenant_id = current_tenant_id() AND u.status = 'active' AND (ur.branch_id IS NULL OR ur.branch_id = sqlc.arg(branch)::uuid)
+  AND (r.system_key = 'admin' OR EXISTS (SELECT 1 FROM role_permissions p WHERE p.tenant_id = r.tenant_id AND p.role_id = r.id AND p.perm = sqlc.arg(perm)));

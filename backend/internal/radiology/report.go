@@ -23,6 +23,7 @@ import (
 	"hms/internal/httpx"
 	"hms/internal/notify"
 	"hms/internal/patients"
+	"hms/internal/personal"
 	"hms/internal/radiology/radiologydb"
 	"hms/internal/settings"
 	"hms/internal/tenant"
@@ -271,8 +272,10 @@ func (s *Service) handleSign(w http.ResponseWriter, r *http.Request) error {
 	var a *alert
 	var msg *sent
 	var saved radiologydb.RadReport
+	var o radiologydb.RadOrder
 	err := s.in(ctx, func(tx pgx.Tx, q *radiologydb.Queries) error {
-		o, err := study(ctx, q, r, "rad:report", true)
+		var err error
+		o, err = study(ctx, q, r, "rad:report", true)
 		if err != nil {
 			return err
 		}
@@ -322,6 +325,13 @@ func (s *Service) handleSign(w http.ResponseWriter, r *http.Request) error {
 	})
 	if err != nil {
 		return err
+	}
+	if o.DoctorID != nil && *o.DoctorID != p.User.ID {
+		kind := "rad_ready"
+		if a != nil {
+			kind = "rad_critical"
+		}
+		s.Bell.Ring(ctx, tenant.From(ctx).ID, []uuid.UUID{*o.DoctorID}, personal.Notice{Kind: kind, Params: map[string]string{"order": o.Number}, Link: "/radiology"})
 	}
 	s.send(ctx, "alert", "rad_critical", a)
 	if msg != nil {

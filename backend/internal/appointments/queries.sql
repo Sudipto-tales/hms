@@ -76,3 +76,12 @@ SELECT * FROM appointment_events WHERE tenant_id = current_tenant_id() AND appoi
 
 -- name: MoveAppointments :execrows
 UPDATE appointments SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;
+
+-- name: Facts :many
+-- Patients who came, and those each doctor has seen, per branch and day.
+SELECT branch_id, day, (CASE WHEN GROUPING(doctor_id) = 1 THEN 'visits' ELSE 'doctor_seen' END)::text AS kind, coalesce(doctor_id::text, '')::text AS key,
+       (CASE WHEN GROUPING(doctor_id) = 1 THEN count(*) ELSE count(*) FILTER (WHERE status = 'completed') END)::bigint AS count
+FROM appointments
+WHERE tenant_id = current_tenant_id() AND status IN ('checked_in', 'with_doctor', 'completed')
+  AND (sqlc.narg(branch)::uuid IS NULL OR branch_id = sqlc.narg(branch)) AND day >= sqlc.arg(from_day)::date AND day <= sqlc.arg(to_day)::date
+GROUP BY GROUPING SETS ((branch_id, day), (branch_id, day, doctor_id));

@@ -1,3 +1,5 @@
+import { store } from './store.ts'
+
 /** A hospital's look. Links are empty when there is no picture. */
 export type Theme = { displayName: string; primary: string; accent: string; logoUrl: string; faviconUrl: string; backgroundUrl: string }
 
@@ -15,6 +17,13 @@ export function shades(primary: string): Record<number, string> {
 export function whiteContrast(hex: string) {
   const [r, g, b] = channels(hex).map((c) => c / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
   return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05)
+}
+
+/** Light and dark; remembered in this browser. Gives back whether it is dark now. */
+export function flipTheme() {
+  const dark = document.documentElement.classList.toggle('dark')
+  store.set('hms-theme', dark ? 'dark' : 'light')
+  return dark
 }
 
 /** Colors the page; null goes back to the standard look. Classes that say "teal" follow. */

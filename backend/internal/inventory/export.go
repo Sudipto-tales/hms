@@ -146,3 +146,12 @@ func Places(ctx context.Context, tx pgx.Tx) ([]StockPlace, error) {
 	}
 	return out, nil
 }
+
+// WorthAt is what the stock at a branch cost, before GST, and how many items it is.
+func WorthAt(ctx context.Context, tx pgx.Tx, branch uuid.UUID) (paise, items int64, err error) {
+	r, err := inventorydb.New(tx).WorthAt(ctx, branch)
+	if err != nil {
+		return 0, 0, fmt.Errorf("stock worth: %w", err)
+	}
+	return r.Paise, r.Items, nil
+}

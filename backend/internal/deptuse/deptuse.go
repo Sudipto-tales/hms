@@ -24,6 +24,7 @@ import (
 	"hms/internal/hospitalauth"
 	"hms/internal/httpx"
 	"hms/internal/inventory"
+	"hms/internal/personal"
 	"hms/internal/tenant"
 	"hms/internal/validate"
 )
@@ -54,6 +55,7 @@ var (
 type Service struct {
 	DB   *db.DB
 	Gate access.Gate
+	Bell personal.Bell
 	Now  func() time.Time
 }
 

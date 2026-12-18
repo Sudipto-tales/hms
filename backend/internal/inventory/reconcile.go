@@ -7,11 +7,14 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 	"github.com/jackc/pgx/v5"
 
 	"hms/internal/db"
+	"hms/internal/hospitalauth"
 	"hms/internal/inventory/inventorydb"
+	"hms/internal/personal"
 	"hms/internal/tenant"
 )
 
@@ -23,6 +26,7 @@ type Jobs struct {
 	Tenants  func(context.Context) ([]tenant.Tenant, error)
 	Switched func(context.Context, tenant.Tenant) (bool, error) // inventory module on
 	Now      func() time.Time
+	Bell     personal.Bell
 }
 
 // Reconcile counts mismatches per hospital and keeps the answer for System Check. It never
@@ -47,11 +51,38 @@ func (j *Jobs) Reconcile(ctx context.Context, _ *asynq.Task) error {
 			errs = append(errs, fmt.Errorf("%s: %w", t.Slug, err))
 			continue
 		}
+		if err := j.low(ctx, t); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", t.Slug, err))
+		}
 		if n > 0 {
 			slog.WarnContext(ctx, "stock balances differ from the ledger", "tenant", t.Slug, "mismatches", n)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// low tells who keeps the stock that items need ordering; an unread notice isn't repeated every night.
+func (j *Jobs) low(ctx context.Context, t tenant.Tenant) error {
+	rows := []inventorydb.LowByBranchRow{}
+	who := map[uuid.UUID][]uuid.UUID{}
+	err := j.DB.InTenant(ctx, t.ID, func(tx pgx.Tx) (err error) {
+		if rows, err = inventorydb.New(tx).LowByBranch(ctx); err != nil {
+			return fmt.Errorf("low stock: %w", err)
+		}
+		for _, r := range rows {
+			if who[r.BranchID], err = hospitalauth.Holders(ctx, tx, "item:manage", r.BranchID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		j.Bell.Ring(ctx, t.ID, who[r.BranchID], personal.Notice{Kind: "low_stock", Params: map[string]string{"items": fmt.Sprint(r.Items)}, Link: "/stock", Once: true})
+	}
+	return nil
 }
 
 // CheckLedger compares one hospital's balances with its ledger and records the count.

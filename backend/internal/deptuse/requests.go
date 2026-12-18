@@ -16,6 +16,8 @@ import (
 	"hms/internal/hospitalauth"
 	"hms/internal/httpx"
 	"hms/internal/inventory"
+	"hms/internal/personal"
+	"hms/internal/tenant"
 	"hms/internal/validate"
 )
 
@@ -51,6 +53,7 @@ func (s *Service) handleAsk(w http.ResponseWriter, r *http.Request) error {
 	}
 	status := http.StatusCreated
 	var made deptusedb.ItemRequest
+	var issuers []uuid.UUID
 	err := s.in(ctx, func(tx pgx.Tx, q *deptusedb.Queries) error {
 		to, err := place(ctx, tx, b.PlaceID, true, "item:request", true)
 		if err != nil {
@@ -90,11 +93,19 @@ func (s *Service) handleAsk(w http.ResponseWriter, r *http.Request) error {
 				return fmt.Errorf("request line: %w", err)
 			}
 		}
+		if issuers, err = hospitalauth.Holders(ctx, tx, "item:issue", from.BranchID); err != nil {
+			return err
+		}
 		return s.record(ctx, tx, r, "requested", "item_request", made.ID, map[string]string{"number": no, "lines": strconv.Itoa(len(b.Lines))})
 	})
 	if err != nil {
 		return err
 	}
+	kind := "item_request"
+	if b.Urgent {
+		kind = "item_request_urgent"
+	}
+	s.Bell.Ring(ctx, tenant.From(ctx).ID, issuers, personal.Notice{Kind: kind, Params: map[string]string{"number": made.Number}, Link: "/department"})
 	httpx.Write(w, status, map[string]any{"id": made.ID, "number": made.Number})
 	return nil
 }

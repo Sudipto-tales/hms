@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"hms/internal/httpx"
 	"hms/internal/notify"
 	"hms/internal/payroll/payrolldb"
+	"hms/internal/personal"
 	"hms/internal/tenant"
 	"hms/internal/validate"
 )
@@ -59,6 +61,7 @@ type Service struct {
 	DB       *db.DB
 	Gate     access.Gate
 	Messages Messages
+	Bell     personal.Bell
 	Box      *crypto.Box
 	// Attendance tells if the hospital uses attendance now; without it nobody loses pay unless HR says so.
 	Attendance func(ctx context.Context, t tenant.Tenant) (bool, error)
@@ -111,6 +114,7 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, r *http.Request, action
 
 // tell sends after the commit; a hospital without a channel for it simply doesn't send.
 func (s *Service) tell(ctx context.Context, e hospitalauth.Employee, template string, data map[string]string) {
+	s.Bell.Ring(ctx, tenant.From(ctx).ID, []uuid.UUID{e.ID}, personal.Notice{Kind: template, Params: maps.Clone(data), Link: "/me/payslips"})
 	if e.Phone == "" && e.Email == "" {
 		return
 	}

@@ -16,6 +16,8 @@ import (
 	"hms/internal/hospitalauth"
 	"hms/internal/hr/hrdb"
 	"hms/internal/httpx"
+	"hms/internal/personal"
+	"hms/internal/tenant"
 	"hms/internal/validate"
 )
 
@@ -613,6 +615,7 @@ func (s *Service) apply(w http.ResponseWriter, r *http.Request, b applyBody, beh
 	ctx, p, now := r.Context(), hospitalauth.From(r.Context()), s.Now()
 	status := http.StatusCreated
 	var made hrdb.LeaveRequest
+	var deciders []uuid.UUID
 	err := s.in(ctx, func(tx pgx.Tx, q *hrdb.Queries) error {
 		var e hospitalauth.Employee
 		var err error
@@ -704,11 +707,18 @@ func (s *Service) apply(w http.ResponseWriter, r *http.Request, b applyBody, beh
 				return fmt.Errorf("leave day: %w", err)
 			}
 		}
+		if behalf == uuid.Nil && e.BranchID != nil {
+			if deciders, err = hospitalauth.Holders(ctx, tx, "leave:approve", *e.BranchID); err != nil {
+				return err
+			}
+			deciders = slices.DeleteFunc(deciders, func(id uuid.UUID) bool { return id == e.ID })
+		}
 		return s.record(ctx, tx, r, "leave.requested", "leave", made.ID, map[string]string{"employee": e.Code, "type": t.Name, "from": b.From, "to": b.To, "days": days(halves)})
 	})
 	if err != nil {
 		return err
 	}
+	s.Bell.Ring(ctx, tenant.From(ctx).ID, deciders, personal.Notice{Kind: "leave_asked", Params: map[string]string{"name": p.User.Name, "from": b.from.Format("2 Jan"), "to": b.to.Format("2 Jan")}, Link: "/leave"})
 	httpx.Write(w, status, map[string]any{"id": made.ID, "days": float64(made.Halves) / 2})
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const addH1 = `-- name: AddH1 :exec
@@ -488,6 +489,66 @@ func (q *Queries) EditPharmacy(ctx context.Context, arg EditPharmacyParams) (Pha
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const facts = `-- name: Facts :many
+SELECT s.branch_id, (s.sold_at AT TIME ZONE 'Asia/Kolkata')::date AS day, 'sold'::text AS kind, ''::text AS key, sum(s.total_paise)::bigint AS paise, count(*)::bigint AS count
+FROM pharmacy_sales s
+WHERE s.tenant_id = current_tenant_id() AND s.settle = 'counter' AND ($1::uuid IS NULL OR s.branch_id = $1) AND s.sold_at >= $2::timestamptz AND s.sold_at < $3::timestamptz
+GROUP BY 1, 2
+UNION ALL
+SELECT s.branch_id, (r.at AT TIME ZONE 'Asia/Kolkata')::date, 'returned', '', sum(r.total_paise)::bigint, count(*)::bigint
+FROM sale_returns r JOIN pharmacy_sales s ON s.tenant_id = r.tenant_id AND s.id = r.sale_id
+WHERE r.tenant_id = current_tenant_id() AND s.settle = 'counter' AND ($1::uuid IS NULL OR s.branch_id = $1) AND r.at >= $2::timestamptz AND r.at < $3::timestamptz
+GROUP BY 1, 2
+UNION ALL
+SELECT s.branch_id, (p.at AT TIME ZONE 'Asia/Kolkata')::date, 'taken', p.method, sum(CASE WHEN p.kind = 'payment' THEN p.amount_paise ELSE -p.amount_paise END)::bigint, count(*)::bigint
+FROM pharmacy_payments p JOIN pharmacy_sales s ON s.tenant_id = p.tenant_id AND s.id = p.sale_id
+WHERE p.tenant_id = current_tenant_id() AND ($1::uuid IS NULL OR s.branch_id = $1) AND p.at >= $2::timestamptz AND p.at < $3::timestamptz
+GROUP BY 1, 2, 4
+`
+
+type FactsParams struct {
+	Branch *uuid.UUID
+	FromAt time.Time
+	ToAt   time.Time
+}
+
+type FactsRow struct {
+	BranchID uuid.UUID
+	Day      pgtype.Date
+	Kind     string
+	Key      string
+	Paise    int64
+	Count    int64
+}
+
+// Counter sales, returns and money per branch and day. Sales put on a patient's bill are counted with the bill.
+func (q *Queries) Facts(ctx context.Context, arg FactsParams) ([]FactsRow, error) {
+	rows, err := q.db.Query(ctx, facts, arg.Branch, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FactsRow
+	for rows.Next() {
+		var i FactsRow
+		if err := rows.Scan(
+			&i.BranchID,
+			&i.Day,
+			&i.Kind,
+			&i.Key,
+			&i.Paise,
+			&i.Count,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const h1 = `-- name: H1 :many

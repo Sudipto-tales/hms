@@ -37,7 +37,7 @@ func Beat(ctx context.Context, rdb *redis.Client, now func() time.Time) {
 }
 
 // DailyJobs are the scheduled jobs the Scheduler check expects to run every night.
-var DailyJobs = []string{"audit:maintain", "notify:maintain", "usage:daily", "subscription:daily", "syscheck:maintain", "appointments:missed"}
+var DailyJobs = []string{"audit:maintain", "notify:maintain", "usage:daily", "subscription:daily", "syscheck:maintain", "appointments:missed", "reports:daily"}
 
 const WorkerStarted = "worker.start"
 

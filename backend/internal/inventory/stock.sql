@@ -346,3 +346,13 @@ UPDATE stock_movements SET patient_id = @into_id WHERE tenant_id = current_tenan
 
 -- name: TransfersByID :many
 SELECT * FROM stock_transfers WHERE tenant_id = current_tenant_id() AND id = ANY(@ids::uuid[]) ORDER BY sent_at;
+
+-- name: LowByBranch :many
+-- How many items at each branch are at or below a place's reorder level.
+SELECT l.branch_id, count(*) AS items
+FROM location_items li
+JOIN stock_locations l ON l.tenant_id = li.tenant_id AND l.id = li.location_id AND l.active
+JOIN items i ON i.tenant_id = li.tenant_id AND i.id = li.item_id AND i.active
+WHERE li.tenant_id = current_tenant_id() AND li.reorder_level > 0
+  AND li.reorder_level >= (SELECT COALESCE(sum(b.qty), 0) FROM stock_balances b WHERE b.tenant_id = li.tenant_id AND b.location_id = li.location_id AND b.item_id = li.item_id)
+GROUP BY l.branch_id;

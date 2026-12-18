@@ -586,6 +586,29 @@ func (q *Queries) AddPreset(ctx context.Context, arg AddPresetParams) (PrintPres
 	return i, err
 }
 
+const allOwed = `-- name: AllOwed :one
+SELECT count(*) AS bills, coalesce(sum(b.total_paise - coalesce(p.net, 0)), 0)::bigint AS paise
+FROM bills b
+LEFT JOIN (
+    SELECT bill_id, sum(CASE WHEN kind = 'payment' THEN amount_paise ELSE -amount_paise END) AS net
+    FROM payments WHERE tenant_id = current_tenant_id() GROUP BY bill_id
+) p ON p.bill_id = b.id
+WHERE b.tenant_id = current_tenant_id() AND b.branch_id = $1 AND b.total_paise > coalesce(p.net, 0)
+  AND NOT EXISTS (SELECT 1 FROM credit_notes c WHERE c.tenant_id = b.tenant_id AND c.bill_id = b.id)
+`
+
+type AllOwedRow struct {
+	Bills int64
+	Paise int64
+}
+
+func (q *Queries) AllOwed(ctx context.Context, branchID uuid.UUID) (AllOwedRow, error) {
+	row := q.db.QueryRow(ctx, allOwed, branchID)
+	var i AllOwedRow
+	err := row.Scan(&i.Bills, &i.Paise)
+	return i, err
+}
+
 const bill = `-- name: Bill :one
 SELECT id, tenant_id, branch_id, patient_id, number, fy, seq, title, subtotal_paise, discount_paise, tax_paise, igst, round_paise, total_paise, discount_note, header, choices, template, diagnosis, client_key, issued_by, created_at FROM bills WHERE tenant_id = current_tenant_id() AND id = $1
 `
@@ -675,6 +698,45 @@ func (q *Queries) BillOfCharges(ctx context.Context, ids []uuid.UUID) ([]BillOfC
 	for rows.Next() {
 		var i BillOfChargesRow
 		if err := rows.Scan(&i.ChargeID, &i.ID, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const billedByDay = `-- name: BilledByDay :many
+SELECT (b.created_at AT TIME ZONE 'Asia/Kolkata')::date AS day, sum(b.total_paise)::bigint AS paise
+FROM bills b
+WHERE b.tenant_id = current_tenant_id() AND b.branch_id = $1 AND b.created_at >= $2
+  AND NOT EXISTS (SELECT 1 FROM credit_notes c WHERE c.tenant_id = b.tenant_id AND c.bill_id = b.id)
+GROUP BY 1
+`
+
+type BilledByDayParams struct {
+	BranchID uuid.UUID
+	Since    time.Time
+}
+
+type BilledByDayRow struct {
+	Day   time.Time
+	Paise int64
+}
+
+// What was billed each day, without bills a credit note has cancelled.
+func (q *Queries) BilledByDay(ctx context.Context, arg BilledByDayParams) ([]BilledByDayRow, error) {
+	rows, err := q.db.Query(ctx, billedByDay, arg.BranchID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BilledByDayRow
+	for rows.Next() {
+		var i BilledByDayRow
+		if err := rows.Scan(&i.Day, &i.Paise); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1195,6 +1257,149 @@ func (q *Queries) DropPreset(ctx context.Context, id uuid.UUID) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const factLines = `-- name: FactLines :many
+WITH moved AS (
+    SELECT b.id, b.branch_id, (b.created_at AT TIME ZONE 'Asia/Kolkata')::date AS day, 1 AS sign FROM bills b
+    WHERE b.tenant_id = current_tenant_id() AND ($1::uuid IS NULL OR b.branch_id = $1) AND b.created_at >= $2::timestamptz AND b.created_at < $3::timestamptz
+    UNION ALL
+    SELECT c.bill_id, c.branch_id, c.day, -1 FROM credit_notes c
+    WHERE c.tenant_id = current_tenant_id() AND ($1::uuid IS NULL OR c.branch_id = $1) AND c.day >= $4::date AND c.day <= $5::date
+), lines AS (
+    SELECT m.branch_id, m.day, m.sign, l.qty, (l.amount_paise + l.tax_paise) * m.sign AS paise, l.department, l.description, c.doctor_id,
+           CASE WHEN c.source = 'rebill' THEN coalesce(o.source, 'rebill') ELSE c.source END AS source
+    FROM moved m
+    JOIN bill_lines l ON l.tenant_id = current_tenant_id() AND l.bill_id = m.id
+    JOIN charges c ON c.tenant_id = l.tenant_id AND c.id = l.charge_id
+    LEFT JOIN charges o ON c.source = 'rebill' AND o.tenant_id = c.tenant_id AND o.id = c.source_ref
+)
+SELECT branch_id, day, (CASE WHEN GROUPING(department) = 0 THEN 'department' WHEN GROUPING(description) = 0 THEN 'service' ELSE 'doctor_paid' END)::text AS kind,
+       (CASE WHEN GROUPING(department) = 0 THEN department WHEN GROUPING(description) = 0 THEN description ELSE coalesce(doctor_id::text, '') END)::text AS key,
+       (CASE WHEN GROUPING(source) = 0 THEN source ELSE '' END)::text AS source, sum(paise)::bigint AS paise, sum(qty * sign)::bigint AS count
+FROM lines
+GROUP BY GROUPING SETS ((branch_id, day, department, source), (branch_id, day, description, source), (branch_id, day, doctor_id))
+`
+
+type FactLinesParams struct {
+	Branch  *uuid.UUID
+	FromAt  time.Time
+	ToAt    time.Time
+	FromDay time.Time
+	ToDay   time.Time
+}
+
+type FactLinesRow struct {
+	BranchID uuid.UUID
+	Day      time.Time
+	Kind     string
+	Key      string
+	Source   string
+	Paise    int64
+	Count    int64
+}
+
+// Every bill line with tax, on the day it was billed, and taken off again on the day its bill was credited.
+func (q *Queries) FactLines(ctx context.Context, arg FactLinesParams) ([]FactLinesRow, error) {
+	rows, err := q.db.Query(ctx, factLines,
+		arg.Branch,
+		arg.FromAt,
+		arg.ToAt,
+		arg.FromDay,
+		arg.ToDay,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FactLinesRow
+	for rows.Next() {
+		var i FactLinesRow
+		if err := rows.Scan(
+			&i.BranchID,
+			&i.Day,
+			&i.Kind,
+			&i.Key,
+			&i.Source,
+			&i.Paise,
+			&i.Count,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const factMoney = `-- name: FactMoney :many
+SELECT b.branch_id, (b.created_at AT TIME ZONE 'Asia/Kolkata')::date AS day, 'billed'::text AS kind, ''::text AS key, sum(b.total_paise)::bigint AS paise, count(*)::bigint AS count
+FROM bills b
+WHERE b.tenant_id = current_tenant_id() AND ($1::uuid IS NULL OR b.branch_id = $1) AND b.created_at >= $2::timestamptz AND b.created_at < $3::timestamptz
+GROUP BY 1, 2
+UNION ALL
+SELECT c.branch_id, c.day, 'credited', '', sum(b.total_paise)::bigint, count(*)::bigint
+FROM credit_notes c JOIN bills b ON b.tenant_id = c.tenant_id AND b.id = c.bill_id
+WHERE c.tenant_id = current_tenant_id() AND ($1::uuid IS NULL OR c.branch_id = $1) AND c.day >= $4::date AND c.day <= $5::date
+GROUP BY 1, 2
+UNION ALL
+SELECT p.branch_id, p.day, 'taken', p.method, sum(CASE WHEN p.kind = 'payment' THEN p.amount_paise ELSE -p.amount_paise END)::bigint, count(*)::bigint
+FROM payments p
+WHERE p.tenant_id = current_tenant_id() AND ($1::uuid IS NULL OR p.branch_id = $1) AND p.day >= $4::date AND p.day <= $5::date
+GROUP BY 1, 2, 4
+`
+
+type FactMoneyParams struct {
+	Branch  *uuid.UUID
+	FromAt  time.Time
+	ToAt    time.Time
+	FromDay time.Time
+	ToDay   time.Time
+}
+
+type FactMoneyRow struct {
+	BranchID uuid.UUID
+	Day      time.Time
+	Kind     string
+	Key      string
+	Paise    int64
+	Count    int64
+}
+
+// Bills issued, bills credited and money taken, per branch and day. NULL branch: every branch.
+func (q *Queries) FactMoney(ctx context.Context, arg FactMoneyParams) ([]FactMoneyRow, error) {
+	rows, err := q.db.Query(ctx, factMoney,
+		arg.Branch,
+		arg.FromAt,
+		arg.ToAt,
+		arg.FromDay,
+		arg.ToDay,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FactMoneyRow
+	for rows.Next() {
+		var i FactMoneyRow
+		if err := rows.Scan(
+			&i.BranchID,
+			&i.Day,
+			&i.Kind,
+			&i.Key,
+			&i.Paise,
+			&i.Count,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const gatewayByID = `-- name: GatewayByID :one
@@ -1845,6 +2050,70 @@ func (q *Queries) OnlineBetween(ctx context.Context, arg OnlineBetweenParams) ([
 	return items, nil
 }
 
+const owed = `-- name: Owed :many
+SELECT b.id, b.number, (b.header -> 'patient' ->> 'name')::text AS patient, b.patient_id, b.created_at, (b.total_paise - coalesce(p.net, 0))::bigint AS due_paise,
+       (coalesce(p.net, 0) > 0)::boolean AS part, count(*) OVER () AS bills, (sum(b.total_paise - coalesce(p.net, 0)) OVER ())::bigint AS all_paise
+FROM bills b
+LEFT JOIN (
+    SELECT bill_id, sum(CASE WHEN kind = 'payment' THEN amount_paise ELSE -amount_paise END) AS net
+    FROM payments WHERE tenant_id = current_tenant_id() GROUP BY bill_id
+) p ON p.bill_id = b.id
+WHERE b.tenant_id = current_tenant_id() AND b.branch_id = $1
+  AND b.total_paise > coalesce(p.net, 0)
+  AND NOT EXISTS (SELECT 1 FROM credit_notes c WHERE c.tenant_id = b.tenant_id AND c.bill_id = b.id)
+ORDER BY due_paise DESC, b.created_at
+LIMIT $2
+`
+
+type OwedParams struct {
+	BranchID uuid.UUID
+	Lim      int32
+}
+
+type OwedRow struct {
+	ID        uuid.UUID
+	Number    string
+	Patient   string
+	PatientID uuid.UUID
+	CreatedAt time.Time
+	DuePaise  int64
+	Part      bool
+	Bills     int64
+	AllPaise  int64
+}
+
+// Bills still owed, the largest first; every row carries the totals of all of them. As in moneyOf: refunded money is owed
+// again until a credit note cancels the bill.
+func (q *Queries) Owed(ctx context.Context, arg OwedParams) ([]OwedRow, error) {
+	rows, err := q.db.Query(ctx, owed, arg.BranchID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OwedRow
+	for rows.Next() {
+		var i OwedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Patient,
+			&i.PatientID,
+			&i.CreatedAt,
+			&i.DuePaise,
+			&i.Part,
+			&i.Bills,
+			&i.AllPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const paymentByKey = `-- name: PaymentByKey :one
 SELECT id, tenant_id, branch_id, bill_id, patient_id, kind, method, amount_paise, reference, reason, number, day, client_key, created_by, created_at, gateway_id, gateway_ref, link_id, fee_paise, fee_tax_paise FROM payments WHERE tenant_id = current_tenant_id() AND client_key = $1
 `
@@ -2162,6 +2431,49 @@ type SetGatewayParams struct {
 func (q *Queries) SetGateway(ctx context.Context, arg SetGatewayParams) error {
 	_, err := q.db.Exec(ctx, setGateway, arg.ID, arg.Enabled, arg.IsDefault)
 	return err
+}
+
+const takenByDay = `-- name: TakenByDay :many
+SELECT day, kind, method, sum(amount_paise)::bigint AS paise FROM payments
+WHERE tenant_id = current_tenant_id() AND branch_id = $1 AND day >= $2::date
+GROUP BY day, kind, method
+`
+
+type TakenByDayParams struct {
+	BranchID uuid.UUID
+	Since    time.Time
+}
+
+type TakenByDayRow struct {
+	Day    time.Time
+	Kind   string
+	Method string
+	Paise  int64
+}
+
+func (q *Queries) TakenByDay(ctx context.Context, arg TakenByDayParams) ([]TakenByDayRow, error) {
+	rows, err := q.db.Query(ctx, takenByDay, arg.BranchID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TakenByDayRow
+	for rows.Next() {
+		var i TakenByDayRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.Kind,
+			&i.Method,
+			&i.Paise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const unbilledAt = `-- name: UnbilledAt :one

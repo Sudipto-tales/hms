@@ -179,6 +179,9 @@ func (w *world) finish(month string) {
 	w.do(w.meera, month, "process", w.seen(month)).Want(w.t, 204, "")
 	w.do(w.anil, month, "approve", nil).Want(w.t, 204, "")
 	w.do(w.meera, month, "publish", nil).Want(w.t, 204, "")
+	if got := w.bablu.Bells(); len(got) == 0 || got[0] != "payslip_ready /me/payslips" {
+		w.t.Fatal(got)
+	}
 }
 
 func money(t *testing.T, x map[string]any, want map[string]int) {

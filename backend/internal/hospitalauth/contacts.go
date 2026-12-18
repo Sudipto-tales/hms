@@ -196,3 +196,24 @@ func Employees(ctx context.Context, tx pgx.Tx) ([]Employee, error) {
 	}
 	return out, nil
 }
+
+// Holders are the people to tell about work waiting for perm at a branch. Admins are told only when
+// nobody else can do it.
+func Holders(ctx context.Context, tx pgx.Tx, perm string, branch uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := hospitaldb.New(tx).Holders(ctx, hospitaldb.HoldersParams{Branch: branch, Perm: perm})
+	if err != nil {
+		return nil, fmt.Errorf("holders: %w", err)
+	}
+	var staff, admins []uuid.UUID
+	for _, r := range rows {
+		if r.FullAccess {
+			admins = append(admins, r.ID)
+		} else {
+			staff = append(staff, r.ID)
+		}
+	}
+	if len(staff) > 0 {
+		return staff, nil
+	}
+	return admins, nil
+}

@@ -5,6 +5,14 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Decisions taken, change if you disagree
 | Step | Decision | Why | Cost to change |
 |---|---|---|---|
+| 24c | The assistant is a fixed list of questions in the browser: it opens pages, sends nothing and looks up no records | G32's recommendation; a real AI one needs a DPDP review first | Low |
+| 24c | Media storage is only a link to the person's own folder, opened from the account menu; HMS uploads nothing to it and warns against shared folders | As the demo; no account needed, no patient data leaves by itself | Low |
+| 24c | Bell rings: the approver for a leave request, the person for leave, correction, swap, roster and payslip; the ordering doctor for lab and imaging reports; the store for item requests; the stock keeper for low stock (nightly, not again while unread). Admins only when nobody else holds the right. No patient names; kept 90 days | Patient data stays on its own page | Low |
+| 24c | The helper button is hidden on the pharmacy counter page | It would cover the Pay button | Low |
+| 24a | The home page follows permissions, not the role's name: admins and branch managers get the overview, then doctor, pharmacy, front desk, finance, HR, lab, imaging, store, ward, and My Work for the rest | Hospitals make their own roles | Low |
+| 24a | Attendance on the HR home is grouped by job, not department | Department names need `settings:manage` | Low |
+| 24b | Revenue counts a credit note or return on the day it was made, not the day of the bill; the finance home's 14-day chart leaves credited bills out altogether | Past days must not change | Low |
+| 24b | CSV and PDF are made at once, not by a worker job | The daily totals make it fast enough | Low |
 | 23 | Access follows the registered phone number, live: everyone registered with it is shown. If nobody is any more, the account sees nothing, family links included | Doc 23 "automatic by registered phone"; a changed number must end access | Medium |
 | 23 | An unknown number gets the same answer as a known one; only no message is sent | Nobody can find out who is a patient | Low |
 | 23 | Code limits: 5 minutes, 5 tries, 60 s between codes; 3 per 15 minutes and 10 a day per number; 30 asks and 60 tries per 15 minutes per IP | Doc 23 asks for limits without numbers | Low |
@@ -312,6 +320,18 @@ Filled in auto mode. Nothing here blocks the next step. Delete a row once the us
 ## Your manual tests, not done yet
 | Step | Test |
 |---|---|
+| 24c | 1. First sign-in after the update: the tour starts; end it, reload: it stays away. Name at the top → Take the tour. Try it on a phone too |
+| 24c | 2. Two browsers: an employee applies for leave; HR's bell counts up without a reload. Click it, approve; the employee's bell rings |
+| 24c | 3. Press Ctrl K, type "Rahul", Enter: the patient opens. Type "bill", a colleague's name; as a basic employee no patients are found |
+| 24c | 4. Helper (bottom right): "how do I add a doctor?" → Open Staff & Users. Ask something your role can't do |
+| 24c | 5. Language button: Hindi, then Bengali, on the sign-in page and inside. Sign in on another computer: the language follows. **Let a native speaker read both** |
+| 24c | 6. Name → Media storage → Google Drive, paste a folder link, save; the menu now opens that folder. A wrong link is refused |
+| 24a | 1. Sign in as each role (doctor, receptionist, accountant, HR, nurse, lab, basic employee): each sees a different home at `/` |
+| 24a | 2. Receptionist: search a name, check a patient in; the doctor's home shows them as next without a reload. Doctor: Call in, then Continue consultation |
+| 24a | 3. Accountant: Collected and Outstanding match Billing; hover the chart, switch it to a table; collect a due; close the day |
+| 24a | 4. On a phone and in dark mode: tiles, chart, lists. Switch a module off in the console: its tiles go |
+| 24b | 1. `make migrate-up`, restart API and worker. Accountant: menu › Analytics: switch the four periods; Revenue, Collected and dues match Billing and the pharmacy's sales |
+| 24b | 2. Download CSV (open in Excel) and PDF (check the print); Settings › Audit shows both downloads |
 | 23 | 1. `make migrate-up`, restart API. Console: Patient portal module on for Sun. Give Rahul the phone 9876543210, plus a released CBC, an unpaid bill and the Test gateway (17c) |
 | 23 | 2. `http://sun.<local domain>/portal`: enter 9876543210. Open Mailpit (port 8025): the code is there. Type it: "Hello, Rahul". A wrong code says so; an unknown number looks the same but sends nothing |
 | 23 | 3. Lab Reports: CBC is listed; View, then Download opens the print window. An order not released shows "In progress" |
@@ -580,6 +600,10 @@ Fixed in 12c: `subscription` test helper `paid` added "N days + 1 hour" from now
 ## Gaps to fix later
 | Found in | Gap | Proposed fix | Fix by |
 |---|---|---|---|
+| 24c | Hindi and Bengali cover the menu, sign-in, home, bell, search, tour and helper (10 of 31 helper answers). All other pages, the patient portal, messages from the server and prints stay in English; dates and numbers keep the English format | Native speaker reviews what is there, then translate page by page, the patient portal first | before selling in Hindi/Bengali |
+| 24c | Demo parts not built: messages menu, hospital-wide notices in the bell | Needs an internal messaging decision | on request |
+| 24a | Demo parts not built: notices, insurance receivables, joiners and anniversaries, 14-day turnout, swap and reminder buttons on the home; Open slots leads to the calendar, not a filled-in booking | Notices with 24c; the rest on request | 24c |
+| 24b | Analytics is for one branch at a time; doctor ratings (demo) left out: nothing collects them; the PDF prints names in Latin letters only | An all-branches view and an embedded font on request | Later |
 | 23 | Everyone registered with one number sees each other's records; a recycled number shows the old owner's until the desk changes it | A per-patient "not on the portal" switch | before launch |
 | 23 | The hospital must add a message template `portal_code` (purpose OTP) and a channel, or no codes are sent (the sign-in page says so) | HMS support adds it when setting up channels | 07 setup / 18 |
 | 23 | Roles of hospitals that already exist don't get `portal:approve` by themselves | Admin ticks it in Roles | at go-live |

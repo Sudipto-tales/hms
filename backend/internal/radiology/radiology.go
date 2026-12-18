@@ -27,6 +27,7 @@ import (
 	"hms/internal/httpx"
 	"hms/internal/notify"
 	"hms/internal/patients"
+	"hms/internal/personal"
 	"hms/internal/radiology/radiologydb"
 	"hms/internal/settings"
 	"hms/internal/tenant"
@@ -60,6 +61,7 @@ type Service struct {
 	DB       *db.DB
 	Gate     access.Gate
 	Messages Messages
+	Bell     personal.Bell
 	Box      *crypto.Box
 	Tenants  *tenant.Service
 	Files    *files.Store

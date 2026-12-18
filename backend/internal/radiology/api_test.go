@@ -265,6 +265,9 @@ func TestStudy(t *testing.T) {
 	if len(cs) != 1 || w.sent("rad_critical") != 2 {
 		t.Fatal(cs)
 	}
+	if got := strings.Join(w.doc.Bells(), ", "); got != "rad_critical /radiology, rad_ready /radiology, rad_critical /radiology" {
+		t.Fatal(got)
+	}
 	rep := cs[0]["reportId"].(string)
 	w.tech.Do("POST", app+"/radiology/reports/"+rep+"/ack", nil).Want(t, 403, "forbidden")
 	w.doc.Do("POST", app+"/radiology/reports/"+rep+"/ack", nil).Want(t, 204, "")

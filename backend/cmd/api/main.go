@@ -33,6 +33,7 @@ import (
 	"hms/internal/notify"
 	"hms/internal/patients"
 	"hms/internal/payroll"
+	"hms/internal/personal"
 	"hms/internal/pharmacy"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
@@ -40,6 +41,7 @@ import (
 	"hms/internal/prescriptions"
 	"hms/internal/provision"
 	"hms/internal/radiology"
+	"hms/internal/reports"
 	"hms/internal/settings"
 	"hms/internal/subscription"
 	"hms/internal/syscheck"
@@ -114,6 +116,7 @@ func main() {
 	enc := encounters.New(deps.Data, mods.Gate, appts)
 	rx := prescriptions.Open(deps.Data, mods.Gate)
 	rx.Files, rx.Room = store, use.Room
+	mine := personal.Open(deps.Data, deps.Redis)
 	labs := lab.Open(deps.Data, mods.Gate, channels, auth.Box, tenants)
 	rads := radiology.Open(deps.Data, mods.Gate, channels, auth.Box, tenants)
 	rads.Files, rads.Room = store, use.Room
@@ -122,11 +125,13 @@ func main() {
 	depts := deptuse.Open(deps.Data, mods.Gate)
 	staff := hr.Open(deps.Data, mods.Gate, channels)
 	pay := payroll.Open(deps.Data, mods.Gate, channels, auth.Box, mods.Switcher("attendance"))
+	labs.Bell, rads.Bell, depts.Bell, staff.Bell, pay.Bell = mine.Ring, mine.Ring, mine.Ring, mine.Ring, mine.Ring
 	doors := portal.Open(portal.Service{DB: deps.Data, Redis: deps.Redis, Modules: mods, Ended: subs.Ended, Tenants: tenants, Texts: channels, Patients: pts, Appts: appts,
 		Rx: rx, Lab: labs, Rad: rads, Bills: bills, Secure: !cfg.Local()})
 	if cfg.Local() {
 		doors.LocalMail = auth.Mail
 	}
+	figures := reports.Open(deps.Data, mods.Gate, mods.Switcher("inventory"))
 	board := &dashboard.Service{Redis: deps.Redis, Tenants: tenants, Subs: subs, People: people, Team: auth, Checks: sys, Now: time.Now}
 	if err := people.SeedAllRoles(context.Background()); err != nil {
 		slog.Error("startup", "err", err)
@@ -140,7 +145,7 @@ func main() {
 	if err := ships.Record(context.Background(), "api"); err != nil {
 		slog.Error("deployment not recorded", "err", err)
 	}
-	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels, subs, use, board, sys, ships, set, docs, beds, pts, appts, items, enc, rx, bills, labs, rads, shops, inpatient, depts, staff, pay, doors)
+	router, _ := httpapi.NewRouter(cfg, deps, auth, tenants, mods, people, makes, channels, subs, use, board, sys, ships, set, docs, beds, pts, appts, items, enc, rx, bills, labs, rads, shops, inpatient, depts, staff, pay, doors, figures, mine)
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: router, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		slog.Info("api listening", "addr", cfg.HTTPAddr, "env", cfg.Env)

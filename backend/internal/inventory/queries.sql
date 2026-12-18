@@ -57,3 +57,11 @@ INSERT INTO item_units (tenant_id, item_id, name, per_base) VALUES (current_tena
 
 -- name: ActiveCount :one
 SELECT count(*) FROM items WHERE tenant_id = current_tenant_id() AND active;
+
+-- name: WorthAt :one
+-- What the stock at a branch cost, before GST.
+SELECT coalesce(sum(b.qty * c.cost_e4 / 10000.0), 0)::bigint AS paise, count(DISTINCT b.item_id) AS items
+FROM stock_balances b
+JOIN stock_locations l ON l.tenant_id = b.tenant_id AND l.id = b.location_id
+JOIN stock_batches c ON c.tenant_id = b.tenant_id AND c.id = b.batch_id
+WHERE b.tenant_id = current_tenant_id() AND b.qty > 0 AND l.branch_id = $1;

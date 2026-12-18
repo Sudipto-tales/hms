@@ -201,6 +201,9 @@ func TestAskIssueUse(t *testing.T) {
 	if again := w.nurse.Do("POST", app+"/department/requests", ask).Want(t, 200, "").Body["id"]; again != id {
 		t.Fatal("a resend made a second request")
 	}
+	if got := w.keeper.Bells(); len(got) != 1 || !strings.HasPrefix(got[0], "item_request") || len(w.nurse.Bells()) != 0 {
+		t.Fatal(got)
+	}
 	if w.stock(w.store, w.gloves) != 70 {
 		t.Fatal("asking moved stock")
 	}

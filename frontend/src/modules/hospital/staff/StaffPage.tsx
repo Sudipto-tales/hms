@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, Crown, KeyRound, EllipsisVertical, Hourglass, Lock, Search, ShieldCheck, UserCheck, UserPlus, UserRound, Users, UserX } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { fmtDate } from '../../../lib/date.ts'
 import { Button } from '../../../ui/Button.tsx'
 import { Badge, Tile } from '../../../ui/display.tsx'
@@ -25,18 +26,19 @@ export default function StaffPage() {
   const { t } = useTranslation()
   const me = useMe()
   const { name } = useHospital()
+  const find = useSearchParams()[0].get('find') ?? ''
   const crumbs: [string, string?][] = [[name, '/'], [t('hshell.people')]]
   if (!can(me, 'staff:read')) return <Page title={t('hshell.people')} crumbs={crumbs}><div className={CARD}><NoAccess /></div></Page>
-  return <Page title={t('hshell.people')} sub={t('staff.sub')} crumbs={crumbs}><Loaded me={me} /></Page>
+  return <Page title={t('hshell.people')} sub={t('staff.sub')} crumbs={crumbs}><Loaded key={find} me={me} find={find} /></Page>
 }
 
 type Access = 'all' | Login | 'requested' | 'rolepending'
 
-function Loaded({ me }: { me: Me }) {
+function Loaded({ me, find }: { me: Me; find: string }) {
   const { t } = useTranslation()
   const staff = useStaff()
   const opts = useOptions()
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(find)
   const [job, setJob] = useState('all')
   const [access, setAccess] = useState<Access>('all')
   const [adding, setAdding] = useState(false)

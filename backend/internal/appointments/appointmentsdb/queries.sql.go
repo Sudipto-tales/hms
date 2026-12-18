@@ -365,6 +365,56 @@ func (q *Queries) Events(ctx context.Context, appointmentID uuid.UUID) ([]Appoin
 	return items, nil
 }
 
+const facts = `-- name: Facts :many
+SELECT branch_id, day, (CASE WHEN GROUPING(doctor_id) = 1 THEN 'visits' ELSE 'doctor_seen' END)::text AS kind, coalesce(doctor_id::text, '')::text AS key,
+       (CASE WHEN GROUPING(doctor_id) = 1 THEN count(*) ELSE count(*) FILTER (WHERE status = 'completed') END)::bigint AS count
+FROM appointments
+WHERE tenant_id = current_tenant_id() AND status IN ('checked_in', 'with_doctor', 'completed')
+  AND ($1::uuid IS NULL OR branch_id = $1) AND day >= $2::date AND day <= $3::date
+GROUP BY GROUPING SETS ((branch_id, day), (branch_id, day, doctor_id))
+`
+
+type FactsParams struct {
+	Branch  *uuid.UUID
+	FromDay time.Time
+	ToDay   time.Time
+}
+
+type FactsRow struct {
+	BranchID uuid.UUID
+	Day      time.Time
+	Kind     string
+	Key      string
+	Count    int64
+}
+
+// Patients who came, and those each doctor has seen, per branch and day.
+func (q *Queries) Facts(ctx context.Context, arg FactsParams) ([]FactsRow, error) {
+	rows, err := q.db.Query(ctx, facts, arg.Branch, arg.FromDay, arg.ToDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FactsRow
+	for rows.Next() {
+		var i FactsRow
+		if err := rows.Scan(
+			&i.BranchID,
+			&i.Day,
+			&i.Kind,
+			&i.Key,
+			&i.Count,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAppointment = `-- name: LockAppointment :one
 SELECT id, tenant_id, branch_id, patient_id, doctor_id, starts_at, ends_at, day, visit, channel, status, token, notes, cancel_reason, remind, reminded, client_key, created_by, created_at, updated_at, portal_account FROM appointments WHERE tenant_id = current_tenant_id() AND id = $1 FOR UPDATE
 `

@@ -70,6 +70,7 @@ func (s *Service) HospitalRoutes(r *access.Router) {
 	in.Handle(http.MethodPost, "/bills/{id}/refunds", access.Can("payment:refund"), s.handlePay("refund"))
 	in.Handle(http.MethodPost, "/bills/{id}/credit", access.Can("payment:refund"), s.handleCredit)
 	in.Handle(http.MethodGet, "/billing/day", access.Can("report:finance"), s.handleDay)
+	in.Handle(http.MethodGet, "/billing/trend", access.Can("report:finance"), s.handleTrend)
 	in.Handle(http.MethodGet, "/billing/gateways", access.Can("payment:collect"), s.handleGateways)
 	in.Handle(http.MethodPut, "/billing/gateways/{provider}", access.Can("settings:manage").Again(), s.handleSaveGateway)
 	in.Handle(http.MethodPost, "/billing/gateways/{provider}/default", access.Can("settings:manage").Again(), s.handleGatewayState("default"))

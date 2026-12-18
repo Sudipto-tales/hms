@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"hms/internal/hr/hrdb"
 	"hms/internal/httpx"
 	"hms/internal/notify"
+	"hms/internal/personal"
 	"hms/internal/tenant"
 	"hms/internal/validate"
 )
@@ -49,6 +51,7 @@ type Service struct {
 	DB       *db.DB
 	Gate     access.Gate
 	Messages Messages
+	Bell     personal.Bell
 	Now      func() time.Time
 }
 
@@ -157,6 +160,11 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, r *http.Request, action
 
 // tell sends after the commit; a hospital without a channel for it simply doesn't send.
 func (s *Service) tell(ctx context.Context, e hospitalauth.Employee, template string, data map[string]string) {
+	link := "/me/attendance"
+	if template == "leave_decided" {
+		link = "/me/leave"
+	}
+	s.Bell.Ring(ctx, tenant.From(ctx).ID, []uuid.UUID{e.ID}, personal.Notice{Kind: template, Params: maps.Clone(data), Link: link})
 	if e.Phone == "" && e.Email == "" {
 		return
 	}

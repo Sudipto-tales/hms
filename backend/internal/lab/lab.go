@@ -18,6 +18,7 @@ import (
 	"hms/internal/httpx"
 	"hms/internal/lab/labdb"
 	"hms/internal/notify"
+	"hms/internal/personal"
 	"hms/internal/tenant"
 )
 
@@ -45,6 +46,7 @@ type Service struct {
 	DB       *db.DB
 	Gate     access.Gate
 	Messages Messages
+	Bell     personal.Bell
 	Box      *crypto.Box
 	Tenants  *tenant.Service
 	Now      func() time.Time

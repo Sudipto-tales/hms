@@ -143,3 +143,20 @@ GROUP BY p.kind, p.method;
 
 -- name: MoveSales :execrows
 UPDATE pharmacy_sales SET patient_id = @into_id WHERE tenant_id = current_tenant_id() AND patient_id = @from_id;
+
+-- name: Facts :many
+-- Counter sales, returns and money per branch and day. Sales put on a patient's bill are counted with the bill.
+SELECT s.branch_id, (s.sold_at AT TIME ZONE 'Asia/Kolkata')::date AS day, 'sold'::text AS kind, ''::text AS key, sum(s.total_paise)::bigint AS paise, count(*)::bigint AS count
+FROM pharmacy_sales s
+WHERE s.tenant_id = current_tenant_id() AND s.settle = 'counter' AND (sqlc.narg(branch)::uuid IS NULL OR s.branch_id = sqlc.narg(branch)) AND s.sold_at >= @from_at::timestamptz AND s.sold_at < @to_at::timestamptz
+GROUP BY 1, 2
+UNION ALL
+SELECT s.branch_id, (r.at AT TIME ZONE 'Asia/Kolkata')::date, 'returned', '', sum(r.total_paise)::bigint, count(*)::bigint
+FROM sale_returns r JOIN pharmacy_sales s ON s.tenant_id = r.tenant_id AND s.id = r.sale_id
+WHERE r.tenant_id = current_tenant_id() AND s.settle = 'counter' AND (sqlc.narg(branch)::uuid IS NULL OR s.branch_id = sqlc.narg(branch)) AND r.at >= @from_at::timestamptz AND r.at < @to_at::timestamptz
+GROUP BY 1, 2
+UNION ALL
+SELECT s.branch_id, (p.at AT TIME ZONE 'Asia/Kolkata')::date, 'taken', p.method, sum(CASE WHEN p.kind = 'payment' THEN p.amount_paise ELSE -p.amount_paise END)::bigint, count(*)::bigint
+FROM pharmacy_payments p JOIN pharmacy_sales s ON s.tenant_id = p.tenant_id AND s.id = p.sale_id
+WHERE p.tenant_id = current_tenant_id() AND (sqlc.narg(branch)::uuid IS NULL OR s.branch_id = sqlc.narg(branch)) AND p.at >= @from_at::timestamptz AND p.at < @to_at::timestamptz
+GROUP BY 1, 2, 4;

@@ -39,6 +39,7 @@ const CalendarPage = lazy(() => import('./appointments/CalendarPage.tsx'))
 const QueuePage = lazy(() => import('./appointments/QueuePage.tsx'))
 const ConsultPage = lazy(() => import('./consult/ConsultPage.tsx'))
 const PrescriptionsPage = lazy(() => import('./prescriptions/PrescriptionsPage.tsx'))
+const AnalyticsPage = lazy(() => import('./reports/AnalyticsPage.tsx'))
 const BillingPage = lazy(() => import('./billing/BillingPage.tsx'))
 const BuilderPage = lazy(() => import('./billing/BuilderPage.tsx'))
 const LinksPage = lazy(() => import('./billing/OnlinePages.tsx').then((m) => ({ default: m.LinksPage })))
@@ -117,6 +118,7 @@ export default function HospitalApp() {
                   <Route path="/patients/:id/edit" element={<RegisterPage />} />
                   <Route path="/consult" element={<ConsultPage />} />
                   <Route path="/prescriptions" element={<PrescriptionsPage />} />
+                  <Route path="/analytics" element={<AnalyticsPage />} />
                   <Route path="/billing" element={<BillingPage />} />
                   <Route path="/billing/patient/:id" element={<BuilderPage />} />
                   <Route path="/payments/links" element={<LinksPage />} />

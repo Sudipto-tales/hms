@@ -2,12 +2,13 @@ import { Moon, PanelLeft, Sun, X, type LucideIcon } from 'lucide-react'
 import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation } from 'react-router'
+import { flipTheme } from '../lib/theme.ts'
 import { store } from '../lib/store.ts'
 import { ErrorBoundary } from './ErrorBoundary.tsx'
 import { Loading } from './states.tsx'
 
 export type NavGroup = { group: string; items: { to: string; label: string; icon: LucideIcon; count?: number }[] }
-type Props = { brand: { icon: LucideIcon; name: string; sub: string; logo?: string }; place?: ReactNode; nav: NavGroup[]; account: ReactNode; tools?: ReactNode; children: ReactNode }
+type Props = { brand: { icon: LucideIcon; name: string; sub: string; logo?: string }; place?: ReactNode; nav: NavGroup[]; account: ReactNode; tools?: ReactNode; last?: ReactNode; children: ReactNode }
 
 const tool = 'rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white'
 
@@ -16,14 +17,12 @@ export function ThemeButton({ className = tool }: { className?: string }) {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
   const Icon = dark ? Sun : Moon
   const toggle = () => {
-    document.documentElement.classList.toggle('dark', !dark)
-    store.set('hms-theme', dark ? 'light' : 'dark')
-    setDark(!dark)
+    setDark(flipTheme())
   }
   return <button type="button" className={className} aria-label={t('shell.theme')} title={t('shell.theme')} onClick={toggle}><Icon className="h-5 w-5" /></button>
 }
 
-export function AppShell({ brand, place, nav, account, tools, children }: Props) {
+export function AppShell({ brand, place, nav, account, tools, last, children }: Props) {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const [collapsed, setCollapsed] = useState(() => store.get('hms-sb') === '1')
@@ -57,8 +56,8 @@ export function AppShell({ brand, place, nav, account, tools, children }: Props)
           </div>
           <button type="button" className="ml-auto rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800" aria-label={t('shell.closeMenu')} onClick={close}><X className="h-5 w-5" /></button>
         </div>
-        {place && <div className="px-3 pt-3">{place}</div>}
-        <nav className="thin-scroll flex-1 overflow-y-auto overflow-x-hidden px-3 py-4" aria-label={t('shell.menu')}>
+        {place && <div className="px-3 pt-3" data-tour="place">{place}</div>}
+        <nav data-tour="menu" className="thin-scroll flex-1 overflow-y-auto overflow-x-hidden px-3 py-4" aria-label={t('shell.menu')}>
           {nav.map((g) => (
             <div key={g.group} className="mb-5">
               <p className="sb-group-title mb-2 px-3 text-[11px] font-semibold uppercase tracking-[.12em] text-slate-400 dark:text-slate-500">{g.group}</p>
@@ -89,8 +88,9 @@ export function AppShell({ brand, place, nav, account, tools, children }: Props)
           <button type="button" className={tool} aria-label={t('shell.openMenu')} onClick={toggle}><PanelLeft className="h-5 w-5" /></button>
           <div className="ml-auto flex items-center gap-1 sm:gap-1.5">
             {account}
-            <ThemeButton />
             {tools}
+            <ThemeButton />
+            {last}
           </div>
         </header>
         <main className="px-4 py-6 sm:px-6 lg:px-8">

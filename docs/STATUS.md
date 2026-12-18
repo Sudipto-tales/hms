@@ -5,7 +5,7 @@
 **Before anything:** read [DEFERRED](./DEFERRED.md). Frontend notes: end of i02.
 **Demo copied from:** commit `08b07fc`. If the demo changes, say which screens to update.
 
-**Commit state:** everything up to 23 is committed (23 on `build/step-23`, merged to main). **If a test run is ever cut off** (the laptop slept during one on 2026-12-16), run it again before trusting a failure. **Next: 24**, split: 24a role home screens; 24b analytics (nightly summaries, CSV/PDF); 24c notifications, command palette, tour, assistant, media storage, Hindi + Bengali.
+**Commit state:** **If a test run is ever cut off** (the laptop slept during one on 2026-12-16), run it again before trusting a failure. Everything up to 24 is committed (24 on `build/step-24`, merged to main). **Next: 25** (Setup Flows), then 26.
 
 ## Steps, in order
 Start with what is listed; `CLAUDE.md` says when to read more. **Docs:** `i02` is an implementation file, `10` a design doc, `§` a section →
@@ -56,6 +56,7 @@ Start with what is listed; `CLAUDE.md` says when to read more. **Docs:** `i02` i
 ## Done
 | Step | Date | Auto checks | User tested | Notes |
 |---|---|---|---|---|
+| 24 (24a, 24b, 24c) | 2026-12-18 | 8 of 8 | not yet | Read "As built (24a/b/c)" in i24: widgets in `HomePage.tsx`; module facts for analytics; a module rings the bell with `personal.Bell` after commit, no patient names. Hindi/Bengali partial, need native review |
 | 23 | 2026-12-17 | 8 of 8 (lint re-checked after a gofmt fix) | not yet | Read "As built (23)" in i23: portal `Guard`; other modules are read through their own portal functions. Hospital must add template `portal_code` |
 | 22 (22a, 22b) | 2026-12-17 | 8 of 8 | not yet | Read "As built" in i22: `hr.MonthOf`/`LockMonth`, payslips are snapshots. **Payroll rates and `sample.csv` need the accountant before a real run.** Message templates are listed in DEFERRED |
 | 21b | 2026-12-16 | 8 of 8 | not yet | Read "As built (21b)" in i20a: `inventory.Send/Take`, charge source `item_use` |

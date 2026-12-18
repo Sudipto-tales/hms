@@ -20,9 +20,11 @@ import (
 	"hms/internal/ipd"
 	"hms/internal/modules"
 	"hms/internal/notify"
+	"hms/internal/personal"
 	"hms/internal/platform"
 	"hms/internal/platformauth"
 	"hms/internal/provision"
+	"hms/internal/reports"
 	"hms/internal/safe"
 	"hms/internal/subscription"
 	"hms/internal/syscheck"
@@ -87,10 +89,12 @@ func main() {
 	appts := &appointments.Jobs{Service: appointments.Open(deps.Data, mods.Gate, nil, channels, deps.Redis, box), Tenants: tenants.All, Switched: mods.Switcher("appointments")}
 	mux.HandleFunc(appointments.TaskRemind, job(appointments.TaskRemind, appts.Remind))
 	mux.HandleFunc(appointments.TaskMissed, job(appointments.TaskMissed, appts.Missed))
-	stock := &inventory.Jobs{DB: deps.Data, Tenants: tenants.All, Switched: mods.Switcher("inventory"), Now: time.Now}
+	stock := &inventory.Jobs{DB: deps.Data, Tenants: tenants.All, Switched: mods.Switcher("inventory"), Now: time.Now, Bell: personal.Open(deps.Data, deps.Redis).Ring}
 	mux.HandleFunc(inventory.TaskReconcile, job(inventory.TaskReconcile, stock.Reconcile))
 	beds := &ipd.Jobs{Service: ipd.Open(deps.Data, mods.Gate, channels, deps.Redis), Tenants: tenants.All, Switched: mods.Switcher("ipd")}
 	mux.HandleFunc(ipd.TaskBedDays, job(ipd.TaskBedDays, beds.BedDays))
+	figures := &reports.Jobs{DB: deps.Data, Tenants: tenants.All, Now: time.Now}
+	mux.HandleFunc(reports.TaskDaily, job(reports.TaskDaily, figures.Daily))
 	sys := syscheck.Open(cfg, deps, store, auth)
 	sys.AddHospitals(syscheck.Facts{Tenants: tenants.All, Subs: subs.Board, Channels: channels.Health, Admins: people.AdminSafety, Failed: makes.FailedRuns, Storage: use.StorageOf, Ledger: inventory.Mismatched(deps.Data), Now: time.Now})
 	if err := sys.Sync(context.Background()); err != nil {
@@ -150,6 +154,11 @@ func main() {
 		os.Exit(1)
 	}
 	if _, err := nightly.Register("40 18 * * *", asynq.NewTask(appointments.TaskMissed, nil), asynq.MaxRetry(3)); err != nil {
+		slog.Error("schedule", "err", err)
+		os.Exit(1)
+	}
+	// 20:00 UTC is 01:30 in India: after the bed-days and no-shows of the day that ended.
+	if _, err := nightly.Register("0 20 * * *", asynq.NewTask(reports.TaskDaily, nil), asynq.MaxRetry(3)); err != nil {
 		slog.Error("schedule", "err", err)
 		os.Exit(1)
 	}
